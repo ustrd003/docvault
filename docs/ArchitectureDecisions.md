@@ -25,3 +25,13 @@ Accepted by user after discovery; production choices listed as provisional are n
 | 018 | Accepted milestone implementation | Write approval transaction outside documents/, verify hashes, then publish by same-volume directory rename. Only verified approved records appear saved. Startup reconciles complete approved transactions and interrupted processing; incomplete/conflicting files are retained with warnings. Staged originals remain after approval pending future cleanup policy. |
 | 019 | Accepted milestone implementation | Exact SHA-256 matches require an explicit cancel/retain-copy choice. Same filenames can coexist in separate UUID directories; existing destinations are never replaced. Semantic duplicate/revision recognition deferred. |
 | 020 | Accepted milestone implementation | Evidence has exact, whitespace-normalized, unverified or missing state plus matched pages. Normalize whitespace only; never silently convert paraphrases into quotations. Recompute matches from checksummed page text on recovery. Evidence failures warn and permit human approval; no automatic factual verification. |
+
+## OCR milestone decisions
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 021 | Accepted OCR milestone implementation | Page-level native-layer assessment with Automatic/Existing Text Only/Force OCR. A nonempty layer is not presumed usable; fluently misleading text cannot be detected semantically by character heuristics. Force OCR is the explicit alternative. |
+| 022 | Accepted OCR milestone implementation | Vision VNRecognizeTextRequest revision 3, accurate mode, selected supported languages, real recognition-confidence values only. Text-box geometry plus overlapping strips refine orientation/order and short-line coverage. No OCR/customWords bias toward fixture terms. |
+| 023 | Accepted OCR milestone implementation | Derived artifact schema v2 and immutable checkpoint files; metadata remains additive schema v1. Cache ties identity/source/configuration/engine versions; legacy data read without eager rewrite. Keep originals and approved filing fields immutable during extraction. |
+| 024 | Accepted OCR milestone implementation | Explicit partial-input consent and page markers; long input is blocked with a bounded page grouping plan. No silent truncation or automatic multi-pass fact synthesis. Reanalysis and extraction preserve manual drafts. |
+| 025 | Accepted OCR milestone implementation | Cooperative cancellation of worker and current Vision request; page checkpoints survive interruption. Recovery retains completed/failed/pending page information and reruns extraction, rather than claiming exact resume from an unfinished request. Saved-PDF re-extraction updates derivatives, not approved fields or bytes. |

@@ -11,6 +11,10 @@ final class LibraryViewModel: ObservableObject {
     @Published var draft = FilingMetadata(filename: "")
     @Published var previewURL: URL?
     @Published var extraction: ExtractedPDF?
+    @Published var extractionConfiguration = ExtractionConfiguration()
+    @Published var extractionProgress: ExtractionProgress?
+    private var extractionCancellation: ExtractionCancellation?
+    private var processingTask: Task<Void, Error>?
     @Published var readiness: ModelReadiness?
     @Published var busy = false
     @Published var processingID: UUID?
@@ -35,7 +39,7 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func open() async {
-        guard store == nil else { return }
+        guard store == nil, !busy else { return }
         busy = true
         defer { busy = false }
         do {
@@ -69,6 +73,7 @@ final class LibraryViewModel: ObservableObject {
             loadedID = id
             previewURL = try await store.documentURL(id)
             extraction = try await store.extractedText(id)
+            extractionConfiguration = record.extractionConfiguration ?? extraction?.configuration ?? .init()
         } catch { show(error) }
     }
     func draftChanged() {
@@ -101,16 +106,27 @@ final class LibraryViewModel: ObservableObject {
     }
     func retainDuplicate() async { if let duplicateURL { await importPDF(duplicateURL, retainDuplicate: true) } }
     func cancelDuplicate() { duplicateURL = nil; duplicateMatches = []; showDuplicateChoice = false }
-    func analyze() async {
+    func analyze(allowPartialAnalysis: Bool = false) async { await runProcessing(extractOnly: false, allowPartialAnalysis: allowPartialAnalysis) }
+    func extract() async { await runProcessing(extractOnly: true, allowPartialAnalysis: false) }
+    func cancelProcessing() { extractionCancellation?.cancel(); processingTask?.cancel() }
+    private func runProcessing(extractOnly: Bool, allowPartialAnalysis: Bool) async {
         guard let store, let id = selectedID, !busy else { return }
-        busy = true; errorMessage = nil; processingID = id
-        defer { busy = false; processingID = nil }
+        busy = true; errorMessage = nil; processingID = id; extractionProgress = nil
+        let cancellation = ExtractionCancellation(); extractionCancellation = cancellation
+        defer { busy = false; processingID = nil; extractionCancellation = nil; processingTask = nil }
         await draftWrite?.value
-        do {
-            try await InboxProcessor(store: store, provider: provider).process(id)
-            try await refresh(); await select(id)
-            readiness = await provider.readiness()
-        } catch { try? await refresh(); show(error) }
+        let configuration = extractionConfiguration
+        let provider = self.provider
+        let onProgress: @Sendable (ExtractionProgress) -> Void = { [weak self] progress in
+            Task { @MainActor in self?.extractionProgress = progress }
+        }
+        let task = Task {
+            try await InboxProcessor(store: store, provider: provider).process(id, configuration: configuration,
+                extractOnly: extractOnly, allowPartialAnalysis: allowPartialAnalysis, cancellation: cancellation, progress: onProgress)
+        }
+        processingTask = task
+        do { try await task.value; try await refresh(); await select(id); readiness = await provider.readiness() }
+        catch { try? await refresh(); await select(id); if !cancellation.isCancelled { show(error) } }
     }
     func approve() async {
         guard let store, let id = selectedID, !busy else { return }

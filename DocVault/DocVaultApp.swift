@@ -31,6 +31,13 @@ struct DiagnosticView: View {
     @State private var evidence = ""
     @State private var showPDFPicker = false
     @State private var pdf: ExtractedPDF?
+    @State private var extractionConfiguration = ExtractionConfiguration()
+    @State private var extractionProgress: ExtractionProgress?
+    @State private var extractionCancellation: ExtractionCancellation?
+    @State private var sourceURL: URL?
+    @State private var isExtracting = false
+    @State private var confirmPartialAnalysis = false
+    @State private var analysisIncomplete = false
     @State private var sourceLabel = "Fictional source bill"
     @State private var extractionMessage = ""
     @State private var pdfSelected = false
@@ -60,18 +67,37 @@ struct DiagnosticView: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(6)
                 }
+                ExtractionOptionsView(configuration: $extractionConfiguration).disabled(running)
+                if isExtracting {
+                    if let progress = extractionProgress {
+                        ProgressView(value: progress.fraction)
+                        Text("\(progress.stage) — \(progress.completedPages)/\(progress.totalPages) pages").font(.caption)
+                    }
+                    Button("Cancel Extraction") { extractionCancellation?.cancel() }.accessibilityIdentifier("cancelDiagnosticExtraction")
+                }
                 if pdfSelected {
                     Text(sourceLabel).font(.headline)
                     Text(extractionMessage).accessibilityIdentifier("pdfExtractionStatus")
-                    Button("Analyze Selected PDF") { runTest(usePDF: true) }
+                    HStack {
+                    Button("Re-extract Selected PDF") { if let sourceURL { performExtraction(sourceURL, preserveReview: true) } }
+                        .disabled(running || sourceURL == nil)
+                    Button("Analyze Selected PDF") {
+                        if pdf?.hasIncompletePages == true { confirmPartialAnalysis = true }
+                        else { runTest(usePDF: true) }
+                    }
                         .accessibilityIdentifier("analyzePDF")
-                        .disabled(running || readiness?.isAvailable != true || pdf == nil || !(pdf?.pagesWithoutText.isEmpty ?? false))
+                        .disabled(running || readiness?.isAvailable != true || pdf?.hasUsableText != true || pdf?.configuration != extractionConfiguration)
+                    }
+                    if let pdf { ExtractionResultView(result: pdf, isActive: isExtracting) }
+                    if pdf != nil && pdf?.configuration != extractionConfiguration { Text("Options changed. Re-extract before analyzing.").font(.caption).foregroundStyle(.orange) }
+                    Text("Re-extraction preserves edited suggestions. Analyze requests fresh suggestions.").font(.caption).foregroundStyle(.secondary)
                 }
                 DisclosureGroup(pdfSelected ? "Extracted PDF text" : "Fictional source bill") {
                     Text(pdfSelected ? (pdf?.text ?? "No text loaded.") : SyntheticBill.text).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
                 }
                 if let report {
+                    if analysisIncomplete { Text("AI analysis used incomplete extraction. Review missing pages in the original PDF.").foregroundStyle(.orange) }
                     Text(report.outcome).textSelection(.enabled)
                     if let seconds = report.durationSeconds {
                         Text("Generation and validation: \(seconds, specifier: "%.2f") seconds").foregroundStyle(.secondary)
@@ -100,7 +126,7 @@ struct DiagnosticView: View {
                         else { ForEach(Array(issues.enumerated()), id: \.offset) { _, issue in Text(issue).foregroundStyle(.orange) } }
                     }
                 }
-                Text("You can choose and inspect a PDF when AI is unavailable. Manual document filing will be added in a later milestone.")
+                Text("You can extract and inspect text when AI is unavailable. Manual filing is available in the Test Library tab.")
                     .font(.caption).foregroundStyle(.secondary)
             }.padding(24)
         }
@@ -112,6 +138,10 @@ struct DiagnosticView: View {
                 break
             }
         }
+        .confirmationDialog("Analyze incomplete extraction?", isPresented: $confirmPartialAnalysis) {
+            Button("Analyze Available Text") { runTest(usePDF: true) }
+            Button("Keep Reviewing", role: .cancel) {}
+        } message: { Text("AI will use available pages only. Missing or failed pages remain explicitly marked.") }
         .task { readiness = await provider.readiness() }
     }
 
@@ -125,29 +155,23 @@ struct DiagnosticView: View {
             : SyntheticBill.evaluationIssues(suggestion)
     }
 
-    private func loadPDF(_ url: URL) {
-        report = nil
-        pdf = nil
-        pdfSelected = true
-        sourceLabel = url.lastPathComponent
-        extractionMessage = "Extracting existing PDF text…"
-        running = true
+    private func loadPDF(_ url: URL) { performExtraction(url, preserveReview: false) }
+    private func performExtraction(_ url: URL, preserveReview: Bool) {
+        if !preserveReview { report = nil; analysisIncomplete = false }
+        pdf = nil; sourceURL = url; pdfSelected = true; sourceLabel = url.lastPathComponent
+        extractionMessage = "Extracting PDF text…"; running = true; isExtracting = true; extractionProgress = nil
+        let cancellation = ExtractionCancellation(); extractionCancellation = cancellation
+        let configuration = extractionConfiguration
         Task {
             do {
-                let extracted = try await PDFTextExtractor.extract(from: url)
+                let extracted = try await PDFTextExtractor.extract(from: url, configuration: configuration, cancellation: cancellation,
+                    progress: { progress in Task { @MainActor in extractionProgress = progress } })
                 pdf = extracted
-                if !extracted.pagesWithoutText.isEmpty {
-                    extractionMessage = "No text on page(s) \(extracted.pagesWithoutText.map(String.init).joined(separator: ", ")). OCR is needed and is not implemented yet. Analysis is disabled to avoid incomplete results."
-                } else {
-                    let input = DocumentAnalysisInput(text: extracted.text, allowedNotebooks: SyntheticBill.allowedNotebooks)
-                    extractionMessage = "\(extracted.pages.count) page(s), \(extracted.text.count) characters. Demo notebook choices are used; nothing is filed. " + input.validationIssues.joined(separator: " ")
-                }
-            } catch let error as PDFExtractionError {
-                extractionMessage = error.localizedDescription
-            } catch {
-                extractionMessage = "Could not read this PDF. Select a downloaded, readable PDF and try again."
-            }
-            running = false
+                let input = DocumentAnalysisInput(text: extracted.text, allowedNotebooks: SyntheticBill.allowedNotebooks)
+                extractionMessage = "\(extracted.pages.count) page(s), \(extracted.text.count) characters. Demo notebook choices are used; nothing is filed. " + input.validationIssues.joined(separator: " ")
+            } catch let error as PDFExtractionError { extractionMessage = error.localizedDescription }
+            catch { extractionMessage = "Could not extract this PDF. Original bytes were not written; try another mode or review manually." }
+            running = false; isExtracting = false; extractionCancellation = nil
         }
     }
 
@@ -157,9 +181,11 @@ struct DiagnosticView: View {
         Task {
             let result: DiagnosticReport
             if usePDF, let pdf {
+                analysisIncomplete = pdf.hasIncompletePages
                 result = await provider.analyze(.init(text: pdf.text, allowedNotebooks: SyntheticBill.allowedNotebooks))
             } else {
                 pdfSelected = false
+                analysisIncomplete = false
                 pdf = nil
                 sourceLabel = "Fictional source bill"
                 result = await provider.runSyntheticDiagnostic()

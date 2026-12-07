@@ -77,7 +77,7 @@ Core validation tests: FR-AI-002/005/006. Service tests: FR-AI-001/002, NFR-PRIV
 |---|---|---|---|
 | FR-AI-009 | AI independently selects a descriptive filename from actual contents; no mandatory convention/templates; examples illustrative; user can edit; no invented details | Implemented | Free naming, extension/compatibility and no-overwrite tests; original filename preserved; migration titles unchanged by default |
 | FR-PDF-001 | Read-only PDFKit text extraction preserves page association and source bytes | Implemented | Synthetic multipage extraction/byte tests; supplied PDF checksum before/after |
-| FR-PDF-002 | Surface missing-text pages, locked/corrupt/oversized PDFs and context limits; no silent truncation | Implemented diagnostic limits | Missing-page/corrupt/page-count/input-size tests; OCR deferred |
+| FR-PDF-002 | Surface missing-text pages, locked/corrupt/oversized PDFs and context limits; no silent truncation | Implemented diagnostic limits | Missing/failed-page/corrupt/page-count/input-size tests, native Vision OCR and explicit partial analysis |
 
 PDF content is untrusted data, never user/developer instructions. Source excerpt matching is a basic check, not factual validation. Free naming supersedes the original exact expected filename example; it is not an acceptance constraint.
 
@@ -96,3 +96,21 @@ PDF content is untrusted data, never user/developer instructions. Source excerpt
 | FR-LIBRARY-005 | Schema version handling and integrity | Future-schema preservation, SHA-256 vector, source/derived checksum tests |
 
 NFR-INTEGRITY-001 now has local import/save/reopen/failure-injection coverage. Production backup, power-loss durability, cross-account synchronization and large-library performance remain unverified. See PersistentInboxMilestone.md for actual executions.
+
+## OCR and extraction quality requirements
+
+| ID | Requirement | Implementation / acceptance |
+|---|---|---|
+| FR-OCR-001 | Assess native text per page; selectively use local OCR | TextQualityAssessment + PDFTextExtractor; native/poor/mixed decision tests |
+| FR-OCR-002 | Automatic, Existing Text Only, Force OCR; rerun without replacing drafts | Shared native controls and cache configuration; unit/native UI tests |
+| FR-OCR-003 | Native accurate Vision OCR, configurable languages, rotation and practical reading order | Revision 3; English/French/bilingual and rotated actual Vision fixtures |
+| FR-OCR-004 | Progress, cancellation and bounded per-page rendering | Current-request cancellation, checkpoint recovery, 2400px default cap and worker/autorelease pools |
+| FR-OCR-005 | Portable persistent extraction identity/configuration/method/status/text/warnings/timestamps/timing | Artifact schema v2; metadata v1 optional summary and basis fields; serialization tests |
+| FR-OCR-006 | Invalidate incompatible caches; preserve existing v1 documents | Identity/hash/config/engine checks; persisted legacy lazy-upgrade test |
+| FR-OCR-007 | Never change source bytes, order, orientation or silently remove blank pages | Before/after hash checks, source-preserving render and blank/rotation tests |
+| FR-OCR-008 | Page-aware AI input, evidence provenance, explicit missing/failed pages and partial consent | Page markers, normalized OCR evidence, explicit partial-analysis test and review warnings |
+| FR-OCR-009 | No silent long-document truncation | 9k bound, page-group/oversize plan, provider not invoked for oversized inputs; manual filing |
+| FR-OCR-010 | Recover errors, cancellation and application interruption; manual filing remains | Corrupt/locked/empty/blank/failure/cancel/checkpoint/restart tests; original staging retained |
+| FR-OCR-011 | Repeatable synthetic fixtures and actual measurements | Native generator and Vision benchmark; known-term results, measured durations/RSS, no fabricated accuracy |
+
+FR-PDF-002 now includes implemented OCR modes and explicit partial results; OCR is no longer deferred. Existing filename, draft separation, duplicate, approval, original integrity and reopening requirements remain unchanged. Full-text search and searchable PDF derivatives are still backlog items.

@@ -50,6 +50,7 @@ public actor LocalLibraryStore {
     private var lockDescriptor: Int32
     private var closed = false
     private var records: [UUID: DocumentMetadata] = [:]
+    private var savedExtractionIDs: Set<UUID> = []
     private var warnings: [String] = []
     private let fault: (@Sendable (SaveCheckpoint) throws -> Void)?
 
@@ -172,7 +173,11 @@ public actor LocalLibraryStore {
         guard let path = record.extractedTextPath else { return nil }
         let url = try safeURL("\(prefix)/\(path)")
         guard let hash = record.extractedTextSHA256, try Self.checksum(of: url) == hash else { throw LibraryError.integrityFailure }
-        let extraction = try JSONDecoder().decode(ExtractedPDF.self, from: Data(contentsOf: url))
+        let extraction = try ExtractionCodec.decode(Data(contentsOf: url))
+        if extraction.schemaVersion == 2 {
+            guard extraction.documentID == record.id, extraction.sourceSHA256 == record.sha256,
+                  extraction.configuration?.isValid == true else { throw LibraryError.integrityFailure }
+        }
         guard !extraction.pages.isEmpty, extraction.pages.count <= 32,
               extraction.pages.enumerated().allSatisfy({ $0.element.number == $0.offset + 1 }) else { throw LibraryError.invalidMetadata(["Extracted page references are invalid."]) }
         return extraction
@@ -224,32 +229,73 @@ public actor LocalLibraryStore {
         }
     }
 
-    public func beginProcessing(_ id: UUID) throws -> UUID {
+    public func beginProcessing(_ id: UUID, configuration: ExtractionConfiguration? = nil, extractingSavedDocument: Bool = false) throws -> UUID {
         var record = try document(id)
-        guard [.readyForAnalysis, .awaitingReview, .failed].contains(record.status) else { throw LibraryError.invalidState }
+        let saved = record.status == .approved && extractingSavedDocument
+        guard [.readyForAnalysis, .awaitingReview, .failed].contains(record.status) || saved else { throw LibraryError.invalidState }
         _ = try documentURL(id)
-        record.status = .processing; record.failureCode = nil; record.recordRevision()
-        try persistStaged(record); return record.revision.id
+        if saved { savedExtractionIDs.insert(id) } else { record.status = .processing }
+        if let configuration { record.extractionConfiguration = configuration }
+        if let summary = record.extractionSummary { record.extractionSummary = summary.replacingStatus(.processing) }
+        else if let configuration { record.extractionSummary = .processing(configuration: configuration) }
+        record.failureCode = nil; record.recordRevision()
+        try persistProcessingRecord(record); return record.revision.id
+    }
+    private func persistProcessingRecord(_ record: DocumentMetadata) throws {
+        if record.status == .approved {
+            try writeRecord(record, at: "documents/\(record.id.uuidString)/metadata.json")
+            records[record.id] = record
+        } else { try persistStaged(record) }
     }
     public func saveExtraction(_ id: UUID, extraction: ExtractedPDF, token: UUID) throws -> UUID {
         var record = try processingRecord(id, token: token)
-        let data = try JSONEncoder().encode(extraction)
-        try data.write(to: safeURL("staging/\(id.uuidString)/extracted-text.json"), options: [.atomic])
-        record.extractedTextPath = "extracted-text.json"
-        record.extractedTextSHA256 = try Self.checksum(of: safeURL("staging/\(id.uuidString)/extracted-text.json"))
-        record.recordRevision(); try persistStaged(record)
+        var artifact = extraction
+        if artifact.schemaVersion == 2 {
+            guard artifact.sourceSHA256 == record.sha256, artifact.documentID == nil || artifact.documentID == id else { throw LibraryError.integrityFailure }
+            artifact.documentID = id
+        }
+        // Immutable artifact + atomic metadata pointer keeps the previous checkpoint valid if interrupted.
+        let name = "extraction-\(UUID().uuidString).json"
+        let prefix = try base(record)
+        let url = try safeURL("\(prefix)/\(name)")
+        try ExtractionCodec.encode(artifact).write(to: url, options: [.withoutOverwriting])
+        record.extractedTextPath = name
+        record.extractedTextSHA256 = try Self.checksum(of: url)
+        record.extractionSummary = artifact.summary
+        if let configuration = artifact.configuration { record.extractionConfiguration = configuration }
+        if record.suggested != nil, record.aiExtractionSHA256 != record.extractedTextSHA256 {
+            let warning = "Extraction changed. Existing AI suggestions may be stale; review or reanalyze. Your review draft was preserved."
+            if !record.reviewWarnings.contains(warning) { record.reviewWarnings.append(warning) }
+        }
+        revalidateEvidence(&record, prefix: prefix)
+        record.recordRevision(); try persistProcessingRecord(record)
         return record.revision.id
+    }
+    public func finishExtractionOnly(_ id: UUID, token: UUID) throws {
+        var record = try processingRecord(id, token: token)
+        let extraction = try extractedText(id)
+        if record.status != .approved { record.status = extraction?.status == .cancelled ? .readyForAnalysis : .awaitingReview }
+        record.failureCode = nil
+        let warnings = (extraction?.warnings ?? []) + (extraction?.pages.flatMap { page in page.warnings.map { "Page \(page.number): \($0)" } } ?? [])
+        record.reviewWarnings = warnings
+        if record.suggested != nil { record.reviewWarnings.append("Extraction was rerun. Existing suggestions may be stale; reanalyze or review manually. Your draft was preserved.") }
+        if extraction?.hasIncompletePages == true { record.reviewWarnings.append("Extraction is incomplete. Retry extraction or file manually; no pages were removed.") }
+        savedExtractionIDs.remove(id)
+        record.recordRevision(); try persistProcessingRecord(record)
     }
     private func processingRecord(_ id: UUID, token: UUID) throws -> DocumentMetadata {
         let record = try document(id)
-        guard record.status == .processing, record.revision.id == token else { throw LibraryError.staleRevision }
+        guard (record.status == .processing || (record.status == .approved && savedExtractionIDs.contains(id))), record.revision.id == token else { throw LibraryError.staleRevision }
         return record
     }
     public func finishProcessing(_ id: UUID, report: DiagnosticReport, token: UUID) throws {
         var record = try processingRecord(id, token: token)
-        record.reviewWarnings = report.issues
+        let extraction = try extractedText(id)
+        record.reviewWarnings = report.issues + (extraction?.warnings ?? []) + (extraction?.pages.flatMap { page in page.warnings.map { "Page \(page.number): \($0)" } } ?? [])
+        if extraction?.hasIncompletePages == true { record.reviewWarnings.append("AI analysis used incomplete extraction. Review missing/failed pages in the original PDF.") }
         record.aiProvider = .init(name: report.provider, onDevice: true, generatedAt: report.suggestion == nil ? nil : Date(), durationSeconds: report.durationSeconds)
         if let value = report.suggestion {
+            record.aiExtractionSHA256 = record.extractedTextSHA256
             record.suggested = .init(filename: value.filename, title: (value.filename as NSString).deletingPathExtension,
                 documentType: value.documentType, billingPeriod: value.billingPeriod,
                 notebookID: DemoNotebooks.choices.first { $0.name == value.notebook }?.id, tags: value.tags, summary: value.summary)
@@ -269,9 +315,10 @@ public actor LocalLibraryStore {
     }
     public func failProcessing(_ id: UUID, code: String, token: UUID) throws {
         var record = try processingRecord(id, token: token)
-        record.status = .failed; record.failureCode = code
-        record.reviewWarnings = [code == "ocr-required" ? "Some pages have no extracted text. OCR is not implemented; manual filing is available." : "Processing failed. Retry or file manually; the staged original is preserved."]
-        record.recordRevision(); try persistStaged(record)
+        if record.status != .approved { record.status = .failed }
+        savedExtractionIDs.remove(id); record.failureCode = code
+        record.reviewWarnings = [code == "ocr-required" ? "Some pages have no usable extracted text. Retry in Automatic or Force OCR, or file manually." : "Processing failed. Retry or file manually; the staged original is preserved."]
+        record.recordRevision(); try persistProcessingRecord(record)
     }
     public func saveDraft(_ id: UUID, draft: FilingMetadata) throws {
         var record = try document(id)
@@ -362,6 +409,10 @@ public actor LocalLibraryStore {
                       approved.filename == record.storedFilePath,
                       approved.filename == FilenamePolicy.sanitize(approved.filename, fileExtension: record.sourceFormat) else { throw LibraryError.invalidState }
                 _ = try verify(record, prefix: "documents/\(entry)")
+                if record.extractionSummary?.status == .processing {
+                    record.extractionSummary = record.extractionSummary?.replacingStatus(.partial)
+                    record.reviewWarnings.append("Extraction was interrupted. The approved PDF is intact; rerun extraction to finish.")
+                }
                 revalidateEvidence(&record, prefix: "documents/\(entry)")
                 records[id] = record
             } catch { warnings.append("Saved record \(entry) could not be validated; files were preserved and not shown as filed.") }
@@ -376,6 +427,7 @@ public actor LocalLibraryStore {
                     _ = try verify(record, prefix: "staging/\(entry)")
                     if record.status == .processing || record.status == .pendingImport {
                         record.status = .readyForAnalysis; record.failureCode = nil
+                        record.extractionSummary = record.extractionSummary?.replacingStatus(.partial)
                         record.reviewWarnings.append("Interrupted processing recovered. Analyze again or file manually.")
                         record.recordRevision(); try persistStaged(record)
                     } else if record.status == .approved {

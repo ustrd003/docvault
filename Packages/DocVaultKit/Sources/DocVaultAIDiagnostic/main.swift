@@ -8,13 +8,19 @@ struct DiagnosticCommand {
     static func main() async throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
         let args = CommandLine.arguments.dropFirst()
+        if args.first == "--ocr-benchmark" {
+            guard let directory = args.dropFirst().first else { throw PDFExtractionError.unreadable }
+            try await OCRBenchmark.run(directory: URL(fileURLWithPath: directory), includeAI: args.contains("--include-ai"))
+            return
+        }
         if let path = args.first {
             let url = URL(fileURLWithPath: path)
             let before = SHA256.hash(data: try Data(contentsOf: url))
             let pdf = try await PDFTextExtractor.extract(from: url)
-            guard pdf.pagesWithoutText.isEmpty else {
-                print("PDF requires OCR; no AI request attempted. Original was not modified.")
+            guard !pdf.hasIncompletePages && pdf.hasUsableText else {
+                print("Extraction is incomplete or has no usable text; no AI request attempted. Original was not modified.")
                 return
             }
             let report = await AppleLocalAIProvider().analyze(.init(text: pdf.text, allowedNotebooks: SyntheticBill.allowedNotebooks))

@@ -1,0 +1,1348 @@
+{
+  "endToEnd": {
+    "durationSeconds": 4.537924583,
+    "generatedSuggestions": true,
+    "inferenceDurationSeconds": 4.383507666,
+    "modelAvailable": true,
+    "originalUnchanged": true,
+    "outcome": "",
+    "savedCopyVerified": true
+  },
+  "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+  "fixtures": [
+    {
+      "expectedTerms": [
+        "clearbrook",
+        "water",
+        "june",
+        "2026",
+        "42.75"
+      ],
+      "extraction": {
+        "configuration": {
+          "maximumPixelDimension": 2400,
+          "mode": "automatic",
+          "qualityHeuristicsVersion": 1,
+          "recognitionLanguages": [
+            "en-US"
+          ],
+          "renderDPI": 200
+        },
+        "durationSeconds": 0.09604275,
+        "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+        "finishedAt": "2026-12-07T04:00:55Z",
+        "nativeDurationSeconds": 0.001364666,
+        "ocrDurationSeconds": 0,
+        "pages": [
+          {
+            "extractedAt": "2026-12-07T04:00:55Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.001364666,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 230,
+              "reasons": []
+            },
+            "number": 1,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons",
+            "warnings": []
+          }
+        ],
+        "schemaVersion": 2,
+        "sourceSHA256": "c1cfd8ab118f6bcc08bb8f15deb21656642f3366f650e9e925b2c10f9eac3f44",
+        "startedAt": "2026-12-07T04:00:54Z",
+        "status": "completed",
+        "warnings": []
+      },
+      "fixture": "searchable-utility-bill",
+      "maximumResidentSetSizeBytes": 21217280,
+      "originalUnchanged": true,
+      "recognizedExpectedTerms": [
+        "clearbrook",
+        "water",
+        "june",
+        "2026",
+        "42.75"
+      ]
+    },
+    {
+      "expectedTerms": [
+        "clearbrook",
+        "water",
+        "june",
+        "2026",
+        "42.75"
+      ],
+      "extraction": {
+        "configuration": {
+          "maximumPixelDimension": 2400,
+          "mode": "automatic",
+          "qualityHeuristicsVersion": 1,
+          "recognitionLanguages": [
+            "en-US"
+          ],
+          "renderDPI": 200
+        },
+        "durationSeconds": 34.1691955,
+        "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+        "finishedAt": "2026-12-07T04:01:29Z",
+        "nativeDurationSeconds": 0.000145042,
+        "ocrDurationSeconds": 34.16812675,
+        "pages": [
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:29Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 0.000145042,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 0,
+              "reasons": [
+                "No existing text."
+              ]
+            },
+            "number": 1,
+            "ocrDurationSeconds": 34.16812675,
+            "recognitionLanguages": [
+              "en-US"
+            ],
+            "renderHeight": 2200,
+            "renderWidth": 1700,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons",
+            "warnings": []
+          }
+        ],
+        "schemaVersion": 2,
+        "sourceSHA256": "dad6c991179a823efbb0f03992413e4baac2a5510cdea923c185fa2f984d52b2",
+        "startedAt": "2026-12-07T04:00:55Z",
+        "status": "completed",
+        "warnings": []
+      },
+      "fixture": "image-only-utility-bill",
+      "maximumResidentSetSizeBytes": 104022016,
+      "originalUnchanged": true,
+      "recognizedExpectedTerms": [
+        "clearbrook",
+        "water",
+        "june",
+        "2026",
+        "42.75"
+      ]
+    },
+    {
+      "expectedTerms": [
+        "clearbrook",
+        "detail",
+        "three"
+      ],
+      "extraction": {
+        "configuration": {
+          "maximumPixelDimension": 2400,
+          "mode": "automatic",
+          "qualityHeuristicsVersion": 1,
+          "recognitionLanguages": [
+            "en-US"
+          ],
+          "renderDPI": 200
+        },
+        "durationSeconds": 0.150757708,
+        "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+        "finishedAt": "2026-12-07T04:01:29Z",
+        "nativeDurationSeconds": 0.0008623760000000001,
+        "ocrDurationSeconds": 0.149146917,
+        "pages": [
+          {
+            "extractedAt": "2026-12-07T04:01:29Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000635667,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 230,
+              "reasons": []
+            },
+            "number": 1,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons",
+            "warnings": []
+          },
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:29Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 1.4959e-05,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 0,
+              "reasons": [
+                "No existing text."
+              ]
+            },
+            "number": 2,
+            "ocrDurationSeconds": 0.149146917,
+            "recognitionLanguages": [
+              "en-US"
+            ],
+            "renderHeight": 2200,
+            "renderWidth": 1700,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nStatement detail page two",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:29Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.00021175,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 63,
+              "reasons": []
+            },
+            "number": 3,
+            "status": "completed",
+            "text": "SYNTHETIC STATEMENT\nFinal statement page three\nAll figures are fictional",
+            "warnings": []
+          }
+        ],
+        "schemaVersion": 2,
+        "sourceSHA256": "73595cc3e952864f48d8d7cab67d6fed4f8e435f3f6f81627a57b64e98b790e0",
+        "startedAt": "2026-12-07T04:01:29Z",
+        "status": "completed",
+        "warnings": []
+      },
+      "fixture": "mixed-statement",
+      "maximumResidentSetSizeBytes": 129794048,
+      "originalUnchanged": true,
+      "recognizedExpectedTerms": [
+        "clearbrook",
+        "detail",
+        "three"
+      ]
+    },
+    {
+      "expectedTerms": [
+        "clearbrook",
+        "water",
+        "june",
+        "42.75"
+      ],
+      "extraction": {
+        "configuration": {
+          "maximumPixelDimension": 2400,
+          "mode": "automatic",
+          "qualityHeuristicsVersion": 1,
+          "recognitionLanguages": [
+            "en-US"
+          ],
+          "renderDPI": 200
+        },
+        "durationSeconds": 0.164855792,
+        "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+        "finishedAt": "2026-12-07T04:01:29Z",
+        "nativeDurationSeconds": 2.4167e-05,
+        "ocrDurationSeconds": 0.164249084,
+        "pages": [
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:29Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 2.4167e-05,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 0,
+              "reasons": [
+                "No existing text."
+              ]
+            },
+            "number": 1,
+            "ocrDurationSeconds": 0.164249084,
+            "recognitionLanguages": [
+              "en-US"
+            ],
+            "renderHeight": 1700,
+            "renderWidth": 2200,
+            "status": "completed",
+            "text": "Water usage: 3,000 gallons\nAmount due: USD 42.75\nStatement date: July 2, 2026\nBilling period: June 2026\nAccount: DEMO-000123\nCustomer: Morgan Example\nClearbrook Example Water Utility\nService: 123 Fictional Lane, Sampletown ZZ 00000\nSYNTHETIC DOCUMENT - FICTIONAL DATA ONLY",
+            "warnings": []
+          }
+        ],
+        "schemaVersion": 2,
+        "sourceSHA256": "4732cf1537a1136737415f7f62f136a7744506bbfc2f8b4cf481bbfaf966c3eb",
+        "startedAt": "2026-12-07T04:01:29Z",
+        "status": "completed",
+        "warnings": []
+      },
+      "fixture": "rotated-scan",
+      "maximumResidentSetSizeBytes": 161808384,
+      "originalUnchanged": true,
+      "recognizedExpectedTerms": [
+        "clearbrook",
+        "water",
+        "june",
+        "42.75"
+      ]
+    },
+    {
+      "expectedTerms": [
+        "example",
+        "market",
+        "12.34"
+      ],
+      "extraction": {
+        "configuration": {
+          "maximumPixelDimension": 2400,
+          "mode": "automatic",
+          "qualityHeuristicsVersion": 1,
+          "recognitionLanguages": [
+            "en-US"
+          ],
+          "renderDPI": 200
+        },
+        "durationSeconds": 0.144883208,
+        "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+        "finishedAt": "2026-12-07T04:01:29Z",
+        "nativeDurationSeconds": 3.3208e-05,
+        "ocrDurationSeconds": 0.144340333,
+        "pages": [
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:29Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 3.3208e-05,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 0,
+              "reasons": [
+                "No existing text."
+              ]
+            },
+            "number": 1,
+            "ocrDurationSeconds": 0.144340333,
+            "recognitionLanguages": [
+              "en-US"
+            ],
+            "renderHeight": 2200,
+            "renderWidth": 1700,
+            "status": "completed",
+            "text": "SYNTHETIC RECEIPT - FICTIONAL DATA\nExample Market\nReceipt 2026-06-15\nBread 3.25\nFruit 9.09\nTotal USD 12.34\nThank you",
+            "warnings": []
+          }
+        ],
+        "schemaVersion": 2,
+        "sourceSHA256": "ce7473f5fa41fa906cf464db006b0336c2da50fac2ca3925b1788e90929108cb",
+        "startedAt": "2026-12-07T04:01:29Z",
+        "status": "completed",
+        "warnings": []
+      },
+      "fixture": "low-resolution-receipt",
+      "maximumResidentSetSizeBytes": 179650560,
+      "originalUnchanged": true,
+      "recognizedExpectedTerms": [
+        "example",
+        "market",
+        "12.34"
+      ]
+    },
+    {
+      "expectedTerms": [
+        "clearbrook",
+        "market"
+      ],
+      "extraction": {
+        "configuration": {
+          "maximumPixelDimension": 2400,
+          "mode": "automatic",
+          "qualityHeuristicsVersion": 1,
+          "recognitionLanguages": [
+            "en-US"
+          ],
+          "renderDPI": 200
+        },
+        "durationSeconds": 0.153079708,
+        "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+        "finishedAt": "2026-12-07T04:01:29Z",
+        "nativeDurationSeconds": 0.000750042,
+        "ocrDurationSeconds": 0.15164124999999998,
+        "pages": [
+          {
+            "extractedAt": "2026-12-07T04:01:29Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000707458,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 230,
+              "reasons": []
+            },
+            "number": 1,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:29Z",
+            "method": "none",
+            "nativeDurationSeconds": 1.0584e-05,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 0,
+              "reasons": [
+                "No existing text."
+              ]
+            },
+            "number": 2,
+            "ocrDurationSeconds": 0.006630541,
+            "renderHeight": 2200,
+            "renderWidth": 1700,
+            "status": "blank",
+            "text": "",
+            "warnings": [
+              "Near-white rendered page; no page was removed. Inspect low-contrast originals manually."
+            ]
+          },
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:29Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 3.2e-05,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 0,
+              "reasons": [
+                "No existing text."
+              ]
+            },
+            "number": 3,
+            "ocrDurationSeconds": 0.145010709,
+            "recognitionLanguages": [
+              "en-US"
+            ],
+            "renderHeight": 2200,
+            "renderWidth": 1700,
+            "status": "completed",
+            "text": "SYNTHETIC RECEIPT - FICTIONAL DATA\nExample Market\nReceipt 2026-06-15\nBread 3.25\nFruit 9.09\nTotal USD 12.34\nThank you",
+            "warnings": []
+          }
+        ],
+        "schemaVersion": 2,
+        "sourceSHA256": "a3cca4bb82b25ab42e3c251bb58c0f3caba5b03dbaef5549fe764407e31e2035",
+        "startedAt": "2026-12-07T04:01:29Z",
+        "status": "completed",
+        "warnings": []
+      },
+      "fixture": "blank-page-document",
+      "maximumResidentSetSizeBytes": 179650560,
+      "originalUnchanged": true,
+      "recognizedExpectedTerms": [
+        "clearbrook",
+        "market"
+      ]
+    },
+    {
+      "expectedTerms": [
+        "clearbrook",
+        "water",
+        "42.75"
+      ],
+      "extraction": {
+        "configuration": {
+          "maximumPixelDimension": 2400,
+          "mode": "automatic",
+          "qualityHeuristicsVersion": 1,
+          "recognitionLanguages": [
+            "en-US"
+          ],
+          "renderDPI": 200
+        },
+        "durationSeconds": 0.140781292,
+        "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+        "finishedAt": "2026-12-07T04:01:29Z",
+        "nativeDurationSeconds": 0.000372333,
+        "ocrDurationSeconds": 0.139788917,
+        "pages": [
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:29Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 0.000372333,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 56,
+              "reasons": [
+                "Excessively repeated characters."
+              ]
+            },
+            "number": 1,
+            "ocrDurationSeconds": 0.139788917,
+            "recognitionLanguages": [
+              "en-US"
+            ],
+            "renderHeight": 2200,
+            "renderWidth": 1700,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons",
+            "warnings": []
+          }
+        ],
+        "schemaVersion": 2,
+        "sourceSHA256": "350e3c0261692284e4918ffaa7f159fdd0074fde78a5e91b6769dbef42453d10",
+        "startedAt": "2026-12-07T04:01:29Z",
+        "status": "completed",
+        "warnings": []
+      },
+      "fixture": "poor-text-layer",
+      "maximumResidentSetSizeBytes": 179650560,
+      "originalUnchanged": true,
+      "recognizedExpectedTerms": [
+        "clearbrook",
+        "water",
+        "42.75"
+      ]
+    },
+    {
+      "expectedTerms": [
+        "facture",
+        "electricite",
+        "juin",
+        "58,20"
+      ],
+      "extraction": {
+        "configuration": {
+          "maximumPixelDimension": 2400,
+          "mode": "automatic",
+          "qualityHeuristicsVersion": 1,
+          "recognitionLanguages": [
+            "fr-FR"
+          ],
+          "renderDPI": 200
+        },
+        "durationSeconds": 0.14519225,
+        "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+        "finishedAt": "2026-12-07T04:01:30Z",
+        "nativeDurationSeconds": 3.1167e-05,
+        "ocrDurationSeconds": 0.144623458,
+        "pages": [
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 3.1167e-05,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 0,
+              "reasons": [
+                "No existing text."
+              ]
+            },
+            "number": 1,
+            "ocrDurationSeconds": 0.144623458,
+            "recognitionLanguages": [
+              "fr-FR"
+            ],
+            "renderHeight": 2200,
+            "renderWidth": 1700,
+            "status": "completed",
+            "text": "DOCUMENT SYNTHETIQUE - DONNEES FICTIVES\nServices Exemple de Montr\u00e9al\nFacture d'\u00e9lectricit\u00e9\nClient: Camille Exemple\nAdresse: 123 rue Fictive\nP\u00e9riode: juin 2026\nMontant total: 58,20 CAD\nMerci pour votre paiement",
+            "warnings": []
+          }
+        ],
+        "schemaVersion": 2,
+        "sourceSHA256": "17a53e09e1518d2e97ea7f04727f5198bf849cea0db580c71e42d88689eb55c7",
+        "startedAt": "2026-12-07T04:01:29Z",
+        "status": "completed",
+        "warnings": []
+      },
+      "fixture": "french-statement",
+      "maximumResidentSetSizeBytes": 179650560,
+      "originalUnchanged": true,
+      "recognizedExpectedTerms": [
+        "facture",
+        "electricite",
+        "juin",
+        "58,20"
+      ]
+    },
+    {
+      "expectedTerms": [
+        "facture",
+        "electricite",
+        "juin",
+        "58,20"
+      ],
+      "extraction": {
+        "configuration": {
+          "maximumPixelDimension": 2400,
+          "mode": "automatic",
+          "qualityHeuristicsVersion": 1,
+          "recognitionLanguages": [
+            "en-US",
+            "fr-FR"
+          ],
+          "renderDPI": 200
+        },
+        "durationSeconds": 0.119091,
+        "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+        "finishedAt": "2026-12-07T04:01:30Z",
+        "nativeDurationSeconds": 3.325e-05,
+        "ocrDurationSeconds": 0.118555916,
+        "pages": [
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 3.325e-05,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 0,
+              "reasons": [
+                "No existing text."
+              ]
+            },
+            "number": 1,
+            "ocrDurationSeconds": 0.118555916,
+            "recognitionLanguages": [
+              "en-US",
+              "fr-FR"
+            ],
+            "renderHeight": 2200,
+            "renderWidth": 1700,
+            "status": "completed",
+            "text": "DOCUMENT SYNTHETIQUE - DONNEES FICTIVES\nServices Exemple de Montr\u00e9al\nFacture d'\u00e9lectricit\u00e9\nClient: Camille Exemple\nAdresse: 123 rue Fictive\nP\u00e9riode: juin 2026\nMontant total: 58,20 CAD\nMerci pour votre paiement",
+            "warnings": []
+          }
+        ],
+        "schemaVersion": 2,
+        "sourceSHA256": "17a53e09e1518d2e97ea7f04727f5198bf849cea0db580c71e42d88689eb55c7",
+        "startedAt": "2026-12-07T04:01:30Z",
+        "status": "completed",
+        "warnings": []
+      },
+      "fixture": "french-statement",
+      "maximumResidentSetSizeBytes": 180649984,
+      "originalUnchanged": true,
+      "recognizedExpectedTerms": [
+        "facture",
+        "electricite",
+        "juin",
+        "58,20"
+      ]
+    },
+    {
+      "expectedTerms": [
+        "facture",
+        "electricite",
+        "juin",
+        "58,20"
+      ],
+      "extraction": {
+        "configuration": {
+          "maximumPixelDimension": 2400,
+          "mode": "automatic",
+          "qualityHeuristicsVersion": 1,
+          "recognitionLanguages": [
+            "en-US"
+          ],
+          "renderDPI": 200
+        },
+        "durationSeconds": 0.113915917,
+        "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+        "finishedAt": "2026-12-07T04:01:30Z",
+        "nativeDurationSeconds": 3e-05,
+        "ocrDurationSeconds": 0.1133885,
+        "pages": [
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 3e-05,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 0,
+              "reasons": [
+                "No existing text."
+              ]
+            },
+            "number": 1,
+            "ocrDurationSeconds": 0.1133885,
+            "recognitionLanguages": [
+              "en-US"
+            ],
+            "renderHeight": 2200,
+            "renderWidth": 1700,
+            "status": "completed",
+            "text": "DOCUMENT SYNTHETIQUE - DONNEES FICTIVES\nServices Exemple de Montr\u00e9al\nFacture d'\u00e9lectricit\u00e9\nClient: Camille Exemple\nAdresse: 123 rue Fictive\nP\u00e9riode: juin 2026\nMontant total: 58,20 CAD\nMerci pour votre paiement",
+            "warnings": []
+          }
+        ],
+        "schemaVersion": 2,
+        "sourceSHA256": "17a53e09e1518d2e97ea7f04727f5198bf849cea0db580c71e42d88689eb55c7",
+        "startedAt": "2026-12-07T04:01:30Z",
+        "status": "completed",
+        "warnings": []
+      },
+      "fixture": "french-statement",
+      "maximumResidentSetSizeBytes": 203063296,
+      "originalUnchanged": true,
+      "recognizedExpectedTerms": [
+        "facture",
+        "electricite",
+        "juin",
+        "58,20"
+      ]
+    },
+    {
+      "expectedTerms": [
+        "clearbrook",
+        "water",
+        "synthetic page 24"
+      ],
+      "extraction": {
+        "configuration": {
+          "maximumPixelDimension": 2400,
+          "mode": "automatic",
+          "qualityHeuristicsVersion": 1,
+          "recognitionLanguages": [
+            "en-US"
+          ],
+          "renderDPI": 200
+        },
+        "durationSeconds": 0.529458708,
+        "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+        "finishedAt": "2026-12-07T04:01:30Z",
+        "nativeDurationSeconds": 0.009552042000000004,
+        "ocrDurationSeconds": 0.517861667,
+        "pages": [
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000748917,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 336,
+              "reasons": []
+            },
+            "number": 1,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 1\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000444625,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 336,
+              "reasons": []
+            },
+            "number": 2,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 2\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.00041225,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 336,
+              "reasons": []
+            },
+            "number": 3,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 3\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.0004065,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 336,
+              "reasons": []
+            },
+            "number": 4,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 4\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000416208,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 336,
+              "reasons": []
+            },
+            "number": 5,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 5\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 1.5709e-05,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 0,
+              "reasons": [
+                "No existing text."
+              ]
+            },
+            "number": 6,
+            "ocrDurationSeconds": 0.126255792,
+            "recognitionLanguages": [
+              "en-US"
+            ],
+            "renderHeight": 2200,
+            "renderWidth": 1700,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nService: 123 Fictional Lane, Sampletown ZZ 00000\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000609791,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 336,
+              "reasons": []
+            },
+            "number": 7,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 7\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000490791,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 336,
+              "reasons": []
+            },
+            "number": 8,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 8\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.0004885,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 336,
+              "reasons": []
+            },
+            "number": 9,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 9\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000476042,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 337,
+              "reasons": []
+            },
+            "number": 10,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 10\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000427916,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 337,
+              "reasons": []
+            },
+            "number": 11,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 11\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 1.8792e-05,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 0,
+              "reasons": [
+                "No existing text."
+              ]
+            },
+            "number": 12,
+            "ocrDurationSeconds": 0.130513542,
+            "recognitionLanguages": [
+              "en-US"
+            ],
+            "renderHeight": 2200,
+            "renderWidth": 1700,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nService: 123 Fictional Lane, Sampletown ZZ 00000\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000534292,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 337,
+              "reasons": []
+            },
+            "number": 13,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 13\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000453958,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 337,
+              "reasons": []
+            },
+            "number": 14,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 14\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000431166,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 337,
+              "reasons": []
+            },
+            "number": 15,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 15\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000426417,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 337,
+              "reasons": []
+            },
+            "number": 16,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 16\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000411709,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 337,
+              "reasons": []
+            },
+            "number": 17,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 17\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 1.5916e-05,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 0,
+              "reasons": [
+                "No existing text."
+              ]
+            },
+            "number": 18,
+            "ocrDurationSeconds": 0.133654833,
+            "recognitionLanguages": [
+              "en-US"
+            ],
+            "renderHeight": 2200,
+            "renderWidth": 1700,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nService: 123 Fictional Lane, Sampletown ZZ 00000\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000537125,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 337,
+              "reasons": []
+            },
+            "number": 19,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 19\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000457292,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 337,
+              "reasons": []
+            },
+            "number": 20,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 20\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000445084,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 337,
+              "reasons": []
+            },
+            "number": 21,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 21\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000441667,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 337,
+              "reasons": []
+            },
+            "number": 22,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 22\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.000427375,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 337,
+              "reasons": []
+            },
+            "number": 23,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nSynthetic page 23\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          },
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 1.4e-05,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 0,
+              "reasons": [
+                "No existing text."
+              ]
+            },
+            "number": 24,
+            "ocrDurationSeconds": 0.1274375,
+            "recognitionLanguages": [
+              "en-US"
+            ],
+            "renderHeight": 2200,
+            "renderWidth": 1700,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nService: 123 Fictional Lane, Sampletown ZZ 00000\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons\nStatement narrative: all figures on this page are fictional.\nRetain this statement for synthetic testing only.",
+            "warnings": []
+          }
+        ],
+        "schemaVersion": 2,
+        "sourceSHA256": "2d654c032b33b65c83317496daa79f1846ce944ef0d831defe2022923f59b40f",
+        "startedAt": "2026-12-07T04:01:30Z",
+        "status": "completed",
+        "warnings": []
+      },
+      "fixture": "large-mixed-document",
+      "maximumResidentSetSizeBytes": 262864896,
+      "originalUnchanged": true,
+      "recognizedExpectedTerms": [
+        "clearbrook",
+        "water"
+      ]
+    },
+    {
+      "expectedTerms": [
+        "clearbrook",
+        "water"
+      ],
+      "extraction": {
+        "configuration": {
+          "maximumPixelDimension": 2400,
+          "mode": "automatic",
+          "qualityHeuristicsVersion": 1,
+          "recognitionLanguages": [
+            "en-US"
+          ],
+          "renderDPI": 200
+        },
+        "durationSeconds": 0.000823666,
+        "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+        "finishedAt": "2026-12-07T04:01:30Z",
+        "nativeDurationSeconds": 0.00036275,
+        "ocrDurationSeconds": 0,
+        "pages": [
+          {
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "method": "nativeText",
+            "nativeDurationSeconds": 0.00036275,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 91,
+              "reasons": []
+            },
+            "number": 1,
+            "status": "completed",
+            "text": "Fictional administrative memorandum\nThis invisible text layer does not describe the visible utility bill.",
+            "warnings": []
+          }
+        ],
+        "schemaVersion": 2,
+        "sourceSHA256": "5fa5fc35f5f6d4fac59fe7a1cd2695a57e3d62d88bf022ede767ba7f749c7321",
+        "startedAt": "2026-12-07T04:01:30Z",
+        "status": "completed",
+        "warnings": []
+      },
+      "fixture": "misleading-fluent-layer",
+      "maximumResidentSetSizeBytes": 262864896,
+      "originalUnchanged": true,
+      "recognizedExpectedTerms": []
+    },
+    {
+      "expectedTerms": [
+        "clearbrook",
+        "water"
+      ],
+      "extraction": {
+        "configuration": {
+          "maximumPixelDimension": 2400,
+          "mode": "forceOCR",
+          "qualityHeuristicsVersion": 1,
+          "recognitionLanguages": [
+            "en-US"
+          ],
+          "renderDPI": 200
+        },
+        "durationSeconds": 0.115946459,
+        "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+        "finishedAt": "2026-12-07T04:01:30Z",
+        "nativeDurationSeconds": 0.000275292,
+        "ocrDurationSeconds": 0.115243417,
+        "pages": [
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:30Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 0.000275292,
+            "nativeQuality": {
+              "isUsable": true,
+              "meaningfulCharacters": 91,
+              "reasons": []
+            },
+            "number": 1,
+            "ocrDurationSeconds": 0.115243417,
+            "recognitionLanguages": [
+              "en-US"
+            ],
+            "renderHeight": 2200,
+            "renderWidth": 1700,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons",
+            "warnings": []
+          }
+        ],
+        "schemaVersion": 2,
+        "sourceSHA256": "5fa5fc35f5f6d4fac59fe7a1cd2695a57e3d62d88bf022ede767ba7f749c7321",
+        "startedAt": "2026-12-07T04:01:30Z",
+        "status": "completed",
+        "warnings": []
+      },
+      "fixture": "misleading-fluent-layer",
+      "maximumResidentSetSizeBytes": 262864896,
+      "originalUnchanged": true,
+      "recognizedExpectedTerms": [
+        "clearbrook",
+        "water"
+      ]
+    },
+    {
+      "expectedTerms": [
+        "clearbrook",
+        "water",
+        "42.75"
+      ],
+      "extraction": {
+        "configuration": {
+          "maximumPixelDimension": 2400,
+          "mode": "forceOCR",
+          "qualityHeuristicsVersion": 1,
+          "recognitionLanguages": [
+            "en-US"
+          ],
+          "renderDPI": 150
+        },
+        "durationSeconds": 0.1152485,
+        "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+        "finishedAt": "2026-12-07T04:01:31Z",
+        "nativeDurationSeconds": 2.7167e-05,
+        "ocrDurationSeconds": 0.114703958,
+        "pages": [
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:31Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 2.7167e-05,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 0,
+              "reasons": [
+                "No existing text."
+              ]
+            },
+            "number": 1,
+            "ocrDurationSeconds": 0.114703958,
+            "recognitionLanguages": [
+              "en-US"
+            ],
+            "renderHeight": 1650,
+            "renderWidth": 1275,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons",
+            "warnings": []
+          }
+        ],
+        "schemaVersion": 2,
+        "sourceSHA256": "dad6c991179a823efbb0f03992413e4baac2a5510cdea923c185fa2f984d52b2",
+        "startedAt": "2026-12-07T04:01:30Z",
+        "status": "completed",
+        "warnings": []
+      },
+      "fixture": "image-only-utility-bill",
+      "maximumResidentSetSizeBytes": 262864896,
+      "originalUnchanged": true,
+      "recognizedExpectedTerms": [
+        "clearbrook",
+        "water",
+        "42.75"
+      ]
+    },
+    {
+      "expectedTerms": [
+        "clearbrook",
+        "water",
+        "42.75"
+      ],
+      "extraction": {
+        "configuration": {
+          "maximumPixelDimension": 2400,
+          "mode": "forceOCR",
+          "qualityHeuristicsVersion": 1,
+          "recognitionLanguages": [
+            "en-US"
+          ],
+          "renderDPI": 300
+        },
+        "durationSeconds": 0.113756333,
+        "engine": "DocVaultExtraction/2; PDFKit 1537.1.4; Vision 10.1.7 VNRecognizeTextRequest revision 3; macOS 27.2.1",
+        "finishedAt": "2026-12-07T04:01:31Z",
+        "nativeDurationSeconds": 3.0875e-05,
+        "ocrDurationSeconds": 0.113206292,
+        "pages": [
+          {
+            "appliedOCROrientation": "up",
+            "extractedAt": "2026-12-07T04:01:31Z",
+            "meanRecognitionConfidence": 1,
+            "method": "ocr",
+            "nativeDurationSeconds": 3.0875e-05,
+            "nativeQuality": {
+              "isUsable": false,
+              "meaningfulCharacters": 0,
+              "reasons": [
+                "No existing text."
+              ]
+            },
+            "number": 1,
+            "ocrDurationSeconds": 0.113206292,
+            "recognitionLanguages": [
+              "en-US"
+            ],
+            "renderHeight": 2400,
+            "renderWidth": 1855,
+            "status": "completed",
+            "text": "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nClearbrook Example Water Utility\nWater Bill\nCustomer: Morgan Example\nService: 123 Fictional Lane, Sampletown ZZ 00000\nAccount: DEMO-000123\nBilling period: June 2026\nStatement date: July 2, 2026\nAmount due: USD 42.75\nWater usage: 3,000 gallons",
+            "warnings": []
+          }
+        ],
+        "schemaVersion": 2,
+        "sourceSHA256": "dad6c991179a823efbb0f03992413e4baac2a5510cdea923c185fa2f984d52b2",
+        "startedAt": "2026-12-07T04:01:31Z",
+        "status": "completed",
+        "warnings": []
+      },
+      "fixture": "image-only-utility-bill",
+      "maximumResidentSetSizeBytes": 262864896,
+      "originalUnchanged": true,
+      "recognizedExpectedTerms": [
+        "clearbrook",
+        "water",
+        "42.75"
+      ]
+    }
+  ],
+  "memoryMetric": "Darwin getrusage ru_maxrss: process lifetime resident high-water bytes, not per-page allocation or total GPU memory.",
+  "recordedAt": "2026-12-07T04:01:35Z",
+  "supportedEnglishAndFrench": true
+}

@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased — Persistent Inbox and local test library
+## Unreleased — OCR and extraction quality
+
+- Added per-page native quality checks and selective local Vision OCR, with Automatic/Existing Text Only/Force OCR and English/French settings.
+- Added bounded page rendering, geometry-based orientation/order, overlapping OCR strips and actual recognition-confidence diagnostics.
+- Added progress/cancellation, immutable per-page checkpoints, cache validation and schema v1-compatible artifact v2 persistence.
+- Preserved review drafts and approved metadata; added saved-PDF derivative re-extraction, explicit partial-AI consent and bounded page context plans.
+- Added repeatable fictional fixtures, actual Vision integration tests, native mode/rerun coverage and measured OCR/end-to-end benchmarks.
+- Originals remain byte-identical; searchable PDF generation and production storage remain deferred.
+
+## Persistent Inbox and local test library
 
 - Added schema v1 document metadata with original provenance, optional dates/amounts, revisions and separate suggested/review-draft/approved fields.
 - Added durable staging, exact-duplicate choices, processing recovery, retries, cancellation/restoration and manual filing.

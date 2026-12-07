@@ -98,6 +98,47 @@ final class DocVaultUITests: XCTestCase {
         app.terminate()
     }
 
+    @MainActor
+    func testOCRModesAndRerunPreserveManualReviewDraft() throws {
+        continueAfterFailure = false
+        var root = URL(fileURLWithPath: #filePath)
+        root.deleteLastPathComponent(); root.deleteLastPathComponent()
+        let source = root.appendingPathComponent("TestFixtures/OCR/Generated/image-only-utility-bill.pdf")
+        let before = try Data(contentsOf: source)
+        let app = XCUIApplication()
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
+        app.launchEnvironment["DOCVAULT_UI_TEST_LIBRARY"] = UUID().uuidString
+        app.launch(); app.activate()
+        if !app.windows.firstMatch.waitForExistence(timeout: 5) { app.typeKey("n", modifierFlags: .command) }
+        let importer = app.buttons["importInboxPDF"]
+        XCTAssertTrue(importer.waitForExistence(timeout: 10))
+        expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: importer)
+        waitForExpectations(timeout: 10)
+        importer.click()
+        app.typeKey("g", modifierFlags: [.command, .shift]); app.typeKey("a", modifierFlags: .command)
+        app.typeText(source.path); app.typeKey(.return, modifierFlags: [])
+        let open = app.buttons["Open"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 5)); open.click()
+        let filename = app.textFields["reviewFilename"]
+        XCTAssertTrue(filename.waitForExistence(timeout: 10))
+        filename.click(); app.typeKey("a", modifierFlags: .command); filename.typeText("Human review name.pdf")
+        app.buttons["extractInboxDocument"].click()
+        let summary = app.staticTexts["extractionSummary"]
+        expectation(for: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "OCR 1", "OCR 1"), evaluatedWith: summary)
+        waitForExpectations(timeout: 90)
+        XCTAssertEqual(app.textFields["reviewFilename"].value as? String, "Human review name.pdf")
+        app.descendants(matching: .any)["extractionMode"].firstMatch.click()
+        app.menuItems["Existing text only"].click()
+        app.buttons["extractInboxDocument"].click()
+        expectation(for: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Failed/skipped 1", "Failed/skipped 1"), evaluatedWith: summary)
+        waitForExpectations(timeout: 15)
+        XCTAssertEqual(app.textFields["reviewFilename"].value as? String, "Human review name.pdf")
+        let screenshot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        screenshot.name = "OCR mode and preserved review draft"; screenshot.lifetime = .keepAlways; add(screenshot)
+        XCTAssertEqual(try Data(contentsOf: source), before)
+        app.terminate()
+    }
+
     private func makeSyntheticPDF() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
         var box = CGRect(x: 0, y: 0, width: 612, height: 792)

@@ -5,6 +5,7 @@ import DocVaultCore
 struct LibraryView: View {
     @ObservedObject var model: LibraryViewModel
     @State private var pickingPDF = false
+    @State private var confirmingPartialAnalysis = false
     @State private var confirmingCancellation = false
 
     var body: some View {
@@ -47,6 +48,10 @@ struct LibraryView: View {
             Button("Keep Separate Copy") { Task { await model.retainDuplicate() } }
             Button("Cancel Import", role: .cancel) { model.cancelDuplicate() }
         } message: { Text(model.duplicateDescription) }
+        .confirmationDialog("Analyze incomplete extraction?", isPresented: $confirmingPartialAnalysis) {
+            Button("Analyze Available Text") { Task { await model.analyze(allowPartialAnalysis: true) } }
+            Button("Keep Reviewing", role: .cancel) {}
+        } message: { Text("Some pages are missing or failed. AI suggestions will be based on available text only and marked incomplete. Your review draft remains unchanged.") }
         .confirmationDialog("Cancel this import?", isPresented: $confirmingCancellation) {
             Button("Cancel Import", role: .destructive) { Task { await model.cancelSelected() } }
             Button("Keep Reviewing", role: .cancel) {}
@@ -57,7 +62,7 @@ struct LibraryView: View {
         ForEach(records) { record in
             VStack(alignment: .leading, spacing: 3) {
                 Text(record.displayTitle).lineLimit(2)
-                Text(record.status.label).font(.caption).foregroundStyle(.secondary)
+                Text(model.processingID == record.id ? "Processing" : record.status.label).font(.caption).foregroundStyle(.secondary)
             }.tag(record.id)
         }
     }
@@ -69,6 +74,13 @@ struct LibraryView: View {
                 if model.savingDraft { Text("Saving draft…").font(.caption) }
             }
             Text("Original: \(record.originalFilename)").font(.caption).textSelection(.enabled)
+            ExtractionOptionsView(configuration: $model.extractionConfiguration).disabled(model.busy || record.status == .cancelled)
+            if let progress = model.extractionProgress, model.busy {
+                ProgressView(value: progress.fraction)
+                Text("\(progress.stage) — \(progress.completedPages)/\(progress.totalPages) pages; existing \(progress.nativePages), OCR \(progress.ocrPages)").font(.caption).accessibilityIdentifier("ocrProgress")
+            }
+            if model.processingID == record.id { Button("Cancel Processing") { model.cancelProcessing() }.accessibilityIdentifier("cancelExtraction") }
+            if let extraction = model.extraction { ExtractionResultView(result: extraction, isActive: model.busy, showDiagnostics: false) }
             if let url = model.previewURL { ReadOnlyPDFPreview(url: url).frame(minHeight: 180, idealHeight: 240) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
@@ -78,6 +90,7 @@ struct LibraryView: View {
                     Text("Will save as: \(model.sanitizedFilename)").font(.caption).textSelection(.enabled)
                     evidence(record)
                     if let extraction = model.extraction {
+                        ExtractionResultView(result: extraction, isActive: model.busy, showSummary: false)
                         DisclosureGroup("Extracted text (\(extraction.pages.count) pages)") {
                             Text(extraction.text).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                         }
@@ -86,15 +99,20 @@ struct LibraryView: View {
                 }.padding(4)
             }
             HStack {
+                if record.status != .cancelled { Button("Extract / Re-extract") { Task { await model.extract() } }.accessibilityIdentifier("extractInboxDocument") }
                 if record.status == .cancelled {
                     Button("Restore to Inbox") { Task { await model.restoreSelected() } }
                 } else if !model.isSaved {
-                    Button("Analyze / Reanalyze") { Task { await model.analyze() } }.accessibilityIdentifier("analyzeInboxDocument")
+                    Button("Analyze / Reanalyze") {
+                        if model.extraction?.hasIncompletePages == true && model.extraction?.configuration == model.extractionConfiguration { confirmingPartialAnalysis = true }
+                        else { Task { await model.analyze() } }
+                    }.accessibilityIdentifier("analyzeInboxDocument")
                     Button("Approve & Save") { Task { await model.approve() } }
                         .accessibilityIdentifier("approveInboxDocument").disabled(!model.draft.validationIssues.isEmpty)
                     Button("Cancel Import…") { confirmingCancellation = true }
                 }
             }.disabled(model.busy)
+            Text("Re-extraction preserves review edits. Original PDFs are never rewritten.").font(.caption).foregroundStyle(.secondary)
             Text(model.readiness?.message ?? "Checking local AI availability…").font(.caption).foregroundStyle(.secondary)
             if model.canReview { Text("AI is optional. Review and approve manually when unavailable. Edits are saved as a review draft; suggestions remain separate.").font(.caption).foregroundStyle(.secondary) }
         }.padding(.leading, 12)
@@ -141,6 +159,7 @@ struct LibraryView: View {
                 if let warning = item.validation.warning { Text(warning).foregroundStyle(.orange).font(.caption) }
                 if let excerpt = item.excerpt { Text(excerpt).font(.caption).textSelection(.enabled) }
                 if item.validation.isSourceMatched {
+                    if let methods = item.validation.sourceMethods { Text("Source: " + methods.map(\.rawValue).joined(separator: ", ")).font(.caption) }
                     Text("Text matched on page(s) \(item.validation.matchingPages.map(String.init).joined(separator: ", ")); this does not verify the proposed interpretation.").font(.caption).foregroundStyle(.secondary)
                 } else { Text("Unverified AI excerpt — compare with source PDF.").font(.caption).foregroundStyle(.orange) }
             }

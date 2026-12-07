@@ -1,0 +1,2 @@
+# Preserve PDF streams/xref entries byte-for-byte, including intentionally invalid test inputs.
+*.pdf binary

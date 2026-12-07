@@ -1,27 +1,53 @@
 import Foundation
 import DocVaultCore
 
+private actor ExtractionCheckpointWriter {
+    let store: LocalLibraryStore
+    let id: UUID
+    var token: UUID
+    init(store: LocalLibraryStore, id: UUID, token: UUID) { self.store = store; self.id = id; self.token = token }
+    func write(_ extraction: ExtractedPDF) async throws { token = try await store.saveExtraction(id, extraction: extraction, token: token) }
+}
+
 public struct InboxProcessor: Sendable {
     public let store: LocalLibraryStore
     public let provider: any LocalAIProvider
-    public init(store: LocalLibraryStore, provider: any LocalAIProvider = AppleLocalAIProvider()) {
-        self.store = store; self.provider = provider
-    }
+    public init(store: LocalLibraryStore, provider: any LocalAIProvider = AppleLocalAIProvider()) { self.store = store; self.provider = provider }
 
-    public func process(_ id: UUID) async throws {
-        var token = try await store.beginProcessing(id)
+    public func process(_ id: UUID, configuration: ExtractionConfiguration = .init(), extractOnly: Bool = false,
+                        allowPartialAnalysis: Bool = false, cancellation: ExtractionCancellation = .init(),
+                        progress: (@Sendable (ExtractionProgress) -> Void)? = nil) async throws {
+        let token = try await store.beginProcessing(id, configuration: configuration, extractingSavedDocument: extractOnly)
+        let writer = ExtractionCheckpointWriter(store: store, id: id, token: token)
         do {
+            let record = try await store.document(id)
             let url = try await store.documentURL(id)
-            let text = try await PDFTextExtractor.extract(from: url)
-            token = try await store.saveExtraction(id, extraction: text, token: token)
-            guard text.pagesWithoutText.isEmpty else {
-                try await store.failProcessing(id, code: "ocr-required", token: token)
+            let cached = try? await store.extractedText(id)
+            let text: ExtractedPDF
+            if !extractOnly, let cached, cached.isReusable(documentID: id, sourceSHA256: record.sha256, configuration: configuration, engine: VisionOCRRecognizer.engineSignature) {
+                text = cached
+            } else {
+                text = try await PDFTextExtractor.extract(from: url, configuration: configuration, documentID: id, cancellation: cancellation,
+                    progress: progress, checkpoint: { try await writer.write($0) })
+            }
+            if extractOnly || text.status == .cancelled || cancellation.isCancelled || (text.hasIncompletePages && !allowPartialAnalysis) || !text.hasUsableText {
+                try await store.finishExtractionOnly(id, token: writer.token)
+                return
+            }
+            let plan = PageAwareContextPlan(extraction: text)
+            if !plan.fitsSingleRequest {
+                let report = DiagnosticReport(readiness: await provider.readiness(), issues: [
+                    "Document exceeds the bounded AI input. Page-aware plan: \(plan.pageGroups.count) groups; oversized pages: \(plan.oversizedPages). No pages were silently truncated. Multi-pass synthesis is deferred; file manually."
+                ], outcome: "AI input too long")
+                try await store.finishProcessing(id, report: report, token: writer.token)
                 return
             }
             let report = await provider.analyze(.init(text: text.text, allowedNotebooks: DemoNotebooks.choices.map(\.name)))
-            try await store.finishProcessing(id, report: report, token: token)
+            if cancellation.isCancelled { try await store.finishExtractionOnly(id, token: writer.token); return }
+            try await store.finishProcessing(id, report: report, token: writer.token)
         } catch {
-            try? await store.failProcessing(id, code: "processing-failed", token: token)
+            if cancellation.isCancelled { try? await store.finishExtractionOnly(id, token: writer.token) }
+            else { try? await store.failProcessing(id, code: "processing-failed", token: writer.token) }
             throw error
         }
     }

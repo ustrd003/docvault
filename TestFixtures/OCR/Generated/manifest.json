@@ -1,0 +1,23 @@
+{
+  "defaultRasterDPI" : 150,
+  "expectedEnglishTerms" : [
+    "clearbrook",
+    "water",
+    "june",
+    "2026",
+    "42.75"
+  ],
+  "expectedFrenchTerms" : [
+    "services",
+    "exemple",
+    "facture",
+    "electricite",
+    "juin",
+    "2026"
+  ],
+  "fictional" : true,
+  "largeDocumentPages" : 24,
+  "lowResolutionDPI" : 55,
+  "purpose" : "synthetic OCR regression fixtures",
+  "schemaVersion" : 1
+}

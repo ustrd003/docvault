@@ -12,10 +12,10 @@ public struct DocumentAnalysisInput: Sendable {
     public var validationIssues: [String] {
         var issues: [String] = []
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            issues.append("No extractable text. OCR is not implemented in this diagnostic yet.")
+            issues.append("No usable extracted text. Rerun extraction with Automatic or Force OCR, or file manually.")
         }
         if text.count > Self.maximumCharacters {
-            issues.append("Document exceeds the diagnostic context limit. No text was silently truncated; long-document analysis is not implemented yet.")
+            issues.append("Document exceeds the diagnostic context limit. No text was silently truncated; multi-pass long-document analysis is not implemented yet.")
         }
         if allowedNotebooks.isEmpty || allowedNotebooks.count > 100 ||
             allowedNotebooks.contains(where: { $0.isEmpty || $0.count > 100 }) {
