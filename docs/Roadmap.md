@@ -4,9 +4,9 @@ Current authorized milestone: Sprint 1 Steps 1–3 ONLY. Stop for review after d
 
 | Priority | Item | Status / gate |
 |---|---|---|
-| P0 | Project record, requirement IDs, ADRs and initial commit | Current milestone |
-| P0 | Native app + package + unit/service/UI test infrastructure | Current milestone |
-| P0 | Runtime availability and synthetic structured AI diagnostic | Current milestone |
+| P0 | Project record, requirement IDs, ADRs and initial commit | Completed; see Validation.md |
+| P0 | Native app + package + unit/service/UI test infrastructure | Completed; see Validation.md |
+| P0 | Runtime availability and synthetic structured AI diagnostic | Completed; see Validation.md |
 | P1 | Persistent Inbox model, versioned metadata and safe storage | Next proposed milestone; approval required |
 | P1 | Synthetic PDF fixtures and import/extraction/OCR | Later Sprint 1 work; approval required |
 | P1 | Editable review, approval, save, hashes and reopen | Later Sprint 1 work; approval required |

@@ -60,3 +60,13 @@ Approved source: master initialization request and Sprint 1 Steps 1–3 approval
 ## Current automated mapping
 
 Core validation tests: FR-AI-002/005/006. Service tests: FR-AI-001/002, NFR-PRIVACY-001. UI launch test: FR-UI-001. Actual executions are recorded in Validation.md. Remaining acceptance tests are planned, not claimed as passing.
+
+## Additional approved capture and demonstration requirements
+
+| ID | Requirement | Status | Acceptance |
+|---|---|---|---|
+| FR-DEMO-001 | Separate synthetic demonstration/test libraries using fictional identities, accounts and amounts | Partial: fictional text fixture only | Never select production roots; inspect generated corpus |
+| FR-DEMO-002 | Repeatable demo creation/reset including bills, receipts, statements and manuals | Planned after storage authorization | Deterministic manifest and guarded reset; production paths rejected |
+| FR-CAPTURE-001 | Evaluate direct scanner discovery, USB/network, feeder/flatbed/duplex, resolution/color, multipage PDF and preview | Backlog | Actual hardware matrix |
+| FR-CAPTURE-002 | Rotation, searchable PDF derivatives, blank-page detection, merge/split/reorder | Backlog | Page-order and original-byte preservation tests |
+| FR-CAPTURE-003 | Future automatic/barcode separation and scanner buttons | Future | Hardware-specific acceptance |

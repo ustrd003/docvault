@@ -1,0 +1,19 @@
+// swift-tools-version: 6.2
+import PackageDescription
+
+let package = Package(
+    name: "DocVaultKit",
+    platforms: [.macOS(.v26)],
+    products: [
+        .library(name: "DocVaultCore", targets: ["DocVaultCore"]),
+        .library(name: "DocVaultServices", targets: ["DocVaultServices"]),
+        .executable(name: "docvault-ai-diagnostic", targets: ["DocVaultAIDiagnostic"])
+    ],
+    targets: [
+        .target(name: "DocVaultCore"),
+        .target(name: "DocVaultServices", dependencies: ["DocVaultCore"]),
+        .executableTarget(name: "DocVaultAIDiagnostic", dependencies: ["DocVaultCore", "DocVaultServices"]),
+        .testTarget(name: "DocVaultCoreTests", dependencies: ["DocVaultCore"]),
+        .testTarget(name: "DocVaultServicesTests", dependencies: ["DocVaultCore", "DocVaultServices"])
+    ]
+)
