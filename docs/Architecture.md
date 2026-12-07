@@ -53,3 +53,14 @@ Cleanup scans owned staging/documents folders only, validates originals and know
 ## V0.1 naming acceptance correction
 
 FilenameQuality adds lightweight source-based semantic lint and AI-only readability normalization. Page selection prioritizes explicit product/model/subject/date cues, and consolidation compares names across completed chunks. FilenameRefiningProvider is an optional capability behind the existing page provider, with one bounded extra request only when needed. It receives already analyzed slices; a focused factual schema produces complete alternative names, the best supported option is selected, and existing coverage does not expand merely because of refinement. New optional analysis fields retain assessments, alternatives, source evidence, budget/request/time and recovery state. No approved name or manual draft is rewritten. See AI-Strategy.md and FilenameAcceptance.md.
+
+
+## Planned user-configurable AI instructions (accepted requirement; no implementation yet)
+
+Keep protected application policy/enforcement separate from user-editable capability guidance. Privacy/security, local-only providers, untrusted source handling, schema/response validation, context/coverage limits, evidence, safe names/collisions, original integrity and explicit manual approval remain protected code paths; model instruction hierarchy alone cannot enforce them.
+
+Resolve eight capability entries from versioned portable profile data and versioned factory advisory defaults. An override replaces only its capability's advisory text. Store personal profiles/immutable revisions outside Git in local Application Support; no automatic sync or library migration. Core owns values/codecs/canonical content identity, Services owns atomic storage and protected composition, and native Settings owns editable drafts/activation. Existing combined requests may consume multiple capability layers; this does not require eight calls.
+
+Pin an effective snapshot at run start. Count all custom/default/protected/mode/catalog/schema/source/output layers. Record configuration revision/hash and behavior-affecting versions in provenance. Include the effective instruction and notebook-context hashes in checkpoint compatibility: changed configuration cannot mix with old completed chunks. Active jobs retain their old snapshot; no hot swap, bulk reanalysis, approved rename or draft replacement. Legacy runs remain readable without assuming compatibility.
+
+Future prompt tests/comparisons use isolated local trial outputs and immutable selected source artifacts; they never publish authoritative document changes implicitly. Import/export/history/rollback are versioned and explicit. See AIConfiguration.md for accepted requirements and V02DesignPlan.md for proposed implementation increments, including the selected basic UUID notebook catalog work. No application source changes are made by this design record.

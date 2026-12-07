@@ -1,0 +1,75 @@
+# User-configurable AI instructions — permanent product requirement
+
+Status: accepted product requirement, December 7, 2026. Design for V0.2; **not implemented**. Approved application baseline: 367cc1d. The accepted built-in naming behavior is frozen for V0.1; this work does not retune it.
+
+## Native Settings experience
+
+Provide Settings… (⌘,) → AI Configuration. Users edit normal text, without source changes, builds, terminal commands or development tools. Independently editable capabilities:
+
+| Capability | Intended influence |
+|---|---|
+| Filename generation | Specificity, phrasing, useful identifying details and personal naming preferences |
+| Filename refinement | How an insufficient proposal should be reconsidered |
+| Notebook classification | Classification priorities among existing, authorized notebook IDs |
+| Tag suggestions | Relevant terminology and tag preferences |
+| Document summaries | Length, emphasis, style and useful topics |
+| Metadata extraction | Fields and interpretation priorities within protected schemas and evidence rules |
+| Quick Analysis preferences | Emphasis and brevity for selected-page routine analysis |
+| Deep Analysis preferences | Depth, sections and emphasis for all-available-text analysis |
+
+No mandatory naming template, pattern builder or fixed filename structure. Users may express preferences; AI still chooses an appropriate supported name. Quick text guides supported analysis behavior, not arbitrary code execution or a guarantee that omitted pages were read. Deep remains bounded and reports extraction/analysis failures.
+
+An initial Settings layout has a capability list, instruction editor, factory/custom status, Restore This Capability, Restore All Defaults and explicit Save Changes / Revert Unsaved Changes. Explain that saved changes apply to future explicitly requested analysis. Show length/context validation and unsaved state. A read-only protected-safeguards summary explains the boundary. Keep hashes/schema details in optional diagnostics rather than the main editor.
+
+Later increments add revision history/rollback, profile import/export, selection-based test and comparison, then optional per-notebook overrides and personal terminology. They belong in the design now but are not a requirement to build everything in the first increment.
+
+## Protected boundary
+
+Customizable text replaces only the advisory factory text for its capability. It cannot replace the protected instruction layer or application enforcement. Protected functionality includes privacy/security, on-device-only inference, untrusted document handling, structured schemas, full context budgeting, evidence validation and uncertainty handling, filename safety/collisions, original integrity and manual approval.
+
+Enforce these boundaries in code as well as protected model instructions. A user instruction asking for cloud processing, invented evidence, unsafe paths, automatic approval, original modification or bypassing limits must not enable those actions. Prompt hierarchy alone is not a security boundary. No user text is evaluated as code, a tool definition, a schema or a filesystem command. Empty custom text cannot remove safeguards. Advisory specificity/style preferences are distinct from safety validation: legitimate custom preferences must not be silently overruled by a factory naming template or hardcoded semantic guide. Schemas retain protected types/formats; customization cannot add unsupported schema fields merely by requesting them.
+
+Composition proposal: protected policy + resolved capability guidance + applicable Quick/Deep guidance + notebook/context snapshot + clearly delimited untrusted source. The eight editors do **not** imply eight model requests: combine applicable guidance within existing bounded requests. Refinement receives its applicable guidance only when refinement is needed. Factory defaults are versioned data seeded from the accepted behavior, not a new naming-tuning exercise. Audit all instruction locations during implementation, including schema-guide descriptions, source-cue wording and refinement selection; move advisory policy into the resolved configuration or make structural guides neutral, rather than adding an editor whose text is ignored by stronger hardcoded guidance.
+
+## Portable data proposal
+
+Store live personal configuration outside Git and outside document directories, initially in sandbox Application Support/DocVault/Configuration. Do not imply iCloud synchronization or shared-library preferences. Proposed profile scope is per macOS user, with an explicit active profile; per-library/profile selection can be refined before implementation. Per-notebook overrides remain future work.
+
+Use versioned portable JSON, not hardcoded user-editable Swift strings. Factory advisory defaults become bundled versioned configuration resources. Protected policy/schema enforcement remains application-owned. Proposed data:
+
+| Record | Planned fields |
+|---|---|
+| Instruction profile | schemaVersion, profile UUID, active revision ID |
+| Immutable revision | revision UUID, parent ID, timestamps, optional restoredFrom ID, factory-defaults version, eight capability entries, content SHA-256 |
+| Capability entry | stable capability ID, factory/custom selection, exact instruction text; preserve intentionally empty custom text distinctly from factory selection |
+| Effective snapshot | resolved applicable instructions, factory version, protected-policy/composer/schema/selection versions, effective configuration hash |
+| Analysis provenance | profile/revision ID, effective hash, applicable capability versions, pinned snapshot reference/hash and notebook-context hash |
+
+The effective hash covers canonical serialization of exact saved/resolved text and behavior-affecting versions/parameters; exclude timestamps and profile-only display labels from the content identity. Notebook names or other labels actually sent to the model must participate in the effective context identity. Do not trim or silently rewrite instruction text for hashing. Distinguish personal profile revision identity from effective prompt compatibility. Store enough immutable local data to reproduce an old run; a hash alone cannot reconstruct its instructions. These field names/layouts are proposals for approval, not current implemented schemas.
+
+Writes are atomic, revisions immutable and rollback creates a new revision rather than erasing history. Import validates version, size, known capability IDs and text before activation; unknown schemas are rejected without rewriting the active profile. Import offers a preview and creates a new local revision instead of overwriting arbitrary files or trusting imported paths/IDs. Export only explicitly selected configuration/history; do not include document contents or test outputs implicitly. Do not commit personal configurations, terminology, history or exports to Git; development examples must be synthetic.
+
+## Budget, provenance and recovery
+
+Count protected instructions, resolved custom/factory guidance, mode guidance, notebook vocabulary, schema, source, wrapper text, response reserve and safety margin. Use supported exact token counting, retaining a documented conservative fallback where unavailable. Character length alone is insufficient. Invalid/oversized drafts remain editable but cannot become active; never silently truncate instructions or source to make them fit.
+
+Pin an immutable effective snapshot when analysis begins. Settings changes do not hot-swap it or restart running work. New explicitly requested analyses use the new active snapshot. Checkpoint compatibility includes the effective instruction hash along with existing document/extraction/provider/policy/budget identities and the pinned notebook-context hash. Initially invalidate conservatively on any active-profile behavior change; selective per-capability reuse is a future optimization, not a reason to reuse uncertain checkpoints.
+
+A changed hash means start a new run; never merge chunks from incompatible configurations. An explicit Resume With Recorded Instructions option may later resume an old compatible snapshot, clearly labelled. Legacy runs without configuration identity remain readable but must not be assumed compatible after this feature is introduced. Show the applicable configuration revision in analysis details, including results completed under an earlier active configuration.
+
+Saving, restoring, rolling back or importing instructions must **not** rename approved files, overwrite review drafts, trigger bulk reanalysis, change notebooks or approve suggestions. Reanalysis remains explicit and preserves manual edits.
+
+## Non-destructive testing and comparison
+
+After basic editing/default restore, add Test on Selected Documents and Compare With Active Instructions. Pin the same original/extraction artifacts for both sides; outputs are separate local trial artifacts, never authoritative suggested/draft/approved fields. No auto-apply. Side-by-side results show names, classification, tags, summaries, metadata, evidence, warnings, coverage, request counts and elapsed time. Names are evaluated semantically, not against an exact template.
+
+A controlled comparison should use the same source slices that fit both budgets. If the full workflows have different selection/coverage because the custom prompt consumes more capacity, show that difference explicitly rather than presenting results as equivalent coverage. Testing requires an explicit local document selection and model readiness; failure/unavailability preserves edits and manual filing. All inference remains on-device. Trial data may contain personal information and stays outside Git; export/share requires a separate explicit user action.
+
+## Incremental acceptance gates
+
+1. Basic: all eight editors, factory selection/default restore, portable atomic revisions, validation, protected composition, hashes/provenance and incompatible-checkpoint rejection. No testing/history UI required yet; preserve revisions from day one.
+2. Testing/comparison: selected documents, isolated trial outputs, comparable source snapshots and visible coverage/cost differences.
+3. History and portability: browse revisions, rollback as a new revision, import/export previews and failure recovery.
+4. Optional future: per-notebook overrides, explicit precedence, personal terminology/preferences and additional profile/library scopes.
+
+Every implementation increment requires approval and its own validation. This document authorizes a product requirement/design, not application source changes.

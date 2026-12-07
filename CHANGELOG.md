@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased — V0.1 descriptive filename acceptance
+## Documentation — V0.1 closeout and V0.2 design proposal
+
+- Recorded user acceptance of 367cc1d and froze further built-in naming refinement.
+- Added permanent native AI Configuration requirements with eight editors, protected policy, portable revisions, context/provenance/checkpoint compatibility and privacy boundaries.
+- Planned basic editing/default restore before local testing/comparison, history/rollback/import/export and future advanced preferences.
+- Recorded selected collapsible inspector and basic notebook create/rename design, with an approval-gated staged V0.2 plan and illustrative wireframes.
+- Kept unrecorded interactive checks unverified; no application source changes or Settings implementation.
+
+## V0.1 descriptive filename acceptance — accepted at 367cc1d
 
 - Strengthened flexible AI naming to identify actual subject/product/model, document purpose, issuer and appropriate source dates/periods.
 - Highlight bounded untrusted source cues and prioritize the filename guide; focused refinement copies naming facts before suggesting complete alternatives. Retain normalized metadata formats.

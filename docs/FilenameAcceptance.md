@@ -1,5 +1,7 @@
 # V0.1 descriptive filename acceptance correction
 
+**Acceptance update — December 7, 2026:** the user accepts this milestone and 367cc1d as the application baseline. Naming is sufficient for V0.1; remaining limitations are accepted. Stop built-in naming refinement. The historical validation/approval wording below describes the state when this report was written and is superseded by V01Closeout.md and V02DesignPlan.md. This acceptance does not assert unrecorded individual interactive test results.
+
 Validation dates: December 6–7, 2026, America/Chicago. Baseline: `6d88df2`, clean working tree before this correction. This addresses the user's generic Navimow receipt / Rhythm invoice examples using fictional development inputs only. The actual personal PDFs were not read or included in development fixtures. No V0.2 interface development, cloud AI, Ollama, dependency installation or remote push.
 
 ## Root cause

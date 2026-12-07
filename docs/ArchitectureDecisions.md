@@ -56,3 +56,14 @@ Accepted by user after discovery; production choices listed as provisional are n
 | 033 | Implemented for review | Compare completed-chunk filename quality instead of always taking the first identified chunk (supersedes ADR 028's naming tie rule). Quick ranks explicit identification signals and may expand once for naming. Substantive lint failures can trigger one counted, bounded filename refinement, never a second request for every document. |
 | 034 | Implemented for review | Source-based naming lint and submitted-slice evidence checks guard specificity. Only a better grounded refinement with matching explicit excerpts is accepted. Disputed recognizable dates may be omitted without changing the AI wording or adding dates; other unsupported names remain in diagnostics and use a safe review placeholder when necessary; human correction remains essential. This trades occasional conservative review prompts for avoiding fabricated identifying details. |
 | 035 | Implemented for review | Add optional filename assessment/refinement/expansion fields to analysis schema v1, keeping existing artifacts readable. Record refinement budget/request/time/source and reuse compatible completed work. Existing drafts, approved names, collision rules and originals are not rewritten. |
+
+
+## V0.1 closeout and V0.2 planning decisions — December 7, 2026
+
+| ADR | Status | Decision |
+|---|---|---|
+| 036 | Accepted by user | 367cc1d is the approved application baseline; descriptive naming is sufficient for V0.1. Freeze built-in prompt refinement and accept remaining prototype limitations. Do not infer unperformed interactive acceptance from milestone acceptance. |
+| 037 | Accepted permanent requirement; not implemented | Native Settings provides eight independent user-editable AI instruction capabilities, with versioned portable data/factory defaults. Protected policy and enforcement remain outside user control; no mandatory filename templates. |
+| 038 | Proposed design for approval | Immutable effective instruction snapshots/hashes, full context accounting and configuration/catalog compatibility gate checkpoints. Running jobs pin old snapshots; changes never trigger automatic document mutation or bulk reanalysis. |
+| 039 | User-selected design direction; implementation pending approval | PDF detail with collapsible metadata inspector; basic notebook create/rename with stable UUIDs. Use a real library catalog consistently; no approved file rename on notebook rename. |
+| 040 | Proposed staged implementation | Workspace → basic notebooks → basic AI editing/default restore → local testing/comparison → history/rollback/import/export. Optional per-notebook/terminology preferences later. No app source changes before plan approval. |

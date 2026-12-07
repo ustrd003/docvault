@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current authorized work: V0.1 filename acceptance correction; baseline 6d88df2. V0.2 remains blocked pending user review and actual-document retesting. See LongDocumentMilestone.md for validation. Stop after this local milestone for review. V0.1 acceptance and production UI are subsequent gates. Production iCloud/sharing, migration, scanner/watch-folder integration, search/searchable derivatives, full notebooks/rich notes/mobile remain excluded.
+Current authorized work: V0.1 closeout and V0.2 interface/Settings discovery/design. User accepts 367cc1d as the application baseline and built-in naming as sufficient. Stop naming refinement. Remaining naming limitations are accepted prototype limitations; unrecorded interactive cases remain unverified. V0.2 design may proceed, but application source implementation requires approval of V02DesignPlan.md.
 
 | Priority | Item | Status / gate |
 |---|---|---|
@@ -19,13 +19,18 @@ Provisional releases: V0.1 foundation/AI; V0.2 native three-column interface; V0
 
 Outstanding: production layout, shared/private permission model, note format/editor, staging/cancel retention policy, evidence UX, conflict resolution/revision format, backup target, signing/distribution. No paid membership or external dependencies authorized.
 
-## Next decisions after long-document review
+## V0.1 closeout
 
-- V0.1 acceptance: user-run short/long native/OCR workflows; Quick/Deep coverage and evidence quality; unavailable AI/manual path; cancel/restart/retry; original integrity, duplicates and approved reopening; light/dark usability.
-- Review conservative retention preview and measured performance; no deletion or automatic retention is authorized. Production corpus quality, table/layout fidelity and older macOS fallback budgeting remain unverified.
-- Approve production interface work separately after V0.1 acceptance. Signing/distribution, production storage and backup decisions remain open.
-- Keep early ENEX and two-Apple-ID shared-folder experiments on the risk backlog; do not import personal exports or modify storage/account configuration without authorization.
-- Searchable PDF derivatives remain future work and must preserve originals. No production migration, scanner configuration or mobile implementation is authorized by this milestone.
+See V01Closeout.md. Record accepted naming and existing automated evidence without inventing actual-document, accessibility, light/dark or macOS 26 runtime signoffs. No public distribution package/tag, production migration or new naming experiments are included in this documentation session.
 
+## V0.2 proposed increments — approval required
 
-V0.1 naming acceptance: specific source-grounded filenames and correct period/date roles, evaluated across 21 fictional documents. See FilenameAcceptance.md. User retests the actual Navimow/Rhythm PDFs locally; no personal files are imported into development fixtures. No V0.2 interface work is included.
+1. Native workspace/navigation/list/PDF and collapsible metadata inspector; preserve existing local processing/review behavior and diagnostics.
+2. Basic notebook creation/rename (user-selected scope): persistent UUID catalog, no file renames, consistent UI/provider context and compatibility.
+3. Native AI Configuration: all eight editors, portable versioned data, factory defaults/restore, protected policy, budget validation, provenance/hash and checkpoint invalidation. Basic editing/default restore first; preserve immutable revisions immediately.
+4. Non-destructive on-device selected-document testing and current/modified side-by-side comparison.
+5. History/rollback and import/export previews; later optional per-notebook instructions and personal terminology/naming preferences.
+
+Steps 1–3 are the proposed first implementation tranche, not authorized source work yet. Detailed requirements: AIConfiguration.md; design/wireframes/approval decisions: V02DesignPlan.md. Keep flexible AI naming without mandatory templates. Settings edits never automatically rename approved files, overwrite manual drafts or trigger bulk reanalysis. Personal prompt configurations/history stay outside Git.
+
+Production iCloud/sharing, ENEX migration, scanners/watch folders, full-text/vector search, searchable derivatives, full organization/rich notes and mobile remain outside this scope. Retain early sharing/migration risk experiments as separately authorized backlog work. Signing/distribution and production backup/layout decisions remain open.

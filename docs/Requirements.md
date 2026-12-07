@@ -142,4 +142,28 @@ The extraction guard is now 256 pages / 50 MB, with no skipped tail pages. Large
 | FR-NAME-005 | Preserve user intent and stored identity | Do not rewrite approved names, manually chosen underscores or review drafts; AI-only readability changes; keep source filename, extension, UUID/collision and original-byte safeguards |
 | FR-NAME-006 | Actual semantic evaluation | Fictional 21-case suite, actual on-device before/after names, source-specific anchors/date roles and comparison groups; no exact-name assertions or personal PDFs |
 
-This is a V0.1 acceptance blocker before V0.2. User retesting of the actual Navimow/Rhythm PDFs remains local and separate from synthetic development validation. See FilenameAcceptance.md for measured results and remaining limitations.
+Status update, December 7, 2026: the user accepts the naming milestone and 367cc1d as the V0.1 application baseline. Naming limitations are accepted prototype limitations; stop built-in prompt refinement. Individual interactive test executions are not inferred from milestone acceptance. V0.2 discovery/design may proceed; source implementation requires approval. See V01Closeout.md.
+
+
+## Permanent user-configurable AI instructions
+
+All following requirements are **accepted/planned, not implemented**. Design in V0.2 native Settings; begin with basic editing/default restore, then testing/comparison, history/rollback/import/export and later advanced preferences. See AIConfiguration.md for the full contract.
+
+| ID | Requirement | Planned verification |
+|---|---|---|
+| FR-AICFG-001 | Native Settings → AI Configuration; ordinary text editing without source edits, rebuilding or developer tools | All eight independently editable capabilities accessible by keyboard |
+| FR-AICFG-002 | Separate filename generation, filename refinement, notebook classification, tag suggestions, document summaries, metadata extraction, Quick preferences and Deep preferences | Save/relaunch/round-trip each capability independently; flexible AI names, no mandatory templates |
+| FR-AICFG-003 | Protected policy and code guards cannot be overridden | Attempts to bypass privacy/security, on-device processing, untrusted-source isolation, schemas, budgets, evidence, filename safety/collisions, original integrity or manual approval do not enable those actions |
+| FR-AICFG-004 | User instructions and factory advisory defaults are versioned portable configuration data, not hardcoded editable Swift strings | Schema validation, atomic persistence, factory/custom/empty distinction, unknown-version preservation |
+| FR-AICFG-005 | Factory defaults, per-capability/all restore, immutable history and rollback | Restore/rollback creates a new revision; prior revisions retained |
+| FR-AICFG-006 | Import/export custom instructions with validation and preview | No arbitrary path execution, no silent overwrite/activation, no implicit document/test-result export |
+| FR-AICFG-007 | Selected-document non-destructive prompt tests and side-by-side current/modified comparison | On-device trial artifacts isolated from originals, suggestions, drafts and approved fields; show evidence/coverage/time/requests |
+| FR-AICFG-008 | Full context capacity validation with custom instructions | Count all effective layers/schema/source/output; oversized activation/test refused without silent truncation |
+| FR-AICFG-009 | Prompt configuration version/hash recorded in provenance and checkpoint compatibility | Pin immutable run snapshot; changed instructions do not reuse incompatible chunks; legacy identity absence is not assumed compatible |
+| FR-AICFG-010 | Settings changes have no document-processing side effects | No automatic approved rename, draft overwrite, bulk reanalysis, filing or approval on edit/save/default restore/import/rollback |
+| FR-AICFG-011 | Personal terminology/preferences remain private | All testing/analysis on-device; live personal configurations/history/exports outside Git; development uses synthetic examples only |
+| FR-AICFG-012 | Future optional per-notebook instructions and personal terminology/naming preferences | Define precedence and scope before implementing; retain all protected invariants |
+
+## V0.2 selected discovery direction
+
+User selected PDF preview with a collapsible metadata inspector and basic notebook creation/renaming. Preserve UUID references on rename, original/approved filenames and drafts. Use a real library catalog consistently in UI and AI context; do not promote DemoNotebooks or unknown migration hierarchy into user configuration. Stacks, full notebook management, production storage and sharing remain separately scoped. The proposed staged plan is V02DesignPlan.md; no application implementation is authorized yet.
