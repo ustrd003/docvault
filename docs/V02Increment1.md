@@ -128,4 +128,6 @@ Package: `AnalysisModels.swift`, `LocalLibraryStore.swift`, `LongDocumentAnalyze
 
 Documentation: `AGENTS.md`, `README.md`, `CHANGELOG.md`, requirements, architecture/decisions, AI strategy, UI design, roadmap, V0.2 design plan, testing strategy, this report and its screenshot/audit evidence. Personal PDFs, configurations, libraries, caches and raw UI hierarchies remain outside Git.
 
-Validated changes and the evidence gallery are included in the local Increment 1 milestone commit. Git status is checked after committing; no remote push is authorized or performed. Stop after the local Increment 1 commit for visual review; Increment 2 is not authorized. The commit introducing this report can be resolved with `git log -1 --format='%h %s' -- docs/V02Increment1.md`; the final handoff also records the commit hash and working-tree status.
+Implementation, tests and screenshot evidence are committed locally as **`f7c3bd4` — `feat: add native macOS workspace for V0.2 increment 1`**. The working tree was clean after that milestone commit. This documentation-only closeout records its identity; the final handoff gives the documentation HEAD and verifies clean status again. No remote push was performed.
+
+Stop here for Bill’s visual review. Increment 2 notebook management and all later increments remain separately approval-gated.
