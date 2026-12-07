@@ -52,3 +52,23 @@ func unsafeFilenamesAreRejected(_ filename: String) {
     value.billingPeriodEvidence = "Service period: June 1, 2026 through June 30, 2026"
     #expect(SyntheticBill.evaluationIssues(value).isEmpty)
 }
+
+@Test func descriptiveFilenamesDoNotRequireAPrescribedPattern() {
+    var value = validSuggestion()
+    value.filename = "Clearbrook quarterly utility statement.pdf"
+    #expect(SyntheticBill.evaluationIssues(value).isEmpty)
+}
+
+@Test func arbitraryDocumentsDoNotUseSyntheticGroundTruth() {
+    let value = MetadataSuggestion(filename: "Example Energy statement.pdf", documentType: "Electricity Bill",
+        billingPeriod: nil, notebook: "Bills 2026", tags: ["Electricity"], summary: "A fictional electricity statement.", billingPeriodEvidence: nil)
+    #expect(value.validationIssues(source: "Service: October 26 through November 23, 2026", allowedNotebooks: SyntheticBill.allowedNotebooks).isEmpty)
+}
+
+@Test func oversizedAndEmptyInputsAreRejectedWithoutTruncation() {
+    let oversized = DocumentAnalysisInput(text: String(repeating: "a", count: DocumentAnalysisInput.maximumCharacters + 1), allowedNotebooks: ["Bills"])
+    #expect(oversized.text.count == DocumentAnalysisInput.maximumCharacters + 1)
+    #expect(!oversized.validationIssues.isEmpty)
+    #expect(!DocumentAnalysisInput(text: " \n", allowedNotebooks: ["Bills"]).validationIssues.isEmpty)
+    #expect(!DocumentAnalysisInput(text: "Bill", allowedNotebooks: []).validationIssues.isEmpty)
+}

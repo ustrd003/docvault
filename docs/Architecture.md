@@ -19,3 +19,7 @@ Sprint 1 prototype uses UUID folders; no storage implementation is authorized in
 Separate library roots are proposed for personal, work and household sharing. A shared filesystem root exposes its contents according to filesystem sharing; notebook permissions cannot conceal files from participants. Two-account validation is required. NSFileCoordinator is a candidate for coordinated access, not a cross-device lock or transaction. Observation must tolerate duplicate/missing events and reconcile on launch.
 
 Rich notes: evaluate sanitized portable HTML plus assets against alternatives; retain ENEX source for recovery. Dedicated mobile apps remain future work.
+
+## Read-only PDF diagnostic follow-up
+
+The user authorized read-only PDF testing after the initial milestone. PDFKit extraction is a bounded worker service returning page-labelled values; the UI requests only user-selected read-only file access. Analysis accepts general text through the existing provider abstraction. No persistent import or storage architecture is introduced. AI chooses filenames without a prescribed convention; safe-basename checks remain. See ADRs 014/015 and PDFDiagnostic.md.

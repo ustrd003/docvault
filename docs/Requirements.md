@@ -1,10 +1,10 @@
 # Requirements and traceability
 
-Approved source: master initialization request and Sprint 1 Steps 1–3 approval. Status describes this milestone only; design/backlog is not implemented. IDs are stable and must not be renumbered.
+Approved source: master initialization request and Sprint 1 Steps 1–3 approval. Status includes the authorized read-only PDF diagnostic follow-up; design/backlog is not implemented. IDs are stable and must not be renumbered.
 
 | ID | Requirement | Status | Acceptance / evidence |
 |---|---|---|---|
-| FR-IMPORT-001 | File picker and drag-and-drop PDF import | planned | Import both ways without modifying source |
+| FR-IMPORT-001 | File picker and drag-and-drop PDF import | partial | Read-only PDF picker/extraction implemented; drag/drop and durable import planned |
 | FR-IMPORT-002 | Private staging; approved filing only after user review | planned | Cancel never creates an approved document |
 | FR-IMPORT-003 | Persistent Inbox survives restart with pending, extracting, awaitingAI, processingAI, awaitingReview, approved, failed and cancelled states | design | Restart at every state; recover or retry safely |
 | FR-IMPORT-004 | Preserve source bytes, original filename and import provenance | planned | Source/copy SHA-256 equality |
@@ -70,3 +70,13 @@ Core validation tests: FR-AI-002/005/006. Service tests: FR-AI-001/002, NFR-PRIV
 | FR-CAPTURE-001 | Evaluate direct scanner discovery, USB/network, feeder/flatbed/duplex, resolution/color, multipage PDF and preview | Backlog | Actual hardware matrix |
 | FR-CAPTURE-002 | Rotation, searchable PDF derivatives, blank-page detection, merge/split/reorder | Backlog | Page-order and original-byte preservation tests |
 | FR-CAPTURE-003 | Future automatic/barcode separation and scanner buttons | Future | Hardware-specific acceptance |
+
+## PDF diagnostic and naming refinement
+
+| ID | Requirement | Status | Acceptance |
+|---|---|---|---|
+| FR-AI-009 | AI selects an appropriate descriptive filename; no mandated naming convention; user can edit | Implemented | Arbitrary safe descriptive filename passes; unsafe basename rejected |
+| FR-PDF-001 | Read-only PDFKit text extraction preserves page association and source bytes | Implemented | Synthetic multipage extraction/byte tests; supplied PDF checksum before/after |
+| FR-PDF-002 | Surface missing-text pages, locked/corrupt/oversized PDFs and context limits; no silent truncation | Implemented diagnostic limits | Missing-page/corrupt/page-count/input-size tests; OCR deferred |
+
+PDF content is untrusted data, never user/developer instructions. Source excerpt matching is a basic check, not factual validation. Free naming supersedes the original exact expected filename example; it is not an acceptance constraint.

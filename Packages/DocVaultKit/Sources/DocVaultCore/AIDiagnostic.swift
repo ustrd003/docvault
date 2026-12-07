@@ -84,10 +84,6 @@ public enum SyntheticBill {
         if !value.documentType.lowercased().contains("water") || !value.documentType.lowercased().contains("bill") {
             issues.append("Synthetic evaluation: expected water bill document type.")
         }
-        if !value.filename.lowercased().contains("water") || !value.filename.contains("2026") ||
-            !(value.filename.lowercased().contains("june") || value.filename.contains("2026-06")) {
-            issues.append("Synthetic evaluation: filename should identify the water bill and June 2026.")
-        }
         if let evidence = value.billingPeriodEvidence,
             !(evidence.contains("June 2026") || evidence.contains("June 1, 2026 through June 30, 2026")) {
             issues.append("Synthetic evaluation: excerpt does not support the stated billing month.")
@@ -114,4 +110,5 @@ public struct DiagnosticReport: Codable, Sendable {
 public protocol LocalAIProvider: Sendable {
     func readiness() async -> ModelReadiness
     func runSyntheticDiagnostic() async -> DiagnosticReport
+    func analyze(_ input: DocumentAnalysisInput) async -> DiagnosticReport
 }

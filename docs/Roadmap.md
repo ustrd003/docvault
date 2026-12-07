@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current authorized milestone: Sprint 1 Steps 1–3 ONLY. Stop for review after documentation, bootstrap and local AI validation. No PDF import, OCR, persistence or filing implementation yet.
+Sprint 1 Steps 1–3 completed. User-authorized follow-up: read-only PDF testing and AI-selected descriptive filenames without a fixed convention. PDF picker, existing-text extraction and on-device analysis implemented. OCR, persistence and approval/filing still require a later milestone.
 
 | Priority | Item | Status / gate |
 |---|---|---|
@@ -8,7 +8,7 @@ Current authorized milestone: Sprint 1 Steps 1–3 ONLY. Stop for review after d
 | P0 | Native app + package + unit/service/UI test infrastructure | Completed; see Validation.md |
 | P0 | Runtime availability and synthetic structured AI diagnostic | Completed; see Validation.md |
 | P1 | Persistent Inbox model, versioned metadata and safe storage | Next proposed milestone; approval required |
-| P1 | Synthetic PDF fixtures and import/extraction/OCR | Later Sprint 1 work; approval required |
+| P1 | PDF text diagnostic / full import and OCR | Read-only picker and extraction complete; persistent import and OCR remain planned |
 | P1 | Editable review, approval, save, hashes and reopen | Later Sprint 1 work; approval required |
 | P1 | Representative ENEX validation | Early risk experiment; sample authorization needed |
 | P1 | Two-account iCloud experiment | Early risk experiment; setup authorization needed |
