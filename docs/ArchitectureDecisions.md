@@ -67,3 +67,12 @@ Accepted by user after discovery; production choices listed as provisional are n
 | 038 | Proposed design for approval | Immutable effective instruction snapshots/hashes, full context accounting and configuration/catalog compatibility gate checkpoints. Running jobs pin old snapshots; changes never trigger automatic document mutation or bulk reanalysis. |
 | 039 | User-selected design direction; implementation pending approval | PDF detail with collapsible metadata inspector; basic notebook create/rename with stable UUIDs. Use a real library catalog consistently; no approved file rename on notebook rename. |
 | 040 | Proposed staged implementation | Workspace → basic notebooks → basic AI editing/default restore → local testing/comparison → history/rollback/import/export. Optional per-notebook/terminology preferences later. No app source changes before plan approval. |
+
+
+## Approved V0.2 Increment 1 boundary
+
+| ADR | Status | Decision |
+|---|---|---|
+| 041 | User-authorized Increment 1 | Implement native workspace, PDF controls, resizable/collapsible inspector, functional native Settings, preserved diagnostics and isolated fictional demonstration. Use NavigationSplitView/PDFKit and existing Core/Services; freeze naming. Supersedes ADR 040's initial approval gate for Increment 1 only. |
+| 042 | Increment 1 implementation | Expose existing manifest notebook catalog read-only, never rewrite it during navigation. Notebook creation/rename remains Increment 2. User-selected future notebook work in ADR 039 is not current authorization. |
+| 043 | Increment 1 implementation | Serialize thumbnail rendering and bound memory caching. Guard asynchronous selection loads and flush drafts before switching; running jobs keep their document identity and do not steal selection. Native inspector and Settings use persistent workspace preferences, with separate UI test suites. |

@@ -1,6 +1,9 @@
 # DocVault
 
-Native, local-first macOS document management to replace Evernote. Local test milestone: persistent PDF Inbox, selective native Vision OCR, on-device AI review and explicit approval/save/reopen, alongside the PDF Diagnostic tab. Production storage remains provisional.
+The V0.2 Increment 1 workspace replaces the prototype tabs with native library navigation, a filename-first list, PDF controls and a collapsible metadata inspector. Storage is still an isolated local test library, not production iCloud storage. Open **Developer Tools → PDF Diagnostic** for the standalone diagnostic or **Fictional Demonstration Library** for five isolated fictional documents. **DocVault → Settings…** provides workspace/appearance preferences and library information; future sections are marked planned. See [Increment 1 report](docs/V02Increment1.md).
+
+
+Native, local-first macOS document management to replace Evernote. Local test milestone: persistent PDF Inbox, selective native Vision OCR, on-device AI review and explicit approval/save/reopen, alongside a secondary PDF Diagnostic window. Production storage remains provisional.
 
 ## Build and test
 
@@ -12,7 +15,7 @@ swift test --package-path Packages/DocVaultKit
 swift run --package-path Packages/DocVaultKit docvault-ai-diagnostic
 ```
 
-Open `DocVault.xcodeproj` in Xcode, select the DocVault scheme and My Mac, then Run. The PDF Diagnostic tab shows actual local model availability. Choose Run Synthetic AI Test to generate metadata from the fictional water bill. The output is editable for inspection, and this diagnostic tab does not file documents. The Test Library tab supports explicit local approval and filing. Refresh Availability retries the readiness check. There is no cloud fallback or remote model client.
+Open `DocVault.xcodeproj` in Xcode, select the DocVault scheme and My Mac, then Run. Developer Tools → PDF Diagnostic shows actual local model availability. Choose Run Synthetic AI Test to generate metadata from the fictional water bill. The output is editable for inspection, and this diagnostic window does not file documents. The library workspace supports explicit local approval and filing. Refresh Availability retries the readiness check. There is no cloud fallback or remote model client.
 
 UI tests: `xcodebuild -project DocVault.xcodeproj -scheme DocVault -destination 'platform=macOS,arch=arm64' -derivedDataPath .local/DerivedData CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO test`. A graphical login session and macOS automation permissions may be needed. See docs/Validation.md for actual results.
 
@@ -22,7 +25,7 @@ Start with docs/Requirements.md, docs/Architecture.md, docs/ArchitectureDecision
 
 ## Test a PDF locally
 
-Run the app in Xcode. Choose **Choose PDF…**, select a downloaded PDF, inspect its extraction status, then choose **Analyze Selected PDF**. AI selects an appropriate descriptive filename without a required title/date pattern. Review and edit every suggestion; no file is renamed or filed. Use **Run Synthetic AI Test** to return to the fictional example. Notebook suggestions currently use demo choices.
+Run the app in Xcode and open **Developer Tools → PDF Diagnostic**. Choose **Choose PDF…**, select a downloaded PDF, inspect its extraction status, then choose **Analyze Selected PDF**. AI selects an appropriate descriptive filename without a required title/date pattern. Review and edit every suggestion; no file is renamed or filed. Use **Run Synthetic AI Test** to return to the fictional example. Notebook suggestions currently use demo choices.
 
 Native, scanned and mixed PDFs are supported through the selected extraction mode. Diagnostic limits: 50 MB / 32 pages / 9,000 source characters. Long inputs are rejected without truncation. See docs/PDFDiagnostic.md for actual results and limitations. Keep actual bills and raw diagnostic output outside Git.
 

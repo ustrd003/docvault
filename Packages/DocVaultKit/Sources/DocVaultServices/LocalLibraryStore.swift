@@ -12,6 +12,7 @@ public struct DuplicateMatch: Identifiable, Equatable, Sendable {
 public struct LibrarySnapshot: Sendable {
     public let documents: [DocumentMetadata]
     public let warnings: [String]
+    public let notebooks: [NotebookChoice]
 }
 
 public enum LibraryError: Error, LocalizedError, Equatable, Sendable {
@@ -52,6 +53,7 @@ public actor LocalLibraryStore {
     private var records: [UUID: DocumentMetadata] = [:]
     private var savedExtractionIDs: Set<UUID> = []
     private var warnings: [String] = []
+    private var notebooks: [NotebookChoice] = []
     private let fault: (@Sendable (SaveCheckpoint) throws -> Void)?
 
     public static func open(at url: URL) async throws -> LocalLibraryStore {
@@ -87,8 +89,10 @@ public actor LocalLibraryStore {
                 guard values.isSymbolicLink != true else { throw LibraryError.unsafePath }
                 let manifest = try JSONDecoder().decode(LibraryManifest.self, from: Data(contentsOf: marker))
                 guard manifest.schemaVersion == 1, manifest.purpose == "local-test-library" else { throw LibraryError.unsupportedLibrary }
+                notebooks = manifest.notebooks ?? []
             } else {
                 let manifest = LibraryManifest(schemaVersion: 1, id: UUID(), purpose: "local-test-library", notebooks: DemoNotebooks.choices)
+                notebooks = manifest.notebooks ?? []
                 let data = try JSONEncoder().encode(manifest)
                 try data.write(to: marker, options: [.withoutOverwriting])
             }
@@ -155,7 +159,7 @@ public actor LocalLibraryStore {
 
     public func snapshot() throws -> LibrarySnapshot {
         try checkOpen()
-        return .init(documents: records.values.sorted { $0.importedAt > $1.importedAt }, warnings: warnings)
+        return .init(documents: records.values.sorted { $0.importedAt > $1.importedAt }, warnings: warnings, notebooks: notebooks)
     }
     public func document(_ id: UUID) throws -> DocumentMetadata {
         try checkOpen(); guard let record = records[id] else { throw LibraryError.missingDocument }; return record

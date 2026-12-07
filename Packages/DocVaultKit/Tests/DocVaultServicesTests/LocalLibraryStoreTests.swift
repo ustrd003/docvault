@@ -394,3 +394,20 @@ func interruptedApprovedSaveRecoversWithoutPartialPublication(_ checkpoint: Save
     #expect(try await reopened.snapshot().warnings.count == 1)
     await reopened.close()
 }
+
+@Test func workspaceReadsExistingNotebookCatalogWithoutReplacingIt() async throws {
+    let fixture = try LibraryFixture(); defer { fixture.remove() }
+    let first = try await LocalLibraryStore.open(at: fixture.root)
+    await first.close()
+    let marker = fixture.root.appendingPathComponent("library.json")
+    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: marker)) as? [String: Any])
+    let customID = UUID()
+    json["notebooks"] = [["id": customID.uuidString, "name": "Fictional existing notebook"]]
+    let before = try JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])
+    try before.write(to: marker)
+    let reopened = try await LocalLibraryStore.open(at: fixture.root)
+    let catalog = try await reopened.snapshot().notebooks
+    #expect(catalog == [.init(id: customID, name: "Fictional existing notebook")])
+    #expect(try Data(contentsOf: marker) == before)
+    await reopened.close()
+}

@@ -1,5 +1,7 @@
 # V0.2 native interface and Settings — approval proposal
 
+Approval update: the user approves this design and V0.1 closeout, but authorizes **Increment 1 only**. Notebook creation/rename, AI instruction editing and all later increments require separate approval after the workspace visual review. See V02Increment1.md.
+
 Date: December 7, 2026. Application baseline: 367cc1d. **Discovery/design only; implementation approval pending.** User choices recorded: PDF preview with a collapsible metadata inspector; include basic notebook creation and renaming. Built-in naming is accepted for V0.1 and will not be tuned during this work.
 
 ## Discovery findings

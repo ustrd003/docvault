@@ -1,5 +1,14 @@
 # Architecture
 
+## V0.2 Increment 1 workspace
+
+The app presentation now uses NavigationSplitView and native inspector/Settings scenes. LibraryViewModel retains LocalLibraryStore and InboxProcessor as the lifecycle authority. Selection flushes pending drafts and guards asynchronous loads with a generation token; completing a job refreshes its record without stealing another selection. Progress and cancellation belong to the job, independently of the selected document. Saved metadata and manual review are separate presentations. No batch architecture or new dependency is introduced.
+
+The store snapshot now exposes the existing manifest notebook catalog read-only, preserving its bytes and UUIDs. Unknown notebook references remain visibly unresolved. This does not implement catalog editing or change the accepted prototype AI vocabulary. A serial actor renders first-page PDF thumbnails to transferable data, caching at most 200 images/12 MiB; PDFKit objects stay within their worker. Native PDFView objects never save or rotate source bytes.
+
+DemonstrationLibrary-v1 is a separate Application Support root created only on explicit opening. Five fictional PDFs and manual metadata are seeded only at initial creation; no reset/delete action exists. UUID test libraries and test preference suites remain isolated. AnalysisProgress adds nonpersisted refinement-stage information and the analyzer forwards existing refinement checkpoints to progress; naming prompts, schemas, decisions and checkpoint compatibility are unchanged. See V02Increment1.md for verification and limitations.
+
+
 Approved: one Xcode macOS application, one local Swift package with DocVaultCore and DocVaultServices, Swift Testing and XCTest UI tests, macOS 26 minimum subject to compilation. No external dependencies. Foundation Models is SystemLanguageModel only; no cloud fallback.
 
 DocVaultCore holds portable value types, validations and the AI provider contract. DocVaultServices adapts Apple frameworks. The application owns UI state on the main actor. Async inference uses the framework's asynchronous API and a fresh session per run. A diagnostic executable reuses the service without the GUI. Future file-processing work must not block the UI.

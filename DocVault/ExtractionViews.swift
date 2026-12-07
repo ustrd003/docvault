@@ -3,8 +3,10 @@ import DocVaultCore
 
 struct ExtractionOptionsView: View {
     @Binding var configuration: ExtractionConfiguration
+    var vertical = false
     var body: some View {
-        HStack {
+        let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout())
+        layout {
             Picker("Extraction", selection: $configuration.mode) {
                 ForEach(ExtractionMode.allCases, id: \.self) { Text($0.label).tag($0) }
             }.accessibilityIdentifier("extractionMode")

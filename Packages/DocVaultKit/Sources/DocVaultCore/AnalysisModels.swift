@@ -150,15 +150,17 @@ public struct AnalysisRun: Codable, Equatable, Identifiable, Sendable {
 }
 
 public struct AnalysisProgress: Sendable {
+    public let isRefiningFilename: Bool
     public let mode: AnalysisMode
     public let completedChunks: Int
     public let plannedChunks: Int
     public let analyzedPages: Int
     public let totalPages: Int
     public init(mode: AnalysisMode, totalPages: Int) {
-        self.mode = mode; self.totalPages = totalPages; completedChunks = 0; plannedChunks = 0; analyzedPages = 0
+        isRefiningFilename = false; self.mode = mode; self.totalPages = totalPages; completedChunks = 0; plannedChunks = 0; analyzedPages = 0
     }
     public init(run: AnalysisRun) {
+        isRefiningFilename = run.filenameReview?.status == .processing
         mode = run.mode; completedChunks = run.chunks.filter { $0.status == .completed }.count
         plannedChunks = run.chunks.count; analyzedPages = run.coverage.analyzedPages.count; totalPages = run.totalPages
     }

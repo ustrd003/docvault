@@ -48,3 +48,10 @@ Keep baseline/intermediate/raw synthetic runs in ignored .local/. Commit reviewe
 ## Planned AI Configuration validation (not performed)
 
 Future implementation must test eight independent editors, factory/custom/empty resolution, restore/rollback revisions, portable import/export/schema/atomic recovery, protected safeguards under conflicting user text, whole-prompt capacity, configuration-hash provenance and incompatible-checkpoint rejection. Pin old active-run snapshots; ensure settings changes never rename saved files, replace drafts or launch bulk reanalysis. Trial/comparison outputs must be isolated, on-device, and explicit about unequal source coverage. Notebook create/rename tests must preserve UUID references and source files and invalidate incompatible AI vocabulary snapshots. None of these planned features/tests is implemented or passed by this documentation session.
+
+
+## V0.2 Increment 1 native workspace
+
+Keep the complete Core/Services suite and existing diagnostic/manual-save/OCR UI regressions. Add native navigation/filter/PDF/inspector checks, draft switching, unavailable-provider manual filing, retained cancellation/restore, processing cancellation while browsing another record, an injected draft-write failure, actual size/divider/inspector restoration and light/dark/Settings captures. Window-layout tests use native AppKit resize commands restricted to UUID UI test roots; assert changed frame dimensions rather than assuming a synthesized drag resized the window. UI test preferences are isolated from normal workspace settings.
+
+The accessibility observation test records all audit findings and explicit PDF/noninteractive-framework exclusions. Passing test execution means the audit ran; it does not assert that contrast/description findings or VoiceOver acceptance passed. Keep screenshot inspection, scripted control checks and unperformed human acceptance separate. See V02Increment1.md for actual results, image gallery, metadata-only scale measurements and remaining checks.

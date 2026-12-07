@@ -83,7 +83,9 @@ public struct LongDocumentAnalyzer: Sendable {
         }
         AnalysisConsolidation.consolidate(&run, pages: pages)
         if run.status != .cancelled, let namingProvider = provider as? any FilenameRefiningProvider {
-            try await refineName(&run,pages: pages,provider: namingProvider,cancellation: cancellation,checkpoint: checkpoint)
+            try await refineName(&run,pages: pages,provider: namingProvider,cancellation: cancellation,checkpoint: { value in
+                try await checkpoint(value); progress?(.init(run: value))
+            })
         }
         stamp(&run); try await checkpoint(run); progress?(.init(run: run))
         return run

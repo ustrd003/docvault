@@ -34,8 +34,8 @@ Approved source: master initialization request and Sprint 1 Steps 1–3 approval
 | FR-MIGRATION-003 | Resumable/idempotent dry run, progress, retry, count reconciliation and resource checksums | backlog | Interrupt/restart and source/destination reconciliation |
 | FR-SEARCH-001 | Search titles, content, PDF/OCR, tags, notebook names, attachment names, summaries and metadata | backlog | Search fixture matrix |
 | FR-SEARCH-002 | Filter notebook/stack/tag/type/date/merchant/archive/source and saved searches | backlog | Filter intersection tests |
-| FR-UI-001 | Native SwiftUI/AppKit light/dark accessible interface, menus, keyboard, resizable three columns, context menus, multiselection and settings | partial | Bootstrap launch; complete UI acceptance later |
-| FR-UI-002 | PDF viewing/manipulation, rich editor, images, attachments, metadata and editable review | partial | PDF preview and editable metadata/review implemented; other content features deferred |
+| FR-UI-001 | Native SwiftUI/AppKit light/dark accessible interface, menus, keyboard, resizable three columns, context menus, multiselection and settings | partial | Increment 1 workspace/Settings; visual/accessibility acceptance pending; multiselection/context menus remain deferred |
+| FR-UI-002 | PDF viewing/manipulation, rich editor, images, attachments, metadata and editable review | partial | PDF controls, editable inspector and readable saved metadata; other content/manipulation features deferred |
 | FR-SECURITY-001 | No document content sent to external AI; no sensitive log content; development uses synthetic/redacted fixtures | implemented | Provider/source review; no network client |
 | FR-SECURITY-002 | Evaluate sandbox bookmarks, Keychain and optional Touch ID; Touch ID is not file encryption | design | Relaunch access and security review |
 | FR-SECURITY-003 | Reject unsafe paths and extraction; production destructive operations need approval | partial | PDF/metadata traversal and symlink tests pass; archive extraction remains deferred |
@@ -65,8 +65,8 @@ Core validation tests: FR-AI-002/005/006. Service tests: FR-AI-001/002, NFR-PRIV
 
 | ID | Requirement | Status | Acceptance |
 |---|---|---|---|
-| FR-DEMO-001 | Separate synthetic demonstration/test libraries using fictional identities, accounts and amounts | Partial: fictional text fixture only | Never select production roots; inspect generated corpus |
-| FR-DEMO-002 | Repeatable demo creation/reset including bills, receipts, statements and manuals | Planned after storage authorization | Deterministic manifest and guarded reset; production paths rejected |
+| FR-DEMO-001 | Separate synthetic demonstration/test libraries using fictional identities, accounts and amounts | Implemented: isolated five-PDF fictional demo | Never select production roots; inspect generated corpus |
+| FR-DEMO-002 | Repeatable demo creation/reset including bills, receipts, statements and manuals | Initial creation implemented; reset deferred | Separate marked root; five fictional document types; no reset/deletion action |
 | FR-CAPTURE-001 | Evaluate direct scanner discovery, USB/network, feeder/flatbed/duplex, resolution/color, multipage PDF and preview | Backlog | Actual hardware matrix |
 | FR-CAPTURE-002 | Rotation, searchable PDF derivatives, blank-page detection, merge/split/reorder | Backlog | Page-order and original-byte preservation tests |
 | FR-CAPTURE-003 | Future automatic/barcode separation and scanner buttons | Future | Hardware-specific acceptance |
@@ -167,3 +167,8 @@ All following requirements are **accepted/planned, not implemented**. Design in 
 ## V0.2 selected discovery direction
 
 User selected PDF preview with a collapsible metadata inspector and basic notebook creation/renaming. Preserve UUID references on rename, original/approved filenames and drafts. Use a real library catalog consistently in UI and AI context; do not promote DemoNotebooks or unknown migration hierarchy into user configuration. Stacks, full notebook management, production storage and sharing remain separately scoped. The proposed staged plan is V02DesignPlan.md; no application implementation is authorized yet.
+
+
+## V0.2 Increment 1 authorization and implementation
+
+The user approved only the workspace increment against 367cc1d/7c4c9fb. FR-UI-001/002 now include native three-column navigation, filename-first metadata filtering/sorting, lazy first-page thumbnails, PDF viewing controls, resizable/collapsible inspector, native Settings and preserved secondary diagnostics. FR-DEMO-001/002 include explicit creation of a separate five-document fictional library; destructive reset is intentionally absent. FR-ORG-001 remains deferred: existing notebooks are read-only. All FR-AICFG requirements remain planned for Increment 3. No production storage, full-text indexing, scanner or migration work is included. Actual test evidence, screenshots and remaining acceptance checks are recorded in V02Increment1.md.

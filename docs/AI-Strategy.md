@@ -73,3 +73,8 @@ A permanent V0.2 Settings design requirement is AI Configuration with eight inde
 Budget resolved custom instructions alongside every other request layer. Pin the effective prompt snapshot and configuration hash at analysis start; put that identity in provenance/checkpoint compatibility and reject reuse across incompatible changes. Settings save/default restore/import/rollback affects future requested work only: no automatic approved rename, manual draft overwrite or bulk reanalysis. Keep live personal prompt text, terminology and history outside Git.
 
 Plan basic editing/restoring defaults first, then on-device selected-document testing and side-by-side comparison, history/rollback and import/export; per-notebook overrides and terminology preferences are optional future extensions. Trial outputs remain separate from authoritative metadata and originals. Detailed policy/composition/storage/validation proposals are in AIConfiguration.md. These are accepted requirements and a design, not implemented Settings functionality.
+
+
+## V0.2 Increment 1 workspace boundary
+
+Native Settings now reserves an explicitly planned AI Configuration destination; no capability editor, prompt persistence, prompt test/history or naming changes are implemented. Accepted V0.1 built-in instructions remain frozen. Workspace progress exposes existing conditional filename refinement without changing generation, budgets, evidence, provenance or checkpoint reuse. The eight-capability protected/versioned instruction design remains required for separately approved Increment 3.

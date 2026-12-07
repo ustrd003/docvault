@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import UniformTypeIdentifiers
 import DocVaultCore
 import DocVaultServices
@@ -6,17 +7,69 @@ import DocVaultServices
 @main
 struct DocVaultApp: App {
     @StateObject private var library = LibraryViewModel()
-    @State private var selectedTab = ProcessInfo.processInfo.arguments.contains("--pdf-diagnostic") ? 1 : 0
+    @StateObject private var demonstration = LibraryViewModel(demonstration: true)
+    private var diagnosticLaunch: Bool { ProcessInfo.processInfo.arguments.contains("--pdf-diagnostic") }
     var body: some Scene {
         WindowGroup {
-            TabView(selection: $selectedTab) {
-                LibraryView(model: library).tabItem { Label("Test Library", systemImage: "tray") }.tag(0)
-                DiagnosticView().tabItem { Label("PDF Diagnostic", systemImage: "doc.text.magnifyingglass") }.tag(1)
+            Group {
+                if diagnosticLaunch { DiagnosticView() }
+                else { LibraryView(model: ProcessInfo.processInfo.arguments.contains("--demonstration") ? demonstration : library) }
             }
-            .frame(minWidth: 920, minHeight: 760)
+            .frame(minWidth: 720, minHeight: 480)
+            .modifier(WorkspaceAppearance())
+        }
+        .defaultSize(width: 1320, height: 860)
+        .windowResizability(.contentMinSize)
+        .commands { WorkspaceCommands() }
+        Window("PDF Diagnostic", id: "diagnostics") {
+            DiagnosticView().frame(minWidth: 640, minHeight: 480).modifier(WorkspaceAppearance())
+        }.defaultSize(width: 840, height: 800)
+        Window("Fictional Demonstration Library", id: "demonstration") {
+            LibraryView(model: demonstration).frame(minWidth: 720, minHeight: 480).modifier(WorkspaceAppearance())
+        }.defaultSize(width: 1320, height: 860).windowResizability(.contentMinSize)
+        Settings { WorkspaceSettings(model: ProcessInfo.processInfo.arguments.contains("--demonstration") ? demonstration : library) }
+    }
+}
+
+struct WorkspaceCommands: Commands {
+    @FocusedValue(\.toggleMetadataInspector) private var toggleInspector
+    @Environment(\.openWindow) private var openWindow
+    var body: some Commands {
+        CommandGroup(after: .sidebar) {
+            Button("Toggle Metadata Inspector") { toggleInspector?() }
+                .keyboardShortcut("i", modifiers: [.command, .option]).disabled(toggleInspector == nil)
+        }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--ui-window-validation"),
+           let id = ProcessInfo.processInfo.environment["DOCVAULT_UI_TEST_LIBRARY"], UUID(uuidString: id) != nil {
+            CommandMenu("UI Test Window") {
+                Button("Standard Workspace") { resizeTestWindow(width: 1320, height: 860) }
+                Button("Compact Workspace") { resizeTestWindow(width: 940, height: 680) }
+                Button("Review Workspace") { resizeTestWindow(width: 1100, height: 740) }
+                Button("Large Workspace") { resizeTestWindow(width: 1600, height: 1000) }
+            }
+        }
+        #endif
+        CommandMenu("Developer Tools") {
+            Button("PDF Diagnostic…") { openWindow(id: "diagnostics") }
+            Button("Fictional Demonstration Library…") { openWindow(id: "demonstration") }
         }
     }
 }
+
+#if DEBUG
+@MainActor private func resizeTestWindow(width: CGFloat, height: CGFloat) {
+    guard let window = NSApp.mainWindow ?? NSApp.keyWindow else { return }
+    let available = window.screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 860)
+    let size = NSSize(width: min(width, available.width), height: min(height, available.height))
+    var frame = window.frame
+    frame.origin.y = min(max(frame.maxY - size.height, available.minY), available.maxY - size.height)
+    frame.origin.x = min(max(frame.minX, available.minX), available.maxX - size.width)
+    frame.size = size
+    window.setFrame(frame, display: true)
+}
+#endif
+
 
 struct DiagnosticView: View {
     @State private var readiness: ModelReadiness?
@@ -109,7 +162,7 @@ struct DiagnosticView: View {
                     }
                     if let pdf { ExtractionResultView(result: pdf, isActive: isExtracting) }
                     if pdf != nil && pdf?.configuration != extractionConfiguration { Text("Options changed. Re-extract before analyzing.").font(.caption).foregroundStyle(.orange) }
-                    Text("Reanalysis preserves edited fields; fresh results remain in analysis details. Use the Test Library for persistent review.").font(.caption).foregroundStyle(.secondary)
+                    Text("Reanalysis preserves edited fields; fresh results remain in analysis details. Use the library workspace for persistent review.").font(.caption).foregroundStyle(.secondary)
                 }
                 DisclosureGroup(pdfSelected ? "Extracted PDF text" : "Fictional source bill") {
                     Text(pdfSelected ? (pdf?.text ?? "No text loaded.") : SyntheticBill.text).font(.system(.body, design: .monospaced)).textSelection(.enabled)
@@ -145,7 +198,7 @@ struct DiagnosticView: View {
                         else { ForEach(Array(issues.enumerated()), id: \.offset) { _, issue in Text(issue).foregroundStyle(.orange) } }
                     }
                 }
-                Text("You can extract and inspect text when AI is unavailable. Manual filing is available in the Test Library tab.")
+                Text("You can extract and inspect text when AI is unavailable. Manual filing is available in the library workspace.")
                     .font(.caption).foregroundStyle(.secondary)
             }.padding(24)
         }

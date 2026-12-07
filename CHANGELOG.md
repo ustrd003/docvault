@@ -1,5 +1,14 @@
 # Changelog
 
+## V0.2 Increment 1 — native workspace
+
+- Added native library navigation, filename-first list with metadata filtering/sorting and lazy bounded PDF thumbnail caching.
+- Added PDF page/zoom/fit controls, native resizable metadata inspector, fixed approval actions and readable saved-document details.
+- Preserved extraction, OCR, Quick/Deep analysis, manual review, cancellation/recovery and diagnostic tools; added explicit refinement/cancellation progress.
+- Added native Settings with functional workspace/appearance/library controls and clearly planned future sections.
+- Added a separate five-document fictional demonstration library without a reset operation.
+- Existing notebooks remain read-only; built-in AI naming and future AI Configuration scope remain unchanged. Validation: 101 package tests, seven functional native UI tests and audit recording; actual screenshots and remaining acceptance checks: docs/V02Increment1.md.
+
 ## Documentation — V0.1 closeout and V0.2 design proposal
 
 - Recorded user acceptance of 367cc1d and froze further built-in naming refinement.
