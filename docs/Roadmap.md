@@ -34,3 +34,18 @@ See V01Closeout.md. Record accepted naming and existing automated evidence witho
 The user approved Increment 1 only. Increment 2 (basic notebooks) and Increment 3 (AI editing) remain separately gated. Detailed requirements: AIConfiguration.md; design/wireframes/approval decisions: V02DesignPlan.md. Keep flexible AI naming without mandatory templates. Settings edits never automatically rename approved files, overwrite manual drafts or trigger bulk reanalysis. Personal prompt configurations/history stay outside Git.
 
 Production iCloud/sharing, ENEX migration, scanners/watch folders, full-text/vector search, searchable derivatives, full organization/rich notes and mobile remain outside this scope. Retain early sharing/migration risk experiments as separately authorized backlog work. Signing/distribution and production backup/layout decisions remain open.
+
+
+## Permanent future remote-access track — no current implementation authorization
+
+[RemoteAccess.md](RemoteAccess.md) is the permanent future architecture/feasibility record; Requirements FR-REMOTE-001–012 and ADRs 044–049 retain iCloud-primary portable files/metadata, local-first offline Mac operation and independent rebuildable indexes. Native iPhone/iPad and browser clients, secure remote access and separate-user/Apple-ID support are future requirements. The DS923+ Docker replica/API/index/web/backup deployment and preferred Tailscale access are evaluation candidates, not installed services or selected dependencies.
+
+| Future gate/order | Planned work | Approval/evidence required |
+|---|---|---|
+| Early architecture feasibility | iCloud access/placeholder hydration and background Mac publisher; two Apple IDs; portable schemas and principal/grant authority | RA-F01/04/07/10; resolve policy freshness/revocation while Mac is offline; separate experiment authorization |
+| Isolated NAS/connectivity feasibility | DS923+ Docker compatibility/resources, Tailscale versus authenticated HTTPS proxy/tunnel, FTS5 concurrency/rebuild and potential PostgreSQL justification | RA-F05/06; no public database ports; no NAS or network configuration under V0.2 |
+| Replica and recovery validation | Incremental UUID/revision/hash publication, interruptions/idempotency, conflicts/tombstones/restore, status, independent versioned backups and index rebuilding | RA-F02/03/07/08; NAS serves committed authorized content with Mac offline; sync is not backup |
+| Read-only remote clients | Authenticated REST resources and responsive web search/browse/metadata/summaries/view/download/print; native iOS search/notebooks/tags/view/download/share/cache/Face ID and feasible direct iCloud access | RA-F04/09/10; prove private/shared isolation across index/snippets/previews/caches and separate users |
+| Later client capabilities | iOS scanning/Share Sheet import; only subsequently consider remote editing and end-user uploads | Separate approval after synchronization, conflicts, authorization and recovery validation |
+
+All feasibility tests remain planned/unperformed. This track adds compatibility constraints to the provisional sharing/mobile/search roadmap, not a new commitment to a release date or acceleration into V0.2. Keep the current Increment 1 visual-review stop and later-increment approval gates unchanged. No source refactor, speculative abstraction, new package, remote service, deployment, iCloud configuration or internet exposure is authorized by this record.

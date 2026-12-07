@@ -172,3 +172,25 @@ User selected PDF preview with a collapsible metadata inspector and basic notebo
 ## V0.2 Increment 1 authorization and implementation
 
 The user approved only the workspace increment against 367cc1d/7c4c9fb. FR-UI-001/002 now include native three-column navigation, filename-first metadata filtering/sorting, lazy first-page thumbnails, PDF viewing controls, resizable/collapsible inspector, native Settings and preserved secondary diagnostics. FR-DEMO-001/002 include explicit creation of a separate five-document fictional library; destructive reset is intentionally absent. FR-ORG-001 remains deferred: existing notebooks are read-only. All FR-AICFG requirements remain planned for Increment 3. No production storage, full-text indexing, scanner or migration work is included. Actual test evidence, screenshots and remaining acceptance checks are recorded in V02Increment1.md.
+
+
+## Permanent future remote-access requirements
+
+**Accepted/planned only; not implemented or authorized for current V0.2.** See [RemoteAccess.md](RemoteAccess.md) for the compatibility review, unresolved decisions and feasibility gates. Preserve the current development/visual-review scope and existing approval gates.
+
+| ID | Permanent requirement | Future verification |
+|---|---|---|
+| FR-REMOTE-001 | Native macOS, native iPhone/iPad and browser clients; secure access outside the home network; multiple individually authorized users with separate Apple IDs | RA-F01/04/05/09; no assumption that an Apple ID alone grants API access |
+| FR-REMOTE-002 | iCloud Drive remains the planned primary store for original documents, attachments, rich notes and portable authoritative metadata | RA-F01/10; exact production layout/sharing implementation remains provisional |
+| FR-REMOTE-003 | Mac remains local-first, supports offline downloaded content and never requires NAS/API availability; search databases remain separate/rebuildable derivatives | RA-F01/06/07/08; no live SQLite/WAL synchronization |
+| FR-REMOTE-004 | Evaluate DS923+ Docker deployment with authorized document/portable-metadata/extracted-text replica, independent search index, authenticated REST API, responsive web client and independent versioned backup/recovery | RA-F02/06/08; SQLite FTS5 first candidate, PostgreSQL only if justified; no public database ports |
+| FR-REMOTE-005 | Evaluate Tailscale as preferred private access, authenticated HTTPS reverse proxy or secure tunnel as alternatives; every document operation still requires application authentication/authorization | RA-F04/05/07; network membership alone is insufficient |
+| FR-REMOTE-006 | Enforce private/shared access in API and search index, including metadata, summaries, results, snippets, counts/facets, thumbnails, previews and downloads | RA-F04/07/09; current policy rechecked despite stale index/cache; no unauthorized existence leakage |
+| FR-REMOTE-007 | Evaluate a Mac publisher; assume neither native NAS iCloud sync nor conventional browser access to private iCloud Drive | RA-F01/02; explicitly validate access, hydration, entitlements, background execution and separate Apple IDs |
+| FR-REMOTE-008 | Incremental durable sync with UUIDs, revision ancestry, checksums, coherent manifests, interrupted-transfer recovery, status, conflicts, deletion/restoration, permission changes and idempotent retries | RA-F02/03/07/10; no silent overwrite, partial serving or deletion inferred from placeholder/offline absence |
+| FR-REMOTE-009 | NAS serves previously synchronized authorized documents when Mac is offline; serving replica remains separate from independent versioned backups | RA-F07/08; define policy freshness, revocation and fail-closed expiry before claiming immediate enforcement |
+| FR-REMOTE-010 | Native iOS remote search, notebook/tag browsing, PDF/image viewing, downloading/sharing, authorized direct iCloud where appropriate, offline cache and Face ID; later scanning/Share Sheet import | RA-F01/09/10; evaluate platform-independent Swift Core reuse and file protection separately from biometric gating |
+| FR-REMOTE-011 | Initial responsive web app is read-only: full-text search, notebook/stack/tag browsing, metadata/summaries, PDF/image viewing, download/print, individual accounts and private/shared libraries | RA-F04/09; no direct database/private-iCloud dependency; end-user remote edits/uploads deferred until validated sync/conflicts |
+| FR-REMOTE-012 | Preserve portable schemas, stable identifiers, extracted text/provenance, relative references, revisions and UI/storage/processing separation; do not create speculative interfaces, services or dependencies now | RA-F10; compatibility review and ADRs 044–049; no current schema migration |
+
+These requirements extend FR-STORAGE-003/004/005/007, FR-SEARCH-001/002, FR-SECURITY-001/004 and FR-QUALITY-001. They do not mark future storage, remote access, clients, identity or feasibility tests implemented/passed.

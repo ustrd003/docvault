@@ -1,5 +1,13 @@
 # Changelog
 
+## Documentation — permanent future remote-access architecture
+
+- Recorded future native Mac/iPhone/iPad and read-only web clients, separate authorized users/Apple IDs and secure off-home-network access.
+- Retained iCloud-primary portable authority, independent/offline Mac operation and rebuildable local/NAS indexes.
+- Planned DS923+ Docker replica/API/search/web/independent backups, a Mac iCloud publisher and preferred Tailscale versus authenticated HTTPS alternatives.
+- Added API/index/cache permission boundaries, sync/conflict/delete/restore requirements, compatibility review and unperformed feasibility gates.
+- Documentation only: no source, schemas, dependencies, infrastructure, exposure or V0.2 approval-scope changes.
+
 ## V0.2 Increment 1 — native workspace
 
 - Added native library navigation, filename-first list with metadata filtering/sorting and lazy bounded PDF thumbnail caching.
