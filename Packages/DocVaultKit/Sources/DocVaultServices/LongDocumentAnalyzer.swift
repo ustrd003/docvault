@@ -63,8 +63,16 @@ public struct LongDocumentAnalyzer: Sendable {
                 return result.identified || (result.filename?.isEmpty == false && result.title?.isEmpty == false && result.documentType?.isEmpty == false)
             }
             let more = AnalysisSelection.prioritized(pages).filter { !run.selectedPages.contains($0) }
-            if mode == .quick && !identified && !more.isEmpty {
-                let extra = Array(more.prefix(5)).sorted()
+            var namingExpansion: [Int] = []
+            if provider is any FilenameRefiningProvider, mode == .quick, run.filenameExpansionPages == nil {
+                AnalysisConsolidation.consolidate(&run,pages: pages)
+                if let name = run.filing?.filename, FilenameQuality.assess(name,pages: Self.submittedText(run,pages: pages)).needsRefinement {
+                    namingExpansion = Array(more.filter { number in pages.contains { $0.number == number && FilenameQuality.identifyingPageScore($0) > 0 } }.prefix(5)).sorted()
+                }
+            }
+            if mode == .quick && ((!identified && !more.isEmpty) || !namingExpansion.isEmpty) {
+                let extra = namingExpansion.isEmpty ? Array(more.prefix(5)).sorted() : namingExpansion
+                if !namingExpansion.isEmpty { run.filenameExpansionPages = namingExpansion }
                 let chunks = try await AnalysisChunkPlanner.plan(pages: pages, selected: extra, budget: budget, startingIndex: run.chunks.count, countPrompt: count)
                 run.selectedPages.append(contentsOf: extra); run.selectedPages.sort(); run.chunks.append(contentsOf: chunks)
                 stamp(&run); try await checkpoint(run)
@@ -74,6 +82,9 @@ public struct LongDocumentAnalyzer: Sendable {
             break
         }
         AnalysisConsolidation.consolidate(&run, pages: pages)
+        if run.status != .cancelled, let namingProvider = provider as? any FilenameRefiningProvider {
+            try await refineName(&run,pages: pages,provider: namingProvider,cancellation: cancellation,checkpoint: checkpoint)
+        }
         stamp(&run); try await checkpoint(run); progress?(.init(run: run))
         return run
     }

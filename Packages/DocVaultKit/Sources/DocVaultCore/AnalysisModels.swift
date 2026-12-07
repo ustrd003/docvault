@@ -56,6 +56,7 @@ public struct ChunkFindings: Codable, Equatable, Sendable {
     public let notebook: String?
     public let tags: [String]
     public let summary: String
+    public var filenameAlternatives: [String]?
     public var findings: [AnalysisFinding]
     public var sections: [AnalysisSection]
     public init(identified: Bool, filename: String?, title: String? = nil, documentType: String? = nil, notebook: String? = nil,
@@ -118,6 +119,9 @@ public struct AnalysisRun: Codable, Equatable, Identifiable, Sendable {
     public var warnings: [String] = []
     public var conflicts: [AnalysisConflict] = []
     public var filing: FilingMetadata?
+    public var filenameAssessment: FilenameAssessment?
+    public var filenameReview: FilenameReview?
+    public var filenameExpansionPages: [Int]?
     public var comprehensiveSummary: String = ""
     public var createdAt = Date()
     public var modifiedAt = Date()
@@ -161,13 +165,13 @@ public struct AnalysisProgress: Sendable {
 }
 
 public enum AnalysisSelection {
-    public static let policyVersion = "page-aware-v1"
+    public static let policyVersion = "page-aware-v2-specific-naming"
     public static func prioritized(_ pages: [SourceTextPage]) -> [Int] {
         let available = pages.filter { $0.status == .completed && !$0.text.isEmpty }.sorted { $0.number < $1.number }
         guard let first = available.first else { return [] }
         let keywords = ["title", "policy number", "account", "amount due", "statement date", "billing period", "merchant", "insurance", "owner", "invoice", "identification", "effective date"]
         let ranked = available.sorted { a,b in
-            func score(_ page: SourceTextPage) -> Int { keywords.filter { page.text.lowercased().contains($0) }.count }
+            func score(_ page: SourceTextPage) -> Int { FilenameQuality.identifyingPageScore(page) + keywords.filter { page.text.lowercased().contains($0) }.count }
             return score(a) == score(b) ? a.number < b.number : score(a) > score(b)
         }.map(\.number)
         var result: [Int] = []

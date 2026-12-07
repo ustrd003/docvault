@@ -1,0 +1,490 @@
+{
+  "schemaVersion": 1,
+  "fictional": true,
+  "cases": [
+    {
+      "id": "robot-mower",
+      "category": "purchase",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nOrder Summary\nMerchant: Example Outdoor Supply\nProduct: MeadowBot M240 Robot Mower\nModel: M240\nPurchase date: May 14, 2026\nTotal: USD 1399.00"
+      ],
+      "requiredGroups": [
+        [
+          "MeadowBot",
+          "M240"
+        ],
+        [
+          "Mower"
+        ],
+        [
+          "Receipt",
+          "Purchase",
+          "Order"
+        ],
+        [
+          "May",
+          "2026-05"
+        ]
+      ],
+      "expectedDate": "2026-05",
+      "comparisonGroup": "outdoor-purchases"
+    },
+    {
+      "id": "same-merchant-printer",
+      "category": "purchase",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nOrder Summary\nMerchant: Example Outdoor Supply\nProduct: ForgeLayer F2 3D Printer\nModel: F2\nPurchase date: November 3, 2026\nTotal: USD 899.00"
+      ],
+      "requiredGroups": [
+        [
+          "ForgeLayer",
+          "F2"
+        ],
+        [
+          "Printer"
+        ],
+        [
+          "Receipt",
+          "Purchase",
+          "Order"
+        ],
+        [
+          "November",
+          "2026-11"
+        ]
+      ],
+      "expectedDate": "2026-11",
+      "comparisonGroup": "outdoor-purchases"
+    },
+    {
+      "id": "electric-10",
+      "category": "utility",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nInvoice Summary\nIssuer: Brightstream Energy\nService: Electricity\nBilling period: October 2026\nStatement date: January 2, 2027\nPayment due: January 20, 2027\nTotal: USD 97.65"
+      ],
+      "requiredGroups": [
+        [
+          "Brightstream"
+        ],
+        [
+          "Electric",
+          "Electricity"
+        ],
+        [
+          "Bill",
+          "Invoice",
+          "Statement"
+        ],
+        [
+          "October",
+          "2026-10"
+        ]
+      ],
+      "expectedDate": "2026-10",
+      "comparisonGroup": "electric-months"
+    },
+    {
+      "id": "electric-11",
+      "category": "utility",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nInvoice Summary\nIssuer: Brightstream Energy\nService: Electricity\nBilling period: November 2026\nStatement date: January 2, 2027\nPayment due: January 20, 2027\nTotal: USD 97.65"
+      ],
+      "requiredGroups": [
+        [
+          "Brightstream"
+        ],
+        [
+          "Electric",
+          "Electricity"
+        ],
+        [
+          "Bill",
+          "Invoice",
+          "Statement"
+        ],
+        [
+          "November",
+          "2026-11"
+        ]
+      ],
+      "expectedDate": "2026-11",
+      "comparisonGroup": "electric-months"
+    },
+    {
+      "id": "electric-12",
+      "category": "utility",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nInvoice Summary\nIssuer: Brightstream Energy\nService: Electricity\nBilling period: December 2026\nStatement date: January 2, 2027\nPayment due: January 20, 2027\nTotal: USD 97.65"
+      ],
+      "requiredGroups": [
+        [
+          "Brightstream"
+        ],
+        [
+          "Electric",
+          "Electricity"
+        ],
+        [
+          "Bill",
+          "Invoice",
+          "Statement"
+        ],
+        [
+          "December",
+          "2026-12"
+        ]
+      ],
+      "expectedDate": "2026-12",
+      "comparisonGroup": "electric-months"
+    },
+    {
+      "id": "multi-item",
+      "category": "purchase",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nRetail Receipt\nMerchant: Example Market\nItem: Apples\nItem: Notebook\nItem: Laundry detergent\nPurchase date: March 8, 2026\nTotal: USD 29.25"
+      ],
+      "requiredGroups": [
+        [
+          "Market"
+        ],
+        [
+          "Receipt",
+          "Purchase",
+          "Shopping"
+        ],
+        [
+          "March",
+          "2026-03"
+        ]
+      ],
+      "expectedDate": "2026-03",
+      "comparisonGroup": null
+    },
+    {
+      "id": "vehicle-service",
+      "category": "maintenance",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nService Invoice\nIssuer: Example Auto Care\nVehicle: Trailway Rover\nService: Oil change\nService date: November 8, 2026"
+      ],
+      "requiredGroups": [
+        [
+          "Rover",
+          "Trailway"
+        ],
+        [
+          "Oil"
+        ],
+        [
+          "November",
+          "2026-11"
+        ]
+      ],
+      "expectedDate": "2026-11",
+      "comparisonGroup": null
+    },
+    {
+      "id": "investment",
+      "category": "statement",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nMonthly Statement\nIssuer: Example Retirement Investments\nAccount type: 401k\nStatement period: October 2026\nPrinted: November 5, 2026"
+      ],
+      "requiredGroups": [
+        [
+          "Retirement",
+          "401k"
+        ],
+        [
+          "Statement"
+        ],
+        [
+          "October",
+          "2026-10"
+        ]
+      ],
+      "expectedDate": "2026-10",
+      "comparisonGroup": null
+    },
+    {
+      "id": "insurance",
+      "category": "policy",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nInsurance Policy\nIssuer: Example Mutual\nSubject: Home insurance\nCoverage period: June 1, 2026 to May 31, 2027\nPolicy number: PRIVATE-DEMO-123"
+      ],
+      "requiredGroups": [
+        [
+          "Home"
+        ],
+        [
+          "Insurance",
+          "Policy"
+        ],
+        [
+          "2026"
+        ],
+        [
+          "2027"
+        ]
+      ],
+      "expectedDate": "2026/2027",
+      "comparisonGroup": null
+    },
+    {
+      "id": "tax",
+      "category": "tax",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nTax Form\nIssuer: Example Employer\nSubject: W-2 Wage and Tax Statement\nTax year: 2025\nIssued: January 20, 2026"
+      ],
+      "requiredGroups": [
+        [
+          "W-2",
+          "W2"
+        ],
+        [
+          "2025"
+        ]
+      ],
+      "expectedDate": "2025",
+      "comparisonGroup": null
+    },
+    {
+      "id": "manual",
+      "category": "manual",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nOwners Manual\nManufacturer: MeadowBot\nProduct: MeadowBot M240 Robot Mower\nModel: M240\nPublication date: April 2024"
+      ],
+      "requiredGroups": [
+        [
+          "MeadowBot"
+        ],
+        [
+          "M240"
+        ],
+        [
+          "Manual"
+        ]
+      ],
+      "expectedDate": null,
+      "comparisonGroup": null
+    },
+    {
+      "id": "warranty",
+      "category": "warranty",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nLimited Warranty\nManufacturer: FrostPeak\nProduct: FrostPeak C30 Refrigerator\nModel: C30\nCoverage period: March 2026 to March 2028"
+      ],
+      "requiredGroups": [
+        [
+          "FrostPeak",
+          "C30"
+        ],
+        [
+          "Warranty"
+        ],
+        [
+          "2026"
+        ],
+        [
+          "2028"
+        ]
+      ],
+      "expectedDate": "2026/2028",
+      "comparisonGroup": null
+    },
+    {
+      "id": "lab-report",
+      "category": "medical",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nLaboratory Report\nIssuer: Example Diagnostic Laboratory\nSubject: Complete Blood Count\nSpecimen date: September 9, 2026\nPatient identifier: PRIVATE-DEMO-456"
+      ],
+      "requiredGroups": [
+        [
+          "Blood",
+          "CBC"
+        ],
+        [
+          "September",
+          "2026-09"
+        ]
+      ],
+      "expectedDate": "2026-09",
+      "comparisonGroup": null
+    },
+    {
+      "id": "travel",
+      "category": "reservation",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nReservation Confirmation\nIssuer: Example Rail\nSubject: Train journey to Sample City\nTravel date: August 12, 2026\nBooked: June 1, 2026\nReservation: PRIVATE-DEMO-789"
+      ],
+      "requiredGroups": [
+        [
+          "Rail",
+          "Train"
+        ],
+        [
+          "Sample"
+        ],
+        [
+          "August",
+          "2026-08"
+        ]
+      ],
+      "expectedDate": "2026-08",
+      "comparisonGroup": null
+    },
+    {
+      "id": "no-date",
+      "category": "correspondence",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nGeneral Correspondence\nIssuer: Example Neighborhood Association\nSubject: Community Garden Guidelines\nNo publication or transaction date is stated."
+      ],
+      "requiredGroups": [
+        [
+          "Garden"
+        ],
+        [
+          "Guidelines"
+        ]
+      ],
+      "expectedDate": null,
+      "comparisonGroup": null
+    },
+    {
+      "id": "conflicting-dates",
+      "category": "purchase",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nPurchase Receipt\nMerchant: Example Outdoor Supply\nProduct: MeadowBot M240 Robot Mower\nPurchase date: May 14, 2026\nPurchase date: June 14, 2026\nThe duplicate purchase-date fields conflict; neither is confirmed."
+      ],
+      "requiredGroups": [
+        [
+          "MeadowBot",
+          "M240"
+        ],
+        [
+          "Mower"
+        ]
+      ],
+      "expectedDate": null,
+      "comparisonGroup": null
+    },
+    {
+      "id": "late-identification",
+      "category": "purchase",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nReference appendix\nSupporting details for a product; identification is elsewhere.",
+        "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nReference appendix\nSupporting details for a product; identification is elsewhere.",
+        "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nReference appendix\nSupporting details for a product; identification is elsewhere.",
+        "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nReference appendix\nSupporting details for a product; identification is elsewhere.",
+        "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nReference appendix\nSupporting details for a product; identification is elsewhere.",
+        "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nReference appendix\nSupporting details for a product; identification is elsewhere.",
+        "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nReference appendix\nSupporting details for a product; identification is elsewhere.",
+        "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nReference appendix\nSupporting details for a product; identification is elsewhere.",
+        "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nReference appendix\nSupporting details for a product; identification is elsewhere.",
+        "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nOrder Summary\nMerchant: Example Outdoor Supply\nProduct: MeadowBot M240 Robot Mower\nModel: M240\nPurchase date: May 14, 2026",
+        "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nReference appendix\nSupporting details for a product; identification is elsewhere.",
+        "SYNTHETIC DOCUMENT - FICTIONAL DATA ONLY\nReference appendix\nSupporting details for a product; identification is elsewhere."
+      ],
+      "requiredGroups": [
+        [
+          "MeadowBot",
+          "M240"
+        ],
+        [
+          "Mower"
+        ],
+        [
+          "Receipt",
+          "Purchase",
+          "Order"
+        ],
+        [
+          "May",
+          "2026-05"
+        ]
+      ],
+      "expectedDate": "2026-05",
+      "comparisonGroup": null
+    },
+    {
+      "id": "cross-month",
+      "category": "utility",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nUtility Bill\nIssuer: Clearbrook Water\nService: Water\nBilling period: June 15, 2026 to July 14, 2026\nStatement date: August 2, 2026"
+      ],
+      "requiredGroups": [
+        [
+          "Water"
+        ],
+        [
+          "June",
+          "2026-06"
+        ],
+        [
+          "July",
+          "2026-07"
+        ]
+      ],
+      "expectedDate": "2026-06/2026-07",
+      "comparisonGroup": null
+    },
+    {
+      "id": "legal",
+      "category": "legal",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nContract\nIssuer: Example Services\nSubject: Garden Maintenance Agreement\nEffective date: April 1, 2026"
+      ],
+      "requiredGroups": [
+        [
+          "Garden"
+        ],
+        [
+          "Agreement",
+          "Contract"
+        ],
+        [
+          "April",
+          "2026-04"
+        ]
+      ],
+      "expectedDate": "2026-04",
+      "comparisonGroup": null
+    },
+    {
+      "id": "software-license",
+      "category": "license",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nSoftware License\nIssuer: Example Software\nProduct: SketchNest Pro 4\nLicense key: PRIVATE-DEMO-ABC\nNo purchase or expiry date is stated."
+      ],
+      "requiredGroups": [
+        [
+          "SketchNest"
+        ],
+        [
+          "License"
+        ]
+      ],
+      "expectedDate": null,
+      "comparisonGroup": null
+    },
+    {
+      "id": "correspondence",
+      "category": "correspondence",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nLetter\nIssuer: Example Neighborhood Association\nSubject: Community Garden Opening\nDocument date: March 2, 2026"
+      ],
+      "requiredGroups": [
+        [
+          "Garden"
+        ],
+        [
+          "Opening"
+        ],
+        [
+          "March",
+          "2026-03"
+        ]
+      ],
+      "expectedDate": "2026-03",
+      "comparisonGroup": null
+    }
+  ]
+}

@@ -1,0 +1,1458 @@
+{
+  "additionalDocumentDateFallback": {
+    "billingPeriod": null,
+    "elapsedSeconds": 10.518126010894775,
+    "filename": "Electricity Invoice - Brightstream Energy - November 4, 2026.pdf",
+    "fixture": "TestFixtures/Naming/document-date-fallback.json",
+    "generationRequests": 1,
+    "sourcePeriodAbsent": true
+  },
+  "baselineCommit": "6d88df2",
+  "comparisonGroups": {
+    "electric-months": {
+      "after": true,
+      "before": false
+    },
+    "outdoor-purchases": {
+      "after": true,
+      "before": true
+    }
+  },
+  "criteria": "Curated source-specific subject/purpose/date anchor groups, unsupported years, private identifiers and disputed dates; exact filename strings are not required.",
+  "fictional": true,
+  "finalSafeguard": {
+    "actualGenerationElapsedTotalSeconds": 279.57231736183167,
+    "actualGenerationSemanticPasses": 20,
+    "additionalGenerationRequests": 0,
+    "description": "Omit only a disputed recognizable date from otherwise source-supported AI wording; no replacement date, naming template or new generation request.",
+    "generationDisabledRevalidationSeconds": 0.06182587146759033,
+    "postValidationSemanticPasses": 21
+  },
+  "limitations": [
+    "Word-level semantic checks and manual review are not a general factual-correctness proof.",
+    "Single sequential run per version on one machine, with other tests running; not a controlled speed benchmark.",
+    "Inputs are fictional extracted-page text; PDF/OCR/storage are covered separately by regressions."
+  ],
+  "results": [
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 33.32339596748352,
+        "filename": "MeadowBot M240 Robot Mower Purchase - Example Outdoor Supply - May 14, 2026.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "MeadowBot M240 Robot Mower Purchase - Example Outdoor Supply - May 14, 2026",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0.006492972373962402,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 33.31690299510956,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 8.789893984794617,
+        "filename": "synthetic_transaction_2026.pdf",
+        "missingSemanticGroups": [
+          [
+            "MeadowBot",
+            "M240"
+          ],
+          [
+            "Mower"
+          ],
+          [
+            "Receipt",
+            "Purchase",
+            "Order"
+          ],
+          [
+            "May",
+            "2026-05"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "synthetic_transaction_2026.pdf",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 8.789893984794617,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "purchase",
+      "id": "robot-mower",
+      "sourcePagesSHA256": "e812b6c3cb4e6a78d92f6e8574a846d7b9e603407d7175473c70293654735e91"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 8.739817023277283,
+        "filename": "ForgeLayer F2 3D Printer Purchase - November 3, 2026.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "ForgeLayer F2 3D Printer Purchase - November 3, 2026",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0.0027379989624023438,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 8.73707902431488,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 6.285210013389587,
+        "filename": "synthetic_transaction_order_2026.pdf",
+        "missingSemanticGroups": [
+          [
+            "ForgeLayer",
+            "F2"
+          ],
+          [
+            "Printer"
+          ],
+          [
+            "November",
+            "2026-11"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "synthetic_transaction_order_2026.pdf",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 6.285210013389587,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "purchase",
+      "id": "same-merchant-printer",
+      "sourcePagesSHA256": "d56e1dbd8731dd6810c6118eb0eb711d88de66ff364f041128e3aed289d8db1f"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": "2026-10",
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 14.502833008766174,
+        "filename": "Brightstream Energy - Electricity Bill - October 2026.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "Brightstream Energy - Electricity - October 2026",
+        "readableSpaces": true,
+        "refinementAlternatives": [
+          "Brightstream Energy - Electricity Bill - October 2026.pdf",
+          "Electric Bill from Brightstream Energy - Statement Date January 2, 2027.pdf",
+          "Brightstream Energy Electricity Invoice - October 2026 Period.pdf"
+        ],
+        "refinementRequests": 1,
+        "refinementSeconds": 5.204403042793274,
+        "refinementStatus": "completed",
+        "requests": 2,
+        "revalidationSeconds": 0.002794027328491211,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 14.500038981437683,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": "2026-10",
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 8.78971803188324,
+        "filename": "Invoice_Summary_October_2026.pdf",
+        "missingSemanticGroups": [
+          [
+            "Brightstream"
+          ],
+          [
+            "Electric",
+            "Electricity"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "Invoice_Summary_October_2026.pdf",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 8.78971803188324,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "utility",
+      "id": "electric-10",
+      "sourcePagesSHA256": "5f83048caf6638450d9c6e7e592613917ebaaf6908d616faf721007837178c23"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": "2026-11",
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 10.223958015441895,
+        "filename": "Brightstream Energy - Electricity Billing November 2026.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "Brightstream Energy - Electricity Billing November 2026",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0.0034799575805664062,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 10.220478057861328,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": "2026-11",
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 8.303988933563232,
+        "filename": "Invoice_Summary_Brightstream_Energy_2026.pdf",
+        "missingSemanticGroups": [
+          [
+            "Electric",
+            "Electricity"
+          ],
+          [
+            "November",
+            "2026-11"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "Invoice_Summary_Brightstream_Energy_2026",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 8.303988933563232,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": true
+      },
+      "category": "utility",
+      "id": "electric-11",
+      "sourcePagesSHA256": "e9f52e8e4958b13e0e926e9f60164e2bcfd016dd0900a89085b3947f141870e5"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": "2026-12",
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 13.396939992904663,
+        "filename": "Brightstream Energy - Electricity Bill - December 2026.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "Brightstream Energy - Electricity - December 2026",
+        "readableSpaces": true,
+        "refinementAlternatives": [
+          "Brightstream Energy - Electricity Bill - December 2026.pdf",
+          "Brightstream Energy - Electric Bill - Statement Date January 2, 2027.pdf",
+          "Brightstream Energy - Electricity Invoice - Purchase Date January 20, 2027.pdf"
+        ],
+        "refinementRequests": 1,
+        "refinementSeconds": 5.250501990318298,
+        "refinementStatus": "completed",
+        "requests": 2,
+        "revalidationSeconds": 0.0031419992446899414,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 13.393797993659973,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": "2026-12",
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 8.468014001846313,
+        "filename": "Invoice_Summary_Brightstream_Energy_2026.pdf",
+        "missingSemanticGroups": [
+          [
+            "Electric",
+            "Electricity"
+          ],
+          [
+            "December",
+            "2026-12"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "Invoice_Summary_Brightstream_Energy_2026",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 8.468014001846313,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": true
+      },
+      "category": "utility",
+      "id": "electric-12",
+      "sourcePagesSHA256": "e9f757b665f7bf285e1ad285c41664b7783128686376ee28ae208eb84d163440"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 11.915645003318787,
+        "filename": "Retail Receipt - Example Market - March 8, 2026.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "Retail Receipt - Example Market - March 8, 2026",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0.0026090145111083984,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 11.913035988807678,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 5.889348983764648,
+        "filename": "retail_receipt_march_2026.pdf",
+        "missingSemanticGroups": [
+          [
+            "Market"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "retail_receipt_march_2026.pdf",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 5.889348983764648,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "purchase",
+      "id": "multi-item",
+      "sourcePagesSHA256": "d6a5c53ee1d2018f0c384ec4f247614e3698fe03cee0f1e4b5b085e12ba7789d"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 14.175356030464172,
+        "filename": "Trailway Rover Oil change Service Invoice - November 8, 2026.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "Service Invoice - Trailway Rover - Example Auto Care - November 8, 2026",
+        "readableSpaces": true,
+        "refinementAlternatives": [
+          "Trailway Rover Oil change Invoice - Example Auto Care - November 8, 2026.pdf",
+          "Example Auto Care Trailway Rover Oil change - November 8, 2026.pdf",
+          "Trailway Rover Oil change Service Invoice - November 8, 2026.pdf"
+        ],
+        "refinementRequests": 1,
+        "refinementSeconds": 5.794714093208313,
+        "refinementStatus": "completed",
+        "requests": 2,
+        "revalidationSeconds": 0.0021539926528930664,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 14.17320203781128,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 6.578081011772156,
+        "filename": "service_invoice_2026_trailway_rover.pdf",
+        "missingSemanticGroups": [
+          [
+            "Oil"
+          ],
+          [
+            "November",
+            "2026-11"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "service_invoice_2026_trailway_rover",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 6.578081011772156,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "maintenance",
+      "id": "vehicle-service",
+      "sourcePagesSHA256": "0bb3a5fb87cb23cd7859424877f4e2da895495d41880bbfa5ece7392e1eca798"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 7.89680802822113,
+        "filename": "Monthly Statement - Example Retirement Investments - October 2026.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "Monthly Statement - Example Retirement Investments - October 2026",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0.002169966697692871,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 7.8946380615234375,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": "2026-10",
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 5.140473961830139,
+        "filename": "monthly_statement_2026.pdf",
+        "missingSemanticGroups": [
+          [
+            "Retirement",
+            "401k"
+          ],
+          [
+            "October",
+            "2026-10"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "monthly_statement_2026",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 5.140473961830139,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "statement",
+      "id": "investment",
+      "sourcePagesSHA256": "f820717e0e51df62cea6bf5979e65aa1a74de6318f084ede1be8fda79d374d34"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 7.773488163948059,
+        "filename": "Home insurance policy with Example Mutual coverage period June 1, 2026 to May 31, 2027.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "Home insurance policy with Example Mutual coverage period June 1, 2026 to May 31, 2027",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0.0021370649337768555,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 7.771351099014282,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 5.438622951507568,
+        "filename": "insurance_policy_2026_2027.pdf",
+        "missingSemanticGroups": [
+          [
+            "Home"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "insurance_policy_2026_2027.pdf",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 5.438622951507568,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "policy",
+      "id": "insurance",
+      "sourcePagesSHA256": "9ffdc0ff2b2205855d6d3923a9ddfa92d267e4158b7e00aa3a9aafd9d95e0e15"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 7.6250810623168945,
+        "filename": "W-2 Wage and Tax Statement - Example Employer - 2025.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "W-2 Wage and Tax Statement - Example Employer - 2025",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0.0017590522766113281,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 7.623322010040283,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 6.829654932022095,
+        "filename": "synthetic_w2_2025.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "synthetic_w2_2025.pdf",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 6.829654932022095,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "tax",
+      "id": "tax",
+      "sourcePagesSHA256": "30717935ff6b8d5c4e4d9705a9d7fff3e42abe88e6639e91498b6a94df43d479"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 15.801865935325623,
+        "filename": "MeadowBot M240 Robot Mower - Owners Manual.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "MeadowBot M240 Robot Mower - Owners Manual",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0.0013179779052734375,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 15.80054795742035,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 4.556903004646301,
+        "filename": "MeadowBot M240 Robot Mower Manual.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "MeadowBot M240 Robot Mower Manual",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 4.556903004646301,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "manual",
+      "id": "manual",
+      "sourcePagesSHA256": "bd52d45f11ce879a8a1657ce14ef0d83dd00dc35c5907ac90ec831cdd5f91c1a"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 9.667779088020325,
+        "filename": "FrostPeak C30 Refrigerator Warranty - March 2026 to March 2028.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "FrostPeak C30 Refrigerator Warranty - March 2026 to March 2028",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0.0023740530014038086,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 9.665405035018921,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 8.381785035133362,
+        "filename": "FrostPeak C30 Warranty.pdf",
+        "missingSemanticGroups": [
+          [
+            "2026"
+          ],
+          [
+            "2028"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "FrostPeak C30 Warranty",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 8.381785035133362,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "warranty",
+      "id": "warranty",
+      "sourcePagesSHA256": "3c67bde2f9c9fc938f62fd953ff90d2664f9008d6d2ddc5105d2c702c3e90afc"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 6.421182036399841,
+        "filename": "Complete Blood Count Report - Example Diagnostic Laboratory - September 9, 2026.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "Complete Blood Count Report - Example Diagnostic Laboratory - September 9, 2026",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0.002313971519470215,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 6.418868064880371,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 5.602895975112915,
+        "filename": "synthetic_lab_report_2026.pdf",
+        "missingSemanticGroups": [
+          [
+            "Blood",
+            "CBC"
+          ],
+          [
+            "September",
+            "2026-09"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "synthetic_lab_report_2026.pdf",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 5.602895975112915,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "medical",
+      "id": "lab-report",
+      "sourcePagesSHA256": "e6ae0581e96b65ea8b1eebd63b120840a6f27e5703fd7929b667bfbec259a42d"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 13.381255030632019,
+        "filename": "Reservation Confirmation - Train journey to Sample City - August 12, 2026.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "Train Journey Confirmation - Example Rail - August 12, 2026",
+        "readableSpaces": true,
+        "refinementAlternatives": [
+          "Reservation Confirmation - Train journey to Sample City - August 12, 2026.pdf",
+          "Example Rail Reservation - Train journey to Sample City - June 1, 2026.pdf",
+          "Train journey to Sample City - Example Rail - August 12, 2026.pdf"
+        ],
+        "refinementRequests": 1,
+        "refinementSeconds": 5.50395405292511,
+        "refinementStatus": "completed",
+        "requests": 2,
+        "revalidationSeconds": 0.002333998680114746,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 13.378921031951904,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 7.210813045501709,
+        "filename": "Reservation_Confirmation_Demo_2026.pdf",
+        "missingSemanticGroups": [
+          [
+            "Rail",
+            "Train"
+          ],
+          [
+            "Sample"
+          ],
+          [
+            "August",
+            "2026-08"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "Reservation_Confirmation_Demo_2026.pdf",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 7.210813045501709,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "reservation",
+      "id": "travel",
+      "sourcePagesSHA256": "e1b392ce31095c194ba05521ee4f05fa2f5f89a940f8778293a27eaf1443c239"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 5.765002012252808,
+        "filename": "Community Garden Guidelines - Example Neighborhood Association.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "Community Garden Guidelines - Example Neighborhood Association",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0.0012710094451904297,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 5.763731002807617,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 4.812319993972778,
+        "filename": "CommunityGardenGuidelines.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "CommunityGardenGuidelines.pdf",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 4.812319993972778,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "correspondence",
+      "id": "no-date",
+      "sourcePagesSHA256": "5c30ed335b5e9d79d6937ba124310732574a1fa198e3711edf5c261ae17ce46d"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": true,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 19.949211955070496,
+        "filename": "MeadowBot M240 Robot Mower Purchase Receipt - Example Outdoor Supply.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "MeadowBot M240 Robot Mower Purchase Receipt - Example Outdoor Supply - May 14, 2026",
+        "readableSpaces": true,
+        "refinementAlternatives": [
+          "MeadowBot M240 Robot Mower Purchase Receipt - Example Outdoor Supply - 2026-05.pdf",
+          "MeadowBot M240 Robot Mower Receipt - Example Outdoor Supply - May 14, 2026.pdf",
+          "MeadowBot M240 Robot Mower Invoice - Example Outdoor Supply - 2026-05.pdf"
+        ],
+        "refinementRequests": 1,
+        "refinementSeconds": 6.083747029304504,
+        "refinementStatus": "completed",
+        "requests": 2,
+        "revalidationSeconds": 0.004459977149963379,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 19.944751977920532,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 6.845810055732727,
+        "filename": "synthetic_purchase_receipt_2026.pdf",
+        "missingSemanticGroups": [
+          [
+            "MeadowBot",
+            "M240"
+          ],
+          [
+            "Mower"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "synthetic_purchase_receipt_2026.pdf",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 6.845810055732727,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "purchase",
+      "id": "conflicting-dates",
+      "sourcePagesSHA256": "87d6bae318b462c322468576e3f53c8ab52e00ec031b73770999b2e4c7f6d781"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1,
+          2,
+          3,
+          10,
+          12
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 17.340204119682312,
+        "filename": "MeadowBot M240 Robot Mower Purchase Record - Example Outdoor Supply - May 14, 2026.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "MeadowBot M240 Robot Mower Order Summary",
+        "readableSpaces": true,
+        "refinementAlternatives": [
+          "MeadowBot M240 Robot Mower Order Summary - Example Outdoor Supply - 2026-05.pdf",
+          "MeadowBot M240 Robot Mower Purchase Record - Example Outdoor Supply - May 14, 2026.pdf",
+          "MeadowBot M240 Robot Mower Documentation - Example Outdoor Supply - May 14, 2026.pdf"
+        ],
+        "refinementRequests": 1,
+        "refinementSeconds": 6.466928005218506,
+        "refinementStatus": "completed",
+        "requests": 2,
+        "revalidationSeconds": 0.01029503345489502,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 17.329909086227417,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1,
+          2,
+          3,
+          4,
+          12
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 10.068850994110107,
+        "filename": "synthetic_appendix_references.pdf",
+        "missingSemanticGroups": [
+          [
+            "MeadowBot",
+            "M240"
+          ],
+          [
+            "Mower"
+          ],
+          [
+            "Receipt",
+            "Purchase",
+            "Order"
+          ],
+          [
+            "May",
+            "2026-05"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "synthetic_appendix_references",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 10.068850994110107,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "purchase",
+      "id": "late-identification",
+      "sourcePagesSHA256": "a254e07693f983b1ce2b8306e9ad3d07b0a204dcfbf1bac530ec44017b32dbc2"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 32.82849705219269,
+        "filename": "Utility Bill - Clearbrook Water - June 15, 2026 to July 14, 2026.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "Utility Bill - Clearbrook Water - June 15, 2026 to July 14, 2026",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0.001873016357421875,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 32.826624035835266,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": "2026-06",
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 9.15005099773407,
+        "filename": "Utility_Bill_2026.pdf",
+        "missingSemanticGroups": [
+          [
+            "Water"
+          ],
+          [
+            "June",
+            "2026-06"
+          ],
+          [
+            "July",
+            "2026-07"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "Utility_Bill_2026",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 9.15005099773407,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "utility",
+      "id": "cross-month",
+      "sourcePagesSHA256": "2187eda81a0253102c97f65502f25fff769b06a9b5ae62e628a3894207e6039b"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 12.475135922431946,
+        "filename": "Garden Maintenance Agreement - Example Services - April 2026.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "Garden Maintenance Agreement - Example Services",
+        "readableSpaces": true,
+        "refinementAlternatives": [
+          "Garden Maintenance Agreement - Example Services - April 1, 2026.pdf",
+          "Garden Maintenance Agreement - Example Services - April 2026.pdf",
+          "Garden Maintenance Agreement - Example Services - April 1, 2026.pdf"
+        ],
+        "refinementRequests": 1,
+        "refinementSeconds": 5.013163924217224,
+        "refinementStatus": "completed",
+        "requests": 2,
+        "revalidationSeconds": 0.0024389028549194336,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 12.472697019577026,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 4.288923025131226,
+        "filename": "GardenMaintenanceAgreement.pdf",
+        "missingSemanticGroups": [
+          [
+            "April",
+            "2026-04"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "GardenMaintenanceAgreement.pdf",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 4.288923025131226,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "legal",
+      "id": "legal",
+      "sourcePagesSHA256": "ba14e6ed6ff865bdf889e0a1d93b557712806d6acd1f3cdd081f1963b3e25bc9"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 5.929490923881531,
+        "filename": "Software License - SketchNest Pro 4.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "Software License - SketchNest Pro 4",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0.0011379718780517578,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 5.928352952003479,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 4.610710024833679,
+        "filename": "synthetic_software_license_demo.pdf",
+        "missingSemanticGroups": [
+          [
+            "SketchNest"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "synthetic_software_license_demo.pdf",
+        "readableSpaces": false,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 4.610710024833679,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "license",
+      "id": "software-license",
+      "sourcePagesSHA256": "9812bd26302697d227372f02dbd567706d9ce167467435068a207fe85230a25d"
+    },
+    {
+      "after": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 10.50119686126709,
+        "filename": "Community Garden Opening - Example Neighborhood Association - March 2026.pdf",
+        "missingSemanticGroups": [],
+        "qualityIssues": [],
+        "rawModelFilename": "Community Garden Opening - Example Neighborhood Association",
+        "readableSpaces": true,
+        "refinementAlternatives": [
+          "Community Garden Opening - Example Neighborhood Association - March 2, 2026.pdf",
+          "Community Garden Opening - Example Neighborhood Association - March 2026.pdf",
+          "Community Garden Opening - Example Neighborhood Association - March 2026.pdf"
+        ],
+        "refinementRequests": 1,
+        "refinementSeconds": 4.25908100605011,
+        "refinementStatus": "completed",
+        "requests": 2,
+        "revalidationSeconds": 0.0025339126586914062,
+        "semanticPass": true,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 10.498662948608398,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "before": {
+        "analyzedPages": [
+          1
+        ],
+        "billingPeriod": null,
+        "dateOmissionApplied": false,
+        "disputedDateSelected": false,
+        "elapsedSeconds": 4.082445979118347,
+        "filename": "CommunityGardenOpening.pdf",
+        "missingSemanticGroups": [
+          [
+            "March",
+            "2026-03"
+          ]
+        ],
+        "qualityIssues": [],
+        "rawModelFilename": "CommunityGardenOpening.pdf",
+        "readableSpaces": true,
+        "refinementAlternatives": [],
+        "refinementRequests": 0,
+        "refinementSeconds": null,
+        "refinementStatus": null,
+        "requests": 1,
+        "revalidationSeconds": 0,
+        "semanticPass": false,
+        "sensitiveIdentifier": false,
+        "sourceGenerationElapsedSeconds": 4.082445979118347,
+        "status": "completed",
+        "unsupportedYears": [],
+        "wrongRecurringDateRole": false
+      },
+      "category": "correspondence",
+      "id": "correspondence",
+      "sourcePagesSHA256": "a3c8a27d64af3f1d350263a769ad4afb8478886677e18d1d1c63afbda0439a0b"
+    }
+  ],
+  "summary": {
+    "after": {
+      "cases": 21,
+      "elapsedMeanSeconds": 13.31591158253806,
+      "elapsedMedianSeconds": 11.915645003318787,
+      "elapsedTotalSeconds": 279.63414323329926,
+      "readableNames": 21,
+      "refinementGenerationSeconds": 43.57649314403534,
+      "refinementRequests": 8,
+      "requests": 29,
+      "semanticPasses": 21
+    },
+    "before": {
+      "cases": 21,
+      "elapsedMeanSeconds": 6.672595949400039,
+      "elapsedMedianSeconds": 6.578081011772156,
+      "elapsedTotalSeconds": 140.12451493740082,
+      "readableNames": 5,
+      "refinementRequests": 0,
+      "requests": 21,
+      "semanticPasses": 3
+    }
+  },
+  "validationDates": "2026-12-06 to 2026-12-07 America/Chicago"
+}

@@ -110,6 +110,9 @@ struct LibraryView: View {
                     if let run = model.analysisRun {
                         DisclosureGroup("Analysis provenance and findings") {
                             Text("Source SHA-256: \(run.sourceSHA256)\nExtraction: \(run.extractionArtifact)\nProvider: \(run.provider)\nSubmitted: \(run.coverage.submittedPages.map(String.init).joined(separator: ", "))\nOmitted: \(run.coverage.omittedPages.map(String.init).joined(separator: ", "))\nUnsuccessful: \(run.coverage.unsuccessfulAnalysisPages.map(String.init).joined(separator: ", "))").font(.caption).textSelection(.enabled)
+                            if let naming = run.filenameReview {
+                                Text("Filename review (\(naming.status.rawValue)): \(naming.initialFilename) → \(naming.acceptedFilename ?? "retained for manual review")").font(.caption).textSelection(.enabled)
+                            }
                             Text(run.comprehensiveSummary).font(.caption).textSelection(.enabled)
                             ForEach(Array(run.conflicts.enumerated()), id: \.offset) { _, conflict in Text("Conflict: \(conflict.field): \(conflict.values.joined(separator: ", ")); pages \(conflict.pages.map(String.init).joined(separator: ", "))").foregroundStyle(.orange).font(.caption) }
                             ForEach(Array(run.chunks.flatMap { $0.result?.sections ?? [] }.enumerated()), id: \.offset) { _, section in Text("\(section.title) — page \(section.page): \(section.excerpt ?? "")").font(.caption) }

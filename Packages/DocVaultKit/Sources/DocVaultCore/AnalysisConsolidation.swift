@@ -1,6 +1,14 @@
 import Foundation
 
 public enum AnalysisConsolidation {
+    private static func explicitMonth(_ value: String) -> String? {
+        if DocumentDate(value: value,precision: .month).isValid { return value }
+        let dates = FilenameQuality.dateKeys(value).compactMap { key -> String? in
+            guard let month = key.month else { return nil }; return key.year + String(format: "-%02d",month)
+        }
+        let unique = Set(dates)
+        return unique.count == 1 ? unique.first : nil
+    }
     public static func consolidate(_ run: inout AnalysisRun, pages: [SourceTextPage]) {
         func key(_ s: String) -> String { EvidenceValidator.normalizeWhitespace(s).lowercased() }
         var warnings = run.warnings.filter { !$0.hasPrefix("Conflicting") }
@@ -37,8 +45,18 @@ public enum AnalysisConsolidation {
             return groups[key(field)]?.first(where: { $0.disposition == .explicit })?.value
         }
         let results = run.chunks.compactMap { $0.status == .completed ? $0.result : nil }
-        // Editorial names/titles are proposals: use the earliest identified chunk, never a naming template.
-        let proposal = results.first { $0.identified && $0.filename?.isEmpty == false } ?? results.first
+        // Compare editorial proposals against all submitted text, retaining source order for equal quality.
+        let submittedPages = run.chunks.filter { $0.status == .completed }.flatMap { chunk in
+            chunk.slices.compactMap { slice -> SourceTextPage? in
+                guard let text = try? slice.text(in: pages) else { return nil }
+                return .init(number: slice.page, text: text)
+            }
+        }
+        let proposal = results.filter { $0.filename?.isEmpty == false }.enumerated().min { a,b in
+            let left = FilenameQuality.assess(FilenameQuality.readableAIProposal(a.element.filename!), pages: submittedPages).penalty
+            let right = FilenameQuality.assess(FilenameQuality.readableAIProposal(b.element.filename!), pages: submittedPages).penalty
+            return left == right ? a.offset < b.offset : left < right
+        }?.element
         if let proposal, let filename = proposal.filename, !filename.isEmpty {
             let types = Set(results.compactMap(\.documentType).filter { !$0.isEmpty }.map(key))
             let notebooks = Set(results.compactMap(\.notebook).filter { !$0.isEmpty })
@@ -46,9 +64,34 @@ public enum AnalysisConsolidation {
             if notebooks.count > 1 { warnings.append("Multiple notebook suggestions; choose a notebook during review.") }
             var tags: [String] = []
             for tag in results.flatMap(\.tags) where !tags.contains(where: { key($0) == key(tag) }) { tags.append(tag) }
-            let period = singleExplicit("billingPeriod")
+            let period = singleExplicit("billingPeriod").flatMap { value -> String? in
+                let canonical = explicitMonth(value)
+                guard let canonical else { return nil }
+                let roleValues = FilenameQuality.sourceSignals(submittedPages).filter { $0.label == "billing period" }.map(\.value)
+                let roleLines = submittedPages.flatMap { page -> [String] in
+                    let lines = page.text.components(separatedBy: .newlines).map { FilenameQuality.fold($0).trimmingCharacters(in: .whitespaces) }
+                    return lines.enumerated().compactMap { index,line -> String? in
+                        for label in ["billing period","billing month","service period","periode de facturation"] where line.hasPrefix(label) {
+                            let direct = String(line.dropFirst(label.count)).trimmingCharacters(in: CharacterSet(charactersIn: ": -"))
+                            if !direct.isEmpty { return direct }
+                            if index + 1 < lines.count {
+                                let next = lines[index + 1]
+                                let months = (FilenameQuality.monthNames + FilenameQuality.frenchMonths).joined(separator: "|")
+                                if next.range(of: "^(?:" + months + #"|\d{4}[-/]|\d{1,2}[ /-])"#,options: .regularExpression) != nil { return next }
+                            }
+                            return nil
+                        }
+                        return nil
+                    }
+                }
+                guard (roleValues + roleLines).contains(where: { explicitMonth($0) == canonical }) else {
+                    warnings.append("Billing-period claim lacked a compatible explicit source period; omitted instead of deriving it from a point date.")
+                    return nil
+                }
+                return canonical
+            }
             let date = singleExplicit("documentDate")
-            let safeFilename = FilenamePolicy.sanitize(filename, fileExtension: "pdf")
+            let safeFilename = FilenameQuality.readableAIProposal(filename)
             if safeFilename != filename { warnings.append("AI filename was normalized to a safe PDF basename; review before approval.") }
             var filing = FilingMetadata(filename: safeFilename, title: proposal.title,
                 documentType: types.count <= 1 ? proposal.documentType : nil,

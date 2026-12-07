@@ -54,3 +54,8 @@ Quick is the default for routine filing. It samples useful identification pages,
 Cancel Processing retains checkpoints. Reanalyze with the same mode/extraction to resume completed chunks; changing the basis starts a new run. Cleanup Preview writes a local audit of safely identified superseded checkpoints and deletes nothing. Originals, drafts, current/analysis basis, active/recoverable/cancelled and unknown artifacts remain protected.
 
 For interactive testing import `TestFixtures/Analysis/Generated/short-utility-bill.pdf`, then `owners-manual.pdf`; compare Quick/Deep coverage, inspect evidence, edit a filename and reanalyze, cancel/resume, approve/relaunch/reopen and inspect Cleanup Preview. Extraction remains bounded at 50 MB / 256 pages. See docs/LongDocumentMilestone.md for actual results, known limitations and remaining V0.1 acceptance gates.
+
+
+## V0.1 descriptive naming correction
+
+Analyze/Reanalyze now prioritizes product/model, service/subject, purpose, issuer and applicable source dates rather than generic headings. Names remain independently chosen and editable; there is no required naming template. A weak name can trigger one optional local naming request, with source checks and visible review warnings. Inspect Analysis provenance and findings for the refinement audit. Existing review edits and approved filenames stay unchanged. To apply a new suggestion to an existing draft, explicitly choose Use Latest AI Suggestions; a saved document is not renamed automatically. See docs/FilenameAcceptance.md for actual synthetic before/after results and local retesting steps. V0.2 work has not started.

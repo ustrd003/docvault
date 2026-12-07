@@ -10,6 +10,16 @@ struct DiagnosticCommand {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         let args = CommandLine.arguments.dropFirst()
+        if args.first == "--naming-replay" {
+            guard let path = args.dropFirst().first else { throw LibraryError.unsuitableRoot }
+            try await NamingEvaluation.replay(url: URL(fileURLWithPath: path))
+            return
+        }
+        if args.first == "--naming-evaluation" {
+            guard let path = args.dropFirst().first else { throw LibraryError.unsuitableRoot }
+            try await NamingEvaluation.run(url: URL(fileURLWithPath: path))
+            return
+        }
         if args.first == "--analysis-recovery-benchmark" {
             guard let directory = args.dropFirst().first else { throw PDFExtractionError.unreadable }
             try await AnalysisBenchmark.cancellationAndRecovery(directory: URL(fileURLWithPath: directory))

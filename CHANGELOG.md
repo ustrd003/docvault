@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased — bounded long-document processing
+## Unreleased — V0.1 descriptive filename acceptance
+
+- Strengthened flexible AI naming to identify actual subject/product/model, document purpose, issuer and appropriate source dates/periods.
+- Highlight bounded untrusted source cues and prioritize the filename guide; focused refinement copies naming facts before suggesting complete alternatives. Retain normalized metadata formats.
+- Added source-based filename quality checks, better later-chunk selection, relevant Quick page ranking and one optional budgeted naming refinement.
+- Added a narrow disputed-date omission safeguard and explicit document-date fallback without inventing billing periods.
+- Added persisted refinement provenance, request/time accounting, cancellation/reuse and source evidence; retained manual/approved filenames and original bytes.
+- Added 21 fictional naming evaluation documents and actual before/after semantic comparison tooling; no fixed naming templates, dependencies or cloud AI.
+- V0.2 interface development remains gated on user review and local acceptance retesting.
+
+## Bounded long-document processing
 
 - Added default Quick and optional Deep page-aware on-device analysis, dynamic context budgeting and lossless oversized-page slicing.
 - Added persistent coverage/provenance, immutable request checkpoints, retry/restart reuse and deterministic evidence-linked conflict handling.

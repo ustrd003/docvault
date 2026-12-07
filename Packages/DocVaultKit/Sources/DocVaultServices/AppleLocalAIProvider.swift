@@ -4,7 +4,7 @@ import DocVaultCore
 
 @Generable
 struct GeneratedBillMetadata {
-    @Guide(description: "Choose a concise, descriptive PDF filename appropriate to this document. No prescribed title or date pattern. Never include personal identifiers.")
+    @Guide(description: "Choose a specific readable PDF filename identifying the actual product/model, service or subject and useful stated period/date. No naming template, invented facts or personal identifiers.")
     var filename: String
     @Guide(description: "Document type explicitly supported by the source")
     var documentType: String
@@ -74,6 +74,7 @@ public struct AppleLocalAIProvider: LocalAIProvider {
                 Never fabricate evidence or confidence scores. Return proposed metadata only; take no actions.
                 """)
             let response = try await session.respond(to: """
+                \(FilenameNamingGuidance.current)
                 Allowed notebooks: \(input.allowedNotebooks.joined(separator: ", ")).
                 Generate a descriptive filename, type, billing period, notebook, tags, summary and evidence.
                 BEGIN UNTRUSTED DOCUMENT
@@ -82,10 +83,12 @@ public struct AppleLocalAIProvider: LocalAIProvider {
                 """, generating: GeneratedBillMetadata.self,
                 options: GenerationOptions(temperature: 0, maximumResponseTokens: 700))
             let v = response.content
-            let suggestion = MetadataSuggestion(filename: v.filename, documentType: v.documentType,
+            let proposedName = FilenameQuality.readableAIProposal(v.filename)
+            let naming = FilenameQuality.assess(proposedName,pages: [.init(number: 1,text: input.text)])
+            let suggestion = MetadataSuggestion(filename: naming.isGrounded ? proposedName : "Document for Review.pdf", documentType: v.documentType,
                 billingPeriod: v.billingPeriod, notebook: v.notebook, tags: v.tags, summary: v.summary,
                 billingPeriodEvidence: v.billingPeriodEvidence)
-            let issues = synthetic ? SyntheticBill.evaluationIssues(suggestion) : suggestion.validationIssues(source: input.text, allowedNotebooks: input.allowedNotebooks)
+            let issues = (synthetic ? SyntheticBill.evaluationIssues(suggestion) : suggestion.validationIssues(source: input.text, allowedNotebooks: input.allowedNotebooks)) + naming.issues.map { "Filename review: " + $0.message }
             return .init(readiness: status, suggestion: suggestion, issues: issues, durationSeconds: elapsed(),
                 outcome: issues.isEmpty ? (synthetic ? "Synthetic checks passed; human review still required." : "Basic checks passed; verify all suggestions against the PDF. No document has been filed.") : "Generated output requires correction; see validation issues.")
         } catch {

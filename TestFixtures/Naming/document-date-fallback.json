@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "fictional": true,
+  "cases": [
+    {
+      "id": "invoice-date-fallback",
+      "category": "utility",
+      "pages": [
+        "SYNTHETIC DOCUMENT - FICTIONAL TRANSACTION ONLY\nElectricity Invoice\nIssuer: Brightstream Energy\nService: Electricity\nInvoice date: November 4, 2026\nNo billing or service period is stated."
+      ],
+      "requiredGroups": [
+        [
+          "Brightstream"
+        ],
+        [
+          "Electric",
+          "Electricity"
+        ],
+        [
+          "November",
+          "2026-11"
+        ]
+      ],
+      "expectedDate": "2026-11",
+      "comparisonGroup": null
+    }
+  ]
+}

@@ -129,3 +129,17 @@ FR-PDF-002 now includes implemented OCR modes and explicit partial results; OCR 
 | NFR-PERF-002 | Measure actual on-device short/long and cold/warm OCR | Synthetic CLI integration, phase timings, RSS and cancellation/reopen measurements in LongDocumentMilestone.md |
 
 The extraction guard is now 256 pages / 50 MB, with no skipped tail pages. Larger inputs fail explicitly and remain manually fileable. These are prototype resource guards, not production capacity promises. All previous review, naming, integrity, duplicate and manual filing requirements remain in force. Acceptance testing and production UI are the next approval gates.
+
+
+## V0.1 filename acceptance correction
+
+| ID | Requirement | Implementation / acceptance |
+|---|---|---|
+| FR-NAME-001 | Specific, readable and distinguishable AI names without a mandatory template | Prioritize actual product/model/service/subject, purpose/type, issuer and applicable source date; spaces and capitalization; generic headings are insufficient |
+| FR-NAME-002 | Correct date role and missing/conflicting facts | Billing/statement/coverage period or tax year outranks printing/due/import/current date; source-only normalization; unsupported/disputed details remain unapproved and editable |
+| FR-NAME-003 | Purpose-aware purchases and recurring documents | Identify purchases rather than Order Summary; multi-item receipts use merchant/transaction; consecutive monthly utility bills and same-merchant purchases must be distinguishable |
+| FR-NAME-004 | Conditional, bounded quality correction | Evidence-first initial schema; source-based lint, relevant page ranking and at most one extra naming request per execution when needed; no automatic doubling; exact context budget and coverage retained |
+| FR-NAME-005 | Preserve user intent and stored identity | Do not rewrite approved names, manually chosen underscores or review drafts; AI-only readability changes; keep source filename, extension, UUID/collision and original-byte safeguards |
+| FR-NAME-006 | Actual semantic evaluation | Fictional 21-case suite, actual on-device before/after names, source-specific anchors/date roles and comparison groups; no exact-name assertions or personal PDFs |
+
+This is a V0.1 acceptance blocker before V0.2. User retesting of the actual Navimow/Rhythm PDFs remains local and separate from synthetic development validation. See FilenameAcceptance.md for measured results and remaining limitations.

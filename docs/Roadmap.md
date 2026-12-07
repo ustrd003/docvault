@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current authorized milestone: bounded long-document processing, coverage, conservative retention preview and OCR performance investigation; baseline 5394897. See LongDocumentMilestone.md for validation. Stop after this local milestone for review. V0.1 acceptance and production UI are subsequent gates. Production iCloud/sharing, migration, scanner/watch-folder integration, search/searchable derivatives, full notebooks/rich notes/mobile remain excluded.
+Current authorized work: V0.1 filename acceptance correction; baseline 6d88df2. V0.2 remains blocked pending user review and actual-document retesting. See LongDocumentMilestone.md for validation. Stop after this local milestone for review. V0.1 acceptance and production UI are subsequent gates. Production iCloud/sharing, migration, scanner/watch-folder integration, search/searchable derivatives, full notebooks/rich notes/mobile remain excluded.
 
 | Priority | Item | Status / gate |
 |---|---|---|
@@ -26,3 +26,6 @@ Outstanding: production layout, shared/private permission model, note format/edi
 - Approve production interface work separately after V0.1 acceptance. Signing/distribution, production storage and backup decisions remain open.
 - Keep early ENEX and two-Apple-ID shared-folder experiments on the risk backlog; do not import personal exports or modify storage/account configuration without authorization.
 - Searchable PDF derivatives remain future work and must preserve originals. No production migration, scanner configuration or mobile implementation is authorized by this milestone.
+
+
+V0.1 naming acceptance: specific source-grounded filenames and correct period/date roles, evaluated across 21 fictional documents. See FilenameAcceptance.md. User retests the actual Navimow/Rhythm PDFs locally; no personal files are imported into development fixtures. No V0.2 interface work is included.
