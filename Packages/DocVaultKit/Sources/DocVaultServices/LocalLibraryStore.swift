@@ -178,7 +178,7 @@ public actor LocalLibraryStore {
             guard extraction.documentID == record.id, extraction.sourceSHA256 == record.sha256,
                   extraction.configuration?.isValid == true else { throw LibraryError.integrityFailure }
         }
-        guard !extraction.pages.isEmpty, extraction.pages.count <= 32,
+        guard !extraction.pages.isEmpty, extraction.pages.count <= 256,
               extraction.pages.enumerated().allSatisfy({ $0.element.number == $0.offset + 1 }) else { throw LibraryError.invalidMetadata(["Extracted page references are invalid."]) }
         return extraction
     }
@@ -190,6 +190,8 @@ public actor LocalLibraryStore {
             if !record.reviewWarnings.contains(warning) { record.reviewWarnings.append(warning) }
         }
         for index in record.evidence.indices {
+            // Reopening must never upgrade evidence rejected against the submitted chunk.
+            if record.analysisPath != nil && !record.evidence[index].validation.isSourceMatched { continue }
             record.evidence[index].validation = EvidenceValidator.validate(excerpt: record.evidence[index].excerpt,
                 claimedPage: record.evidence[index].claimedPage, pages: pages)
         }
@@ -288,13 +290,93 @@ public actor LocalLibraryStore {
         guard (record.status == .processing || (record.status == .approved && savedExtractionIDs.contains(id))), record.revision.id == token else { throw LibraryError.staleRevision }
         return record
     }
+    /// No deletion API. Unknown, active, cancelled, transaction and recovery artifacts are retained.
+    public func cleanupPreview() throws -> CleanupPreview {
+        try checkOpen()
+        var candidates: [CleanupCandidate] = []; var retained: [String] = []; var notes: [String] = []
+        for area in ["staging", "documents"] {
+            for directory in try FileManager.default.contentsOfDirectory(atPath: safeURL(area).path).sorted() {
+                let prefix = "\(area)/\(directory)"
+                do {
+                    let record = try readRecord("\(prefix)/metadata.json")
+                    guard record.id.uuidString == directory, record.status != .processing, record.status != .cancelled,
+                          record.status != .pendingImport, !savedExtractionIDs.contains(record.id) else { retained.append(prefix); continue }
+                    _ = try verify(record, prefix: prefix)
+                    let names = try FileManager.default.contentsOfDirectory(atPath: safeURL(prefix).path)
+                    var protected = Set([record.extractedTextPath].compactMap { $0 })
+                    // Every historical analysis snapshot is retained and protects its extraction basis.
+                    let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+                    for name in names where name.hasPrefix("analysis-") {
+                        let run = try decoder.decode(AnalysisRun.self, from: Data(contentsOf: safeURL("\(prefix)/\(name)")))
+                        guard run.schemaVersion == 1, run.documentID == record.id, run.sourceSHA256 == record.sha256 else { throw LibraryError.integrityFailure }
+                        protected.insert(run.extractionArtifact)
+                    }
+                    var eligible: [(String, URL, Date)] = []
+                    for name in names where name.hasPrefix("extraction-") && name.hasSuffix(".json") && !protected.contains(name) {
+                        guard UUID(uuidString: String(name.dropFirst(11).dropLast(5))) != nil else { continue }
+                        let url = try safeURL("\(prefix)/\(name)")
+                        let artifact = try ExtractionCodec.decode(Data(contentsOf: url))
+                        guard artifact.schemaVersion == 2, artifact.documentID == record.id, artifact.sourceSHA256 == record.sha256,
+                              artifact.status != .cancelled else { continue }
+                        eligible.append((name, url, try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? .distantFuture))
+                    }
+                    // Retain two additional recent checkpoints for recovery, including intermediate extraction states.
+                    for entry in eligible.sorted(by: { $0.2 > $1.2 }).dropFirst(2) {
+                        candidates.append(.init(path: "\(prefix)/\(entry.0)", sha256: try Self.checksum(of: entry.1),
+                            bytes: try entry.1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0,
+                            reason: "Superseded owned extraction; current and analysis-referenced artifacts plus two recent checkpoints retained. Preview only."))
+                    }
+                } catch { candidates.removeAll { $0.path.hasPrefix(prefix + "/") }; retained.append(prefix); notes.append("Retained \(prefix): incomplete, unknown, corrupt or unsafe artifacts need review.") }
+            }
+        }
+        let preview = CleanupPreview(candidates: candidates.sorted { $0.path < $1.path }, retainedDirectories: retained + ["transactions (all)"], warnings: notes)
+        let folder = try safeURL("maintenance")
+        if FileManager.default.fileExists(atPath: folder.path) {
+            guard try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { throw LibraryError.unsafePath }
+        } else { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]) }
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]; encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(preview).write(to: safeURL("maintenance/cleanup-preview-\(preview.id.uuidString).json"), options: [.withoutOverwriting])
+        return preview
+    }
+    public func analysisRun(_ id: UUID) throws -> AnalysisRun? {
+        let record = try document(id)
+        guard let path = record.analysisPath, let hash = record.analysisSHA256 else { return nil }
+        let url = try safeURL("\(base(record))/\(path)")
+        guard try Self.checksum(of: url) == hash else { throw LibraryError.integrityFailure }
+        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+        let run = try decoder.decode(AnalysisRun.self, from: Data(contentsOf: url))
+        guard run.schemaVersion == 1, run.documentID == id, run.sourceSHA256 == record.sha256,
+              try Self.checksum(of: safeURL("\(base(record))/\(run.extractionArtifact)")) == run.extractionSHA256 else { throw LibraryError.integrityFailure }
+        return run
+    }
+    public func saveAnalysisRun(_ id: UUID, run: AnalysisRun, token: UUID) throws -> UUID {
+        var record = try processingRecord(id, token: token)
+        guard run.schemaVersion == 1, run.documentID == id, run.sourceSHA256 == record.sha256,
+              run.extractionArtifact == record.extractedTextPath, run.extractionSHA256 == record.extractedTextSHA256 else { throw LibraryError.integrityFailure }
+        let name = "analysis-\(run.id.uuidString)-\(UUID().uuidString).json"
+        let url = try safeURL("\(base(record))/\(name)")
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]; encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(run).write(to: url, options: [.withoutOverwriting])
+        record.analysisPath = name; record.analysisSHA256 = try Self.checksum(of: url); record.analysisCoverage = run.coverage
+        record.recordRevision(); try persistProcessingRecord(record); return record.revision.id
+    }
     public func finishProcessing(_ id: UUID, report: DiagnosticReport, token: UUID) throws {
         var record = try processingRecord(id, token: token)
         let extraction = try extractedText(id)
         record.reviewWarnings = report.issues + (extraction?.warnings ?? []) + (extraction?.pages.flatMap { page in page.warnings.map { "Page \(page.number): \($0)" } } ?? [])
         if extraction?.hasIncompletePages == true { record.reviewWarnings.append("AI analysis used incomplete extraction. Review missing/failed pages in the original PDF.") }
-        record.aiProvider = .init(name: report.provider, onDevice: true, generatedAt: report.suggestion == nil ? nil : Date(), durationSeconds: report.durationSeconds)
-        if let value = report.suggestion {
+        record.aiProvider = .init(name: report.provider, onDevice: true, generatedAt: report.suggestion == nil && report.filing == nil ? nil : Date(), durationSeconds: report.durationSeconds)
+        if let filing = report.filing {
+            record.suggested = filing; record.aiExtractionSHA256 = record.extractedTextSHA256
+            if let run = try analysisRun(id) {
+                record.evidence = run.chunks.flatMap { $0.result?.findings ?? [] }.map {
+                    var item = SupportingEvidence(field: $0.field, excerpt: $0.excerpt, claimedPage: $0.page, disposition: $0.disposition, pages: extraction?.pages ?? [])
+                    if let validation = $0.validation { item.validation = validation }
+                    return item
+                }
+            }
+            record.status = .awaitingReview
+        } else if let value = report.suggestion {
             record.aiExtractionSHA256 = record.extractedTextSHA256
             record.suggested = .init(filename: value.filename, title: (value.filename as NSString).deletingPathExtension,
                 documentType: value.documentType, billingPeriod: value.billingPeriod,
@@ -358,6 +440,19 @@ public actor LocalLibraryStore {
         try FileManager.default.copyItem(at: source, to: target)
         record.approved = approved; record.status = .approved; record.storedFilePath = approved.filename
         record.failureCode = nil; record.recordRevision()
+        if let path = record.analysisPath {
+            let analysisSource = try safeURL("staging/\(id.uuidString)/\(path)")
+            guard try Self.checksum(of: analysisSource) == record.analysisSHA256 else { throw LibraryError.integrityFailure }
+            try FileManager.default.copyItem(at: analysisSource, to: safeURL("\(transactionPrefix)/\(path)"))
+            let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+            let run = try decoder.decode(AnalysisRun.self, from: Data(contentsOf: analysisSource))
+            guard run.schemaVersion == 1, run.documentID == id, run.sourceSHA256 == record.sha256 else { throw LibraryError.integrityFailure }
+            if run.extractionArtifact != record.extractedTextPath {
+                let basis = try safeURL("staging/\(id.uuidString)/\(run.extractionArtifact)")
+                guard try Self.checksum(of: basis) == run.extractionSHA256 else { throw LibraryError.integrityFailure }
+                try FileManager.default.copyItem(at: basis, to: safeURL("\(transactionPrefix)/\(run.extractionArtifact)"))
+            }
+        }
         if let path = record.extractedTextPath {
             try FileManager.default.copyItem(at: safeURL("staging/\(id.uuidString)/\(path)"), to: safeURL("\(transactionPrefix)/\(path)"))
         }

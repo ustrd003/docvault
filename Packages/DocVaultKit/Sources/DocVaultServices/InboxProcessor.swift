@@ -6,6 +6,7 @@ private actor ExtractionCheckpointWriter {
     let id: UUID
     var token: UUID
     init(store: LocalLibraryStore, id: UUID, token: UUID) { self.store = store; self.id = id; self.token = token }
+    func writeRun(_ run: AnalysisRun) async throws { token = try await store.saveAnalysisRun(id, run: run, token: token) }
     func write(_ extraction: ExtractedPDF) async throws { token = try await store.saveExtraction(id, extraction: extraction, token: token) }
 }
 
@@ -15,7 +16,8 @@ public struct InboxProcessor: Sendable {
     public init(store: LocalLibraryStore, provider: any LocalAIProvider = AppleLocalAIProvider()) { self.store = store; self.provider = provider }
 
     public func process(_ id: UUID, configuration: ExtractionConfiguration = .init(), extractOnly: Bool = false,
-                        allowPartialAnalysis: Bool = false, cancellation: ExtractionCancellation = .init(),
+                        allowPartialAnalysis: Bool = false, analysisMode: AnalysisMode = .quick,
+                        analysisProgress: (@Sendable (AnalysisProgress) -> Void)? = nil, cancellation: ExtractionCancellation = .init(),
                         progress: (@Sendable (ExtractionProgress) -> Void)? = nil) async throws {
         let token = try await store.beginProcessing(id, configuration: configuration, extractingSavedDocument: extractOnly)
         let writer = ExtractionCheckpointWriter(store: store, id: id, token: token)
@@ -32,6 +34,24 @@ public struct InboxProcessor: Sendable {
             }
             if extractOnly || text.status == .cancelled || cancellation.isCancelled || (text.hasIncompletePages && !allowPartialAnalysis) || !text.hasUsableText {
                 try await store.finishExtractionOnly(id, token: writer.token)
+                return
+            }
+            let readiness = await provider.readiness()
+            if !readiness.isAvailable {
+                try await store.finishProcessing(id, report: DiagnosticReport(readiness: readiness, outcome: "Local AI unavailable"), token: writer.token)
+                return
+            }
+            if let pageProvider = provider as? any PageAnalysisProvider {
+                let current = try await store.document(id)
+                let previous = try? await store.analysisRun(id)
+                let run = try await LongDocumentAnalyzer(provider: pageProvider).analyze(extraction: text, documentID: id,
+                    sourceSHA256: current.sha256, extractionArtifact: current.extractedTextPath!, extractionSHA256: current.extractedTextSHA256!,
+                    mode: analysisMode, resume: previous, cancellation: cancellation, progress: analysisProgress,
+                    checkpoint: { try await writer.writeRun($0) })
+                if run.status == .cancelled { try await store.finishExtractionOnly(id, token: writer.token); return }
+                let report = DiagnosticReport(readiness: await provider.readiness(), issues: run.warnings + run.chunks.compactMap(\.warning),
+                    durationSeconds: run.durationSeconds, outcome: run.coverage.label, filing: run.filing)
+                try await store.finishProcessing(id, report: report, token: writer.token)
                 return
             }
             let plan = PageAwareContextPlan(extraction: text)

@@ -10,6 +10,21 @@ struct DiagnosticCommand {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         let args = CommandLine.arguments.dropFirst()
+        if args.first == "--analysis-recovery-benchmark" {
+            guard let directory = args.dropFirst().first else { throw PDFExtractionError.unreadable }
+            try await AnalysisBenchmark.cancellationAndRecovery(directory: URL(fileURLWithPath: directory))
+            return
+        }
+        if args.first == "--analysis-benchmark" {
+            guard let directory = args.dropFirst().first else { throw PDFExtractionError.unreadable }
+            try await AnalysisBenchmark.run(directory: URL(fileURLWithPath: directory), names: Array(args.dropFirst(2)))
+            return
+        }
+        if args.first == "--ocr-startup-probe" {
+            guard let directory = args.dropFirst().first else { throw PDFExtractionError.unreadable }
+            try OCRStartupProbe.run(directory: URL(fileURLWithPath: directory), prepare: args.contains("--prepare"))
+            return
+        }
         if args.first == "--ocr-benchmark" {
             guard let directory = args.dropFirst().first else { throw PDFExtractionError.unreadable }
             try await OCRBenchmark.run(directory: URL(fileURLWithPath: directory), includeAI: args.contains("--include-ai"))
@@ -23,7 +38,11 @@ struct DiagnosticCommand {
                 print("Extraction is incomplete or has no usable text; no AI request attempted. Original was not modified.")
                 return
             }
-            let report = await AppleLocalAIProvider().analyze(.init(text: pdf.text, allowedNotebooks: SyntheticBill.allowedNotebooks))
+            let hash = try LocalLibraryStore.checksum(of: url)
+            let run = try await LongDocumentAnalyzer().analyze(extraction: pdf, documentID: UUID(), sourceSHA256: hash,
+                extractionArtifact: "read-only CLI extraction", extractionSHA256: "in-memory")
+            let report = DiagnosticReport(readiness: await AppleLocalAIProvider().readiness(), issues: run.warnings,
+                durationSeconds: run.durationSeconds, outcome: run.coverage.label, filing: run.filing)
             let unchanged = before == SHA256.hash(data: try Data(contentsOf: url))
             let output = PDFDiagnosticOutput(pageCount: pdf.pages.count, textCharacters: pdf.text.count,
                 originalUnchanged: unchanged, report: report)

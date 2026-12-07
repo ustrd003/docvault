@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased — OCR and extraction quality
+## Unreleased — bounded long-document processing
+
+- Added default Quick and optional Deep page-aware on-device analysis, dynamic context budgeting and lossless oversized-page slicing.
+- Added persistent coverage/provenance, immutable request checkpoints, retry/restart reuse and deterministic evidence-linked conflict handling.
+- Preserved manual drafts and older analysis extraction bases through approval; retained native/OCR/manual workflows and schema compatibility.
+- Added cleanup preview audits with conservative protection and no deletion API.
+- Added nine fictional PDF fixtures, deterministic recovery/coverage/retention tests, actual AI benchmarks and instrumented cold/warm Vision probes.
+- Extended existing native controls with modes, coverage, analysis progress, sections/conflicts/provenance and cleanup diagnostics. No production interface or storage changes.
+
+## OCR and extraction quality
 
 - Added per-page native quality checks and selective local Vision OCR, with Automatic/Existing Text Only/Force OCR and English/French settings.
 - Added bounded page rendering, geometry-based orientation/order, overlapping OCR strips and actual recognition-confidence diagnostics.

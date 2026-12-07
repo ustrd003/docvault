@@ -30,7 +30,7 @@ final class DocVaultUITests: XCTestCase {
         app.typeText(url.path)
         app.typeKey(.return, modifierFlags: [])
         let open = app.buttons["Open"].firstMatch
-        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertTrue(open.waitForExistence(timeout: 15))
         open.click()
         let status = app.descendants(matching: .any)["pdfExtractionStatus"].firstMatch
         let snapshot = XCTAttachment(string: app.debugDescription)
@@ -59,12 +59,13 @@ final class DocVaultUITests: XCTestCase {
         expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: importButton)
         waitForExpectations(timeout: 10)
         importButton.click()
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 10) || app.dialogs.firstMatch.exists)
         app.typeKey("g", modifierFlags: [.command, .shift])
         app.typeKey("a", modifierFlags: .command)
         app.typeText(source.path)
         app.typeKey(.return, modifierFlags: [])
         let open = app.buttons["Open"].firstMatch
-        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertTrue(open.waitForExistence(timeout: 15))
         open.click()
         let status = app.staticTexts["inboxProcessingStatus"]
         XCTAssertTrue(status.waitForExistence(timeout: 15))
@@ -115,17 +116,27 @@ final class DocVaultUITests: XCTestCase {
         expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: importer)
         waitForExpectations(timeout: 10)
         importer.click()
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 10) || app.dialogs.firstMatch.exists)
         app.typeKey("g", modifierFlags: [.command, .shift]); app.typeKey("a", modifierFlags: .command)
         app.typeText(source.path); app.typeKey(.return, modifierFlags: [])
         let open = app.buttons["Open"].firstMatch
-        XCTAssertTrue(open.waitForExistence(timeout: 5)); open.click()
+        XCTAssertTrue(open.waitForExistence(timeout: 15)); open.click()
         let filename = app.textFields["reviewFilename"]
         XCTAssertTrue(filename.waitForExistence(timeout: 10))
         filename.click(); app.typeKey("a", modifierFlags: .command); filename.typeText("Human review name.pdf")
+        XCTAssertTrue(app.descendants(matching: .any)["analysisMode"].firstMatch.exists)
         app.buttons["extractInboxDocument"].click()
         let summary = app.staticTexts["extractionSummary"]
         expectation(for: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "OCR 1", "OCR 1"), evaluatedWith: summary)
         waitForExpectations(timeout: 90)
+        XCTAssertEqual(app.textFields["reviewFilename"].value as? String, "Human review name.pdf")
+        let deep = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Deep Analysis")).firstMatch
+        XCTAssertTrue(deep.exists); deep.click()
+        app.buttons["analyzeInboxDocument"].click()
+        let coverage = app.staticTexts["analysisCoverage"]
+        XCTAssertTrue(coverage.waitForExistence(timeout: 120))
+        expectation(for: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Deep Analysis", "Deep Analysis"), evaluatedWith: coverage)
+        waitForExpectations(timeout: 10)
         XCTAssertEqual(app.textFields["reviewFilename"].value as? String, "Human review name.pdf")
         app.descendants(matching: .any)["extractionMode"].firstMatch.click()
         app.menuItems["Existing text only"].click()

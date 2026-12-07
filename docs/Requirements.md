@@ -16,7 +16,7 @@ Approved source: master initialization request and Sprint 1 Steps 1–3 approval
 | FR-AI-003 | All AI suggestions editable; approval before filing or creating notebooks | partial | Editable diagnostic and persistent review; explicit approval/save implemented; notebook creation deferred |
 | FR-AI-004 | Track page, excerpt, explicit/inferred and missing/ambiguous values where practical; no invented evidence or confidence scores | partial | Persisted evidence, page matching and whitespace status; text match is not factual proof |
 | FR-AI-005 | Distinguish document/import dates and billing period; unknown fields remain unknown | partial | Optional period and semantic synthetic validation |
-| FR-AI-006 | Prefer existing notebook/tag IDs, bounded long-document context and untrusted-input isolation | partial | Synthetic allowed notebook check; long-document tests planned |
+| FR-AI-006 | Prefer existing notebook/tag IDs, bounded long-document context and untrusted-input isolation | partial | Synthetic allowed notebook check; bounded Quick/Deep context and coverage tests implemented |
 | FR-AI-007 | Optional future Ollama; individual features disableable; persistent resource-aware batch queue with pause/resume/progress | backlog | Restart/retry/concurrency tests; no installation authorized |
 | FR-AI-008 | Migrated content AI enhancement is separate and opt-in | backlog | Migration retains original titles and metadata |
 | FR-ORG-001 | Arbitrary UUID notebooks, nested stacks, tags, icons/colors, ordering, moves, rename, archive and annual creation | design | Rename preserves references; parent cycles rejected |
@@ -109,8 +109,23 @@ NFR-INTEGRITY-001 now has local import/save/reopen/failure-injection coverage. P
 | FR-OCR-006 | Invalidate incompatible caches; preserve existing v1 documents | Identity/hash/config/engine checks; persisted legacy lazy-upgrade test |
 | FR-OCR-007 | Never change source bytes, order, orientation or silently remove blank pages | Before/after hash checks, source-preserving render and blank/rotation tests |
 | FR-OCR-008 | Page-aware AI input, evidence provenance, explicit missing/failed pages and partial consent | Page markers, normalized OCR evidence, explicit partial-analysis test and review warnings |
-| FR-OCR-009 | No silent long-document truncation | 9k bound, page-group/oversize plan, provider not invoked for oversized inputs; manual filing |
+| FR-OCR-009 | No silent long-document truncation | Bounded Quick/Deep requests and oversized-page slices; explicit coverage; legacy-provider bound retained |
 | FR-OCR-010 | Recover errors, cancellation and application interruption; manual filing remains | Corrupt/locked/empty/blank/failure/cancel/checkpoint/restart tests; original staging retained |
 | FR-OCR-011 | Repeatable synthetic fixtures and actual measurements | Native generator and Vision benchmark; known-term results, measured durations/RSS, no fabricated accuracy |
 
 FR-PDF-002 now includes implemented OCR modes and explicit partial results; OCR is no longer deferred. Existing filename, draft separation, duplicate, approval, original integrity and reopening requirements remain unchanged. Full-text search and searchable PDF derivatives are still backlog items.
+
+
+## Long-document milestone requirements
+
+| ID | Requirement | Implementation / acceptance |
+|---|---|---|
+| FR-ANALYSIS-001 | Budget all context; preserve pages/characters without truncation | Dynamic context size; instruction/schema/full-prompt tokens and output/margin reservations; chunk continuity tests |
+| FR-ANALYSIS-002 | Default efficient Quick; optional Deep | Five relevant initial pages including last; expansion when identification insufficient; Deep all usable text; native picker |
+| FR-ANALYSIS-003 | Coverage/provenance visible and persistent | Source/extraction hashes, mode/provider/status/timing/requests and separate extracted/submitted/analyzed/omitted/failed page lists |
+| FR-ANALYSIS-004 | Evidence-linked conflict-safe consolidation | Submitted-slice exact/normalized matches; unsupported/inferred facts excluded from automatic filing fields; distinct values flagged and unset |
+| FR-ANALYSIS-005 | Cancellation, retry/recovery and drafts | Immutable request checkpoints, compatibility validation and persisted restart reuse; reanalysis never replaces edited draft |
+| FR-RETENTION-001 | Conservative auditable preview; no existing data deletion | Original/current/basis/active/recovery/cancelled/unknown/transaction protection, two extra recent checkpoints and persisted preview audit; no delete API |
+| NFR-PERF-002 | Measure actual on-device short/long and cold/warm OCR | Synthetic CLI integration, phase timings, RSS and cancellation/reopen measurements in LongDocumentMilestone.md |
+
+The extraction guard is now 256 pages / 50 MB, with no skipped tail pages. Larger inputs fail explicitly and remain manually fileable. These are prototype resource guards, not production capacity promises. All previous review, naming, integrity, duplicate and manual filing requirements remain in force. Acceptance testing and production UI are the next approval gates.

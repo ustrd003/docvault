@@ -42,6 +42,15 @@ The app displays its actual path and provides **Show in Finder**. This is outsid
 
 Both Test Library and PDF Diagnostic now offer Automatic (default), Existing Text Only and Force OCR. Select English, French or both; requested OCR DPI is capped by a 2400-pixel maximum dimension. Inspect progress, selected native/OCR counts, warnings and Page extraction diagnostics. Cancel Processing/Extraction retains documents and completed page results. First Vision use can take substantially longer than subsequent pages; see the measured report.
 
-Extract / Re-extract preserves your review draft and original PDF; saved PDFs can also receive new derived text without changing approved fields. Analyze may reuse a compatible completed extraction. Incomplete input requires an explicit confirmation; oversized input is retained for manual filing with a page grouping plan instead of silent truncation.
+Extract / Re-extract preserves your review draft and original PDF; saved PDFs can also receive new derived text without changing approved fields. Analyze may reuse a compatible completed extraction. Incomplete input requires an explicit confirmation; longer documents use bounded Quick/Deep requests with visible page coverage instead of silent truncation.
 
 Generate synthetic fixtures with `swift TestFixtures/OCR/Generate.swift`. Run actual measurements with `swift run --package-path Packages/DocVaultKit docvault-ai-diagnostic --ocr-benchmark /absolute/path/to/DocVault/TestFixtures/OCR/Generated --include-ai`. That command accepts only the marked fictional fixture directory; it prints synthetic transcripts/metrics locally. See docs/OCRMilestone.md.
+
+
+## Quick and Deep Analysis
+
+Quick is the default for routine filing. It samples useful identification pages, including the end of the document, and expands if needed. Deep submits all available extracted text in bounded requests. Select the mode before Analyze / Reanalyze. Coverage distinguishes extraction failures, omitted pages and unsuccessful AI requests; a completed analysis is not a factual-completeness guarantee. Expand Analysis provenance and findings to inspect source hashes, summaries, sections and conflicts. Existing review edits survive reanalysis; Use Latest AI Suggestions explicitly replaces them.
+
+Cancel Processing retains checkpoints. Reanalyze with the same mode/extraction to resume completed chunks; changing the basis starts a new run. Cleanup Preview writes a local audit of safely identified superseded checkpoints and deletes nothing. Originals, drafts, current/analysis basis, active/recoverable/cancelled and unknown artifacts remain protected.
+
+For interactive testing import `TestFixtures/Analysis/Generated/short-utility-bill.pdf`, then `owners-manual.pdf`; compare Quick/Deep coverage, inspect evidence, edit a filename and reanalyze, cancel/resume, approve/relaunch/reopen and inspect Cleanup Preview. Extraction remains bounded at 50 MB / 256 pages. See docs/LongDocumentMilestone.md for actual results, known limitations and remaining V0.1 acceptance gates.

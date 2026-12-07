@@ -13,7 +13,7 @@ public enum PDFExtractionError: Error, LocalizedError, Equatable {
         case .oversized: "This test workflow supports PDFs up to 50 MB."
         case .unreadable: "The PDF could not be read or has no pages. Check that it is downloaded and valid."
         case .locked: "Unlock the PDF before processing it."
-        case .tooManyPages: "This test workflow supports up to 32 pages. No pages were silently skipped."
+        case .tooManyPages: "This test workflow supports up to 256 pages. No pages were silently skipped."
         case .empty: "The PDF has no pages."
         case .invalidConfiguration: "Extraction configuration is invalid. Use supported languages, 72–300 DPI and a 600–3200 pixel cap."
         }
@@ -44,7 +44,7 @@ public enum PDFTextExtractor {
             guard let pdf = PDFDocument(url: url) else { throw PDFExtractionError.unreadable }
             guard !pdf.isLocked else { throw PDFExtractionError.locked }
             guard pdf.pageCount > 0 else { throw PDFExtractionError.empty }
-            guard pdf.pageCount <= 32 else { throw PDFExtractionError.tooManyPages }
+            guard pdf.pageCount <= 256 else { throw PDFExtractionError.tooManyPages }
             let sourceHash = try LocalLibraryStore.checksum(of: url)
             let total = pdf.pageCount
             var pages: [SourceTextPage] = []

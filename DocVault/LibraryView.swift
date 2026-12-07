@@ -14,6 +14,7 @@ struct LibraryView: View {
                 Label("LOCAL TEST LIBRARY", systemImage: "externaldrive").font(.headline)
                 Spacer()
                 Button("Import PDF…") { pickingPDF = true }.accessibilityIdentifier("importInboxPDF").disabled(model.busy || !model.isOpen)
+                Button("Cleanup Preview") { Task { await model.previewCleanup() } }.disabled(model.busy || !model.isOpen)
                 Button("Show in Finder") { model.revealLibrary() }.disabled(model.rootPath.hasPrefix("Opening"))
                 if model.busy { ProgressView().controlSize(.small) }
             }
@@ -21,6 +22,13 @@ struct LibraryView: View {
             Text("Isolated local storage — originals are copied; nothing is stored in iCloud.").font(.caption).foregroundStyle(.secondary)
             if let error = model.errorMessage { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             ForEach(Array(model.libraryWarnings.enumerated()), id: \.offset) { _, warning in Text(warning).foregroundStyle(.orange).font(.caption) }
+            if let preview = model.cleanupPreview {
+                DisclosureGroup("Cleanup preview: \(preview.candidates.count) candidates; no files deleted") {
+                    Text("Audit: maintenance/cleanup-preview-\(preview.id.uuidString).json").font(.caption).textSelection(.enabled)
+                    ForEach(preview.candidates, id: \.path) { item in Text("\(item.path) — \(item.bytes) bytes").font(.caption).textSelection(.enabled) }
+                    ForEach(preview.warnings, id: \.self) { Text($0).font(.caption).foregroundStyle(.orange) }
+                }
+            }
             HSplitView {
                 List(selection: Binding(get: { model.selectedID }, set: { id in
                     guard !model.busy, let id, id != model.selectedID else { return }
@@ -74,6 +82,16 @@ struct LibraryView: View {
                 if model.savingDraft { Text("Saving draft…").font(.caption) }
             }
             Text("Original: \(record.originalFilename)").font(.caption).textSelection(.enabled)
+            Picker("Analysis", selection: $model.analysisMode) {
+                ForEach(AnalysisMode.allCases, id: \.self) { Text($0.label).tag($0) }
+            }.pickerStyle(.segmented).disabled(model.busy).accessibilityIdentifier("analysisMode")
+            if let progress = model.analysisProgress, model.busy {
+                Text(progress.plannedChunks == 0 ? "Preparing bounded analysis…" : "\(progress.mode.label): \(progress.completedChunks)/\(progress.plannedChunks) chunks; \(progress.analyzedPages)/\(progress.totalPages) pages analyzed").font(.caption)
+            }
+            if let coverage = record.analysisCoverage {
+                Text(coverage.label).font(.caption.bold()).accessibilityIdentifier("analysisCoverage")
+                Text("\(coverage.status.rawValue); \(coverage.requestCount) requests; \(coverage.durationSeconds, specifier: "%.1f") seconds; \(coverage.failedExtractionPages.count) pages unavailable. Coverage does not guarantee factual completeness.").font(.caption)
+            }
             ExtractionOptionsView(configuration: $model.extractionConfiguration).disabled(model.busy || record.status == .cancelled)
             if let progress = model.extractionProgress, model.busy {
                 ProgressView(value: progress.fraction)
@@ -89,6 +107,14 @@ struct LibraryView: View {
                     reviewForm.disabled(!model.canReview || model.busy)
                     Text("Will save as: \(model.sanitizedFilename)").font(.caption).textSelection(.enabled)
                     evidence(record)
+                    if let run = model.analysisRun {
+                        DisclosureGroup("Analysis provenance and findings") {
+                            Text("Source SHA-256: \(run.sourceSHA256)\nExtraction: \(run.extractionArtifact)\nProvider: \(run.provider)\nSubmitted: \(run.coverage.submittedPages.map(String.init).joined(separator: ", "))\nOmitted: \(run.coverage.omittedPages.map(String.init).joined(separator: ", "))\nUnsuccessful: \(run.coverage.unsuccessfulAnalysisPages.map(String.init).joined(separator: ", "))").font(.caption).textSelection(.enabled)
+                            Text(run.comprehensiveSummary).font(.caption).textSelection(.enabled)
+                            ForEach(Array(run.conflicts.enumerated()), id: \.offset) { _, conflict in Text("Conflict: \(conflict.field): \(conflict.values.joined(separator: ", ")); pages \(conflict.pages.map(String.init).joined(separator: ", "))").foregroundStyle(.orange).font(.caption) }
+                            ForEach(Array(run.chunks.flatMap { $0.result?.sections ?? [] }.enumerated()), id: \.offset) { _, section in Text("\(section.title) — page \(section.page): \(section.excerpt ?? "")").font(.caption) }
+                        }
+                    }
                     if let extraction = model.extraction {
                         ExtractionResultView(result: extraction, isActive: model.busy, showSummary: false)
                         DisclosureGroup("Extracted text (\(extraction.pages.count) pages)") {
@@ -155,7 +181,7 @@ struct LibraryView: View {
     @ViewBuilder private func evidence(_ record: DocumentMetadata) -> some View {
         ForEach(Array(record.evidence.enumerated()), id: \.offset) { _, item in
             VStack(alignment: .leading, spacing: 3) {
-                Text("\(item.field) evidence: \(item.validation.match.rawValue)").font(.caption.bold())
+                Text("\(item.field) evidence: \(item.validation.match.rawValue), \(item.disposition.rawValue)").font(.caption.bold())
                 if let warning = item.validation.warning { Text(warning).foregroundStyle(.orange).font(.caption) }
                 if let excerpt = item.excerpt { Text(excerpt).font(.caption).textSelection(.enabled) }
                 if item.validation.isSourceMatched {

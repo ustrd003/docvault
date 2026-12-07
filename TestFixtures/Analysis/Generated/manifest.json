@@ -1,0 +1,15 @@
+{
+  "fictional" : true,
+  "fixtures" : {
+    "contradictory-values" : 2,
+    "financial-statement" : 6,
+    "instruction-like-text" : 1,
+    "insurance-policy" : 24,
+    "metadata-near-end" : 12,
+    "missing-extraction" : 3,
+    "over-context-page" : 1,
+    "owners-manual" : 80,
+    "short-utility-bill" : 1
+  },
+  "notes" : "missing-extraction has a blank page; deterministic tests inject failed page status. over-context-page is split using a deliberately small test budget; owners-manual exceeds actual model context."
+}

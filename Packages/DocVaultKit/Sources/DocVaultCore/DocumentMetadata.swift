@@ -132,6 +132,9 @@ public struct DocumentMetadata: Identifiable, Codable, Equatable, Sendable {
     public var extractedTextSHA256: String?
     public var extractionSummary: ExtractionSummary?
     public var extractionConfiguration: ExtractionConfiguration?
+    public var analysisPath: String?
+    public var analysisSHA256: String?
+    public var analysisCoverage: AnalysisCoverage?
     public var aiExtractionSHA256: String?
     public var suggested: FilingMetadata?
     public var reviewDraft: FilingMetadata?

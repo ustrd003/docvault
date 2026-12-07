@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current authorized milestone: OCR and extraction-quality refinement, baseline 4bc30ad. Page-level native/Vision extraction, modes/languages, checkpoints/cache, progress/cancellation and OCR-aware evidence are implemented and validated; see OCRMilestone.md. Stop for review after the OCR milestone. Production iCloud/sharing, migration, scanner/watch-folder integration, search/searchable derivatives, full notebooks/rich notes/mobile remain excluded.
+Current authorized milestone: bounded long-document processing, coverage, conservative retention preview and OCR performance investigation; baseline 5394897. See LongDocumentMilestone.md for validation. Stop after this local milestone for review. V0.1 acceptance and production UI are subsequent gates. Production iCloud/sharing, migration, scanner/watch-folder integration, search/searchable derivatives, full notebooks/rich notes/mobile remain excluded.
 
 | Priority | Item | Status / gate |
 |---|---|---|
@@ -19,8 +19,10 @@ Provisional releases: V0.1 foundation/AI; V0.2 native three-column interface; V0
 
 Outstanding: production layout, shared/private permission model, note format/editor, staging/cancel retention policy, evidence UX, conflict resolution/revision format, backup target, signing/distribution. No paid membership or external dependencies authorized.
 
-## Next decisions after OCR review
+## Next decisions after long-document review
 
-- Evaluate multi-pass long-document AI, extraction layout/annotation fidelity and cleanup of retained derivative checkpoints.
+- V0.1 acceptance: user-run short/long native/OCR workflows; Quick/Deep coverage and evidence quality; unavailable AI/manual path; cancel/restart/retry; original integrity, duplicates and approved reopening; light/dark usability.
+- Review conservative retention preview and measured performance; no deletion or automatic retention is authorized. Production corpus quality, table/layout fidelity and older macOS fallback budgeting remain unverified.
+- Approve production interface work separately after V0.1 acceptance. Signing/distribution, production storage and backup decisions remain open.
 - Keep early ENEX and two-Apple-ID shared-folder experiments on the risk backlog; do not import personal exports or modify storage/account configuration without authorization.
 - Searchable PDF derivatives remain future work and must preserve originals. No production migration, scanner configuration or mobile implementation is authorized by this milestone.

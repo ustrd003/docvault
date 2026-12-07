@@ -51,7 +51,7 @@ func makePDF(_ texts: [String]) throws -> URL {
 }
 
 @Test func excessivePagesAreRejected() async throws {
-    let url = try makePDF(Array(repeating: "Synthetic page", count: 33))
+    let url = try makePDF(Array(repeating: "Synthetic page", count: 257))
     defer { try? FileManager.default.removeItem(at: url) }
     await #expect(throws: PDFExtractionError.self) { try await PDFTextExtractor.extract(from: url) }
 }

@@ -48,4 +48,13 @@ Each page records original number, selected text, method (nativeText/ocr/none), 
 
 Metadata stores only the artifact path/hash, compact counts/status/configuration and which artifact hash AI suggestions used; large text is not duplicated into metadata. Evidence adds optional native/OCR source methods and is revalidated against completed pages only. OCR source matching means matching a derived OCR transcript, not independent verification against pixels or proof of a proposed fact.
 
-Every checkpoint is a separate complete JSON file. The metadata pointer is published atomically after writing/hashing the artifact; a crash may leave an orphan artifact but cannot invalidate the prior pointer. Staging and saved originals remain unchanged. Saved-document re-extraction preserves approved metadata/status and persists only derivative updates; interrupted derived work is reported on reopening. Cleanup/version retention is still deferred.
+Every checkpoint is a separate complete JSON file. The metadata pointer is published atomically after writing/hashing the artifact; a crash may leave an orphan artifact but cannot invalidate the prior pointer. Staging and saved originals remain unchanged. Saved-document re-extraction preserves approved metadata/status and persists only derivative updates; interrupted derived work is reported on reopening. Cleanup is now preview-only; current and recoverable artifacts remain retained.
+
+
+## Analysis schema v1 (metadata remains backward-compatible v1)
+
+Optional metadata fields: `analysisPath`, `analysisSHA256`, `analysisCoverage`. Missing keys decode as nil. `AnalysisRun` records schema/id/documentID/mode, source checksum, extraction filename/checksum, selection-policy/provider/budget identity, timestamps/duration/request count, selected/extracted/available pages, chunks, status, warnings, conflicts, filing proposal and comprehensive summary.
+
+Each chunk records index, original page/character slices, prompt tokens, pending/processing/completed/failed state, result/warning/duration. Findings retain field/value/page/excerpt/disposition and exact/normalized/unverified/missing validation. Sections retain title/page/excerpt. Coverage derives total/extracted/available/submitted/analyzed/omitted/failed-extraction/unsuccessful-analysis pages. A split page is analyzed only after every selected slice completes. Completed mode execution is distinct from all-page coverage; Quick's completed state does not mean comprehensive.
+
+Checksummed analysis snapshots are immutable; old snapshots remain retained. Unknown schemas are not rewritten. On reopening, source and referenced extraction checksum must match; stale extraction warnings preserve prior analysis for review. Evidence rejected against a submitted slice cannot be upgraded merely because its text occurs elsewhere in the full document. `CleanupPreview` is an auditable versioned decision record, not a deletion transaction.

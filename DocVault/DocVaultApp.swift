@@ -37,6 +37,10 @@ struct DiagnosticView: View {
     @State private var sourceURL: URL?
     @State private var isExtracting = false
     @State private var confirmPartialAnalysis = false
+    @State private var analysisMode: AnalysisMode = .quick
+    @State private var analysisRun: AnalysisRun?
+    @State private var analysisProgress: AnalysisProgress?
+    @State private var analysisTask: Task<Void, Never>?
     @State private var analysisIncomplete = false
     @State private var sourceLabel = "Fictional source bill"
     @State private var extractionMessage = ""
@@ -67,6 +71,21 @@ struct DiagnosticView: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(6)
                 }
+                Picker("Analysis", selection: $analysisMode) {
+                    ForEach(AnalysisMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                }.pickerStyle(.segmented).disabled(running)
+                if let progress = analysisProgress, running {
+                    Text(progress.plannedChunks == 0 ? "Preparing bounded analysis…" : "\(progress.mode.label): \(progress.completedChunks)/\(progress.plannedChunks) chunks complete").font(.caption)
+                    Button("Cancel Analysis") { extractionCancellation?.cancel(); analysisTask?.cancel() }
+                }
+                if let run = analysisRun {
+                    Text(run.coverage.label).font(.caption.bold())
+                    Text("\(run.status.rawValue); omitted pages: \(run.coverage.omittedPages.map(String.init).joined(separator: ", ")); failed extraction: \(run.coverage.failedExtractionPages.map(String.init).joined(separator: ", "))").font(.caption)
+                    DisclosureGroup("Analysis details") {
+                        if let filing = run.filing { Text("Proposed filename: \(filing.filename)\nTitle: \(filing.title ?? "")\nType: \(filing.documentType ?? "")").font(.caption).textSelection(.enabled) }
+                        Text(run.comprehensiveSummary).font(.caption).textSelection(.enabled)
+                    }
+                }
                 ExtractionOptionsView(configuration: $extractionConfiguration).disabled(running)
                 if isExtracting {
                     if let progress = extractionProgress {
@@ -90,7 +109,7 @@ struct DiagnosticView: View {
                     }
                     if let pdf { ExtractionResultView(result: pdf, isActive: isExtracting) }
                     if pdf != nil && pdf?.configuration != extractionConfiguration { Text("Options changed. Re-extract before analyzing.").font(.caption).foregroundStyle(.orange) }
-                    Text("Re-extraction preserves edited suggestions. Analyze requests fresh suggestions.").font(.caption).foregroundStyle(.secondary)
+                    Text("Reanalysis preserves edited fields; fresh results remain in analysis details. Use the Test Library for persistent review.").font(.caption).foregroundStyle(.secondary)
                 }
                 DisclosureGroup(pdfSelected ? "Extracted PDF text" : "Fictional source bill") {
                     Text(pdfSelected ? (pdf?.text ?? "No text loaded.") : SyntheticBill.text).font(.system(.body, design: .monospaced)).textSelection(.enabled)
@@ -157,7 +176,10 @@ struct DiagnosticView: View {
 
     private func loadPDF(_ url: URL) { performExtraction(url, preserveReview: false) }
     private func performExtraction(_ url: URL, preserveReview: Bool) {
-        if !preserveReview { report = nil; analysisIncomplete = false }
+        if !preserveReview {
+            report = nil; analysisIncomplete = false; analysisRun = nil; analysisProgress = nil
+            filename = ""; documentType = ""; billingPeriod = ""; notebook = ""; tags = ""; summary = ""; evidence = ""
+        }
         pdf = nil; sourceURL = url; pdfSelected = true; sourceLabel = url.lastPathComponent
         extractionMessage = "Extracting PDF text…"; running = true; isExtracting = true; extractionProgress = nil
         let cancellation = ExtractionCancellation(); extractionCancellation = cancellation
@@ -167,8 +189,7 @@ struct DiagnosticView: View {
                 let extracted = try await PDFTextExtractor.extract(from: url, configuration: configuration, cancellation: cancellation,
                     progress: { progress in Task { @MainActor in extractionProgress = progress } })
                 pdf = extracted
-                let input = DocumentAnalysisInput(text: extracted.text, allowedNotebooks: SyntheticBill.allowedNotebooks)
-                extractionMessage = "\(extracted.pages.count) page(s), \(extracted.text.count) characters. Demo notebook choices are used; nothing is filed. " + input.validationIssues.joined(separator: " ")
+                extractionMessage = "\(extracted.pages.count) page(s), \(extracted.text.count) characters. Demo notebook choices are used; nothing is filed. "
             } catch let error as PDFExtractionError { extractionMessage = error.localizedDescription }
             catch { extractionMessage = "Could not extract this PDF. Original bytes were not written; try another mode or review manually." }
             running = false; isExtracting = false; extractionCancellation = nil
@@ -178,11 +199,24 @@ struct DiagnosticView: View {
     private func runTest(usePDF: Bool = false) {
         running = true
         report = nil
-        Task {
+        analysisTask = Task {
             let result: DiagnosticReport
             if usePDF, let pdf {
                 analysisIncomplete = pdf.hasIncompletePages
-                result = await provider.analyze(.init(text: pdf.text, allowedNotebooks: SyntheticBill.allowedNotebooks))
+                let cancellation = ExtractionCancellation(); extractionCancellation = cancellation
+                do {
+                    let run = try await LongDocumentAnalyzer(provider: provider).analyze(extraction: pdf, documentID: UUID(),
+                        sourceSHA256: pdf.sourceSHA256 ?? "diagnostic", extractionArtifact: "read-only diagnostic extraction", extractionSHA256: "in-memory",
+                        mode: analysisMode, cancellation: cancellation, progress: { value in Task { @MainActor in analysisProgress = value } })
+                    analysisRun = run
+                    let filing = run.filing
+                    let suggestion = filing.map { MetadataSuggestion(filename: $0.filename, documentType: $0.documentType ?? "", billingPeriod: $0.billingPeriod,
+                        notebook: DemoNotebooks.choices.first { $0.id == filing?.notebookID }?.name ?? "", tags: $0.tags, summary: $0.summary ?? "",
+                        billingPeriodEvidence: run.chunks.flatMap { $0.result?.findings ?? [] }.first { $0.field == "billingPeriod" }?.excerpt) }
+                    result = DiagnosticReport(readiness: await provider.readiness(), suggestion: suggestion, issues: run.warnings + run.chunks.compactMap(\.warning),
+                        durationSeconds: run.durationSeconds, outcome: run.coverage.label)
+                } catch { result = DiagnosticReport(readiness: await provider.readiness(), issues: ["Bounded analysis could not complete. Retry or use manual filing."], outcome: "Analysis interrupted") }
+                extractionCancellation = nil
             } else {
                 pdfSelected = false
                 analysisIncomplete = false
@@ -191,7 +225,7 @@ struct DiagnosticView: View {
                 result = await provider.runSyntheticDiagnostic()
             }
             readiness = result.readiness
-            if let s = result.suggestion {
+            if let s = result.suggestion, filename.isEmpty {
                 filename = s.filename; documentType = s.documentType
                 billingPeriod = s.billingPeriod ?? ""; notebook = s.notebook
                 tags = s.tags.joined(separator: ", "); summary = s.summary

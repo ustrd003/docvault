@@ -98,11 +98,12 @@ public struct DiagnosticReport: Codable, Sendable {
     public let issues: [String]
     public let durationSeconds: Double?
     public let outcome: String
+    public let filing: FilingMetadata?
     public init(readiness: ModelReadiness, suggestion: MetadataSuggestion? = nil, issues: [String] = [],
-                durationSeconds: Double? = nil, outcome: String) {
+                durationSeconds: Double? = nil, outcome: String, filing: FilingMetadata? = nil) {
         self.provider = "Apple SystemLanguageModel (on-device only)"
         self.readiness = readiness; self.suggestion = suggestion; self.issues = issues
-        self.durationSeconds = durationSeconds; self.outcome = outcome
+        self.durationSeconds = durationSeconds; self.outcome = outcome; self.filing = filing
     }
 }
 
