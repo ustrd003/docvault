@@ -1,0 +1,482 @@
+{
+  "schemaVersion": 1,
+  "purpose": "migration reference only",
+  "nodes": [
+    {
+      "id": "edc19240-cb04-577f-b482-5de54f25dd9c",
+      "name": ".ID's and Addresses",
+      "parentID": null,
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "98de4707-4db3-576d-bd0c-8755c10eebdf",
+      "name": ".Misc",
+      "parentID": null,
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "33b3966e-f183-50ba-ad59-8e133e066e04",
+      "name": "401k",
+      "parentID": null,
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "1e30a310-fcea-5a09-b921-f7de98ce4888",
+      "name": "Bills 2026",
+      "parentID": null,
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "6a2812e4-ae9c-5500-b84b-6119e517463a",
+      "name": "Cars",
+      "parentID": null,
+      "kind": "stack",
+      "childrenKnown": true
+    },
+    {
+      "id": "acd95942-ad0c-5d2c-b7da-c8aefbb1fc08",
+      "name": "2023 VW ID.4",
+      "parentID": "6a2812e4-ae9c-5500-b84b-6119e517463a",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "9530d41f-50db-56e3-a8ff-a8cd030cdae2",
+      "name": "2024 Jeep Wrangler",
+      "parentID": "6a2812e4-ae9c-5500-b84b-6119e517463a",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "a40b35cf-dca5-55f0-80de-ee6baec286f7",
+      "name": "Car Purchases",
+      "parentID": "6a2812e4-ae9c-5500-b84b-6119e517463a",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "1a37afcc-2da7-5319-b9d1-e29364a91e2c",
+      "name": "House - Whooping Crane",
+      "parentID": null,
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "name": "Income Tax Stack",
+      "parentID": null,
+      "kind": "stack",
+      "childrenKnown": true
+    },
+    {
+      "id": "497639e0-467c-5673-bff9-87b7e02bd373",
+      "name": "2012 Taxes",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "349889f7-7a58-5cff-b4c9-bf823e0f26a8",
+      "name": "2013 Taxes",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "6686fc6d-df3e-5214-961e-91769eaef84f",
+      "name": "2014 Taxes",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "67977dbc-8901-5ee0-9262-2365ed8bd259",
+      "name": "2015 Taxes",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "6d73d8cd-89f3-5fc1-9fe2-a0bf2c91246a",
+      "name": "2016 Taxes",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "2bf3fc02-e15f-5988-b210-bbf699363b5c",
+      "name": "2017 Taxes",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "b2d2b688-c6b7-5aee-a5e5-e08e60477b95",
+      "name": "2018 Taxes",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "51a9aea7-05e9-5fb3-aa3f-982b715cfc2d",
+      "name": "2019 Taxes",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "ab497d64-b03c-519a-a2c7-ed3097b5b0f7",
+      "name": "2020 Taxes",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "9050bca5-cbee-5f39-8fa4-d58bd32dfde7",
+      "name": "2021 Taxes",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "6c06f455-4d30-5d22-a5d4-4b76e8f36c67",
+      "name": "2022 Taxes",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "235d62a9-c462-535f-9574-b485010903cc",
+      "name": "2023 Taxes",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "8c8cd48e-fd96-5547-8766-a0fc637049a1",
+      "name": "2024 Taxes",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "58196629-0a46-5a7e-a428-f4abded9fe17",
+      "name": "2025 Taxes",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "1a683e57-8c62-5c41-ba30-994e7a8ec343",
+      "name": "2026 Taxes",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "34bab6cd-46b3-5337-ade4-9eacce58e8c0",
+      "name": "Income Tax",
+      "parentID": "57e56f06-3c37-5c7c-be91-0a461a4da4c2",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "832fc932-920d-5fea-a4b5-95d0167ec583",
+      "name": "KadiaTek Stack",
+      "parentID": null,
+      "kind": "stack",
+      "childrenKnown": false
+    },
+    {
+      "id": "2acc1eee-b69c-5797-b3cf-7c11633ff587",
+      "name": "Lilo",
+      "parentID": null,
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "bfc8810b-b0b5-593e-9b83-1811cd4ec0ab",
+      "name": "Medical",
+      "parentID": null,
+      "kind": "stack",
+      "childrenKnown": true
+    },
+    {
+      "id": "7ce58ee9-ebb1-5930-87cd-a2bfd313a510",
+      "name": "Dental",
+      "parentID": "bfc8810b-b0b5-593e-9b83-1811cd4ec0ab",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "627c6754-ad88-5dd9-af8f-70c8707b1781",
+      "name": "Hearing",
+      "parentID": "bfc8810b-b0b5-593e-9b83-1811cd4ec0ab",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "291c15c9-1d9a-5bd8-9282-4a2c30b7496e",
+      "name": "Labwork",
+      "parentID": "bfc8810b-b0b5-593e-9b83-1811cd4ec0ab",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "fcd2180a-84b5-5cad-8de8-4ddb17c155a4",
+      "name": "Medical",
+      "parentID": "bfc8810b-b0b5-593e-9b83-1811cd4ec0ab",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "ca43baee-6f39-575c-97f2-bae470b9c99e",
+      "name": "Meds & Surgeries",
+      "parentID": "bfc8810b-b0b5-593e-9b83-1811cd4ec0ab",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "e387e9e9-9952-5978-8ab4-914cecef82ff",
+      "name": "Prescriptions",
+      "parentID": "bfc8810b-b0b5-593e-9b83-1811cd4ec0ab",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "c61eeb87-aa78-5c15-aabc-529dd4dc2c4f",
+      "name": "Vision",
+      "parentID": "bfc8810b-b0b5-593e-9b83-1811cd4ec0ab",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "9584c15d-9551-5a28-bd72-32fcffcb934e",
+      "name": "Notes App",
+      "parentID": null,
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "a9f90bbe-67ef-5758-9067-ef7607fe7861",
+      "name": "Owner's Manuals",
+      "parentID": null,
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "ea94e353-51ff-5d3e-b3e9-191169985e28",
+      "name": "Receipts",
+      "parentID": null,
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "0df228c6-4667-569c-a9fb-661b196a9964",
+      "name": "Recipes Stack",
+      "parentID": null,
+      "kind": "stack",
+      "childrenKnown": true
+    },
+    {
+      "id": "0784b02e-84cc-5c36-8282-4265746ff97e",
+      "name": "Deserts",
+      "parentID": "0df228c6-4667-569c-a9fb-661b196a9964",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "c607b198-c7b8-58a6-9d9a-346813ebc982",
+      "name": "Recipes",
+      "parentID": "0df228c6-4667-569c-a9fb-661b196a9964",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "9cfaf935-d52a-513d-9fa7-7ec98c59512c",
+      "name": "Soup",
+      "parentID": "0df228c6-4667-569c-a9fb-661b196a9964",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "8eecbbc1-a6bf-5d68-ae84-d7fb3bb17571",
+      "name": "RV",
+      "parentID": null,
+      "kind": "stack",
+      "childrenKnown": true
+    },
+    {
+      "id": "78527b76-ef0c-5ea2-8104-54dc9bac5d91",
+      "name": "RV Manuals",
+      "parentID": "8eecbbc1-a6bf-5d68-ae84-d7fb3bb17571",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "bcc1dc14-0c74-5893-81ff-a62e15bbf8df",
+      "name": "RVing",
+      "parentID": "8eecbbc1-a6bf-5d68-ae84-d7fb3bb17571",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "f0d5d4c4-dae6-54b4-a659-f6cbf04aca69",
+      "name": "Software Licenses",
+      "parentID": null,
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "93ead4b6-4206-523c-a5fd-a4e535052a9e",
+      "name": "Tech Stuff",
+      "parentID": null,
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "81f463df-7df0-5cc4-a9bb-64753d23c455",
+      "name": "Travel Rewards",
+      "parentID": null,
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "30487a5f-0ca3-5779-af97-269ba4a63787",
+      "name": "VA",
+      "parentID": null,
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "c95bee68-6112-5556-afb5-c26995c52158",
+      "name": "Wills & Legal",
+      "parentID": null,
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "57ef5bda-4b96-53db-bbe1-5e06f93202a3",
+      "name": "Work Stack",
+      "parentID": null,
+      "kind": "stack",
+      "childrenKnown": false
+    },
+    {
+      "id": "5724fedf-6618-575e-bfed-127c42b6a858",
+      "name": "Xmas Card List",
+      "parentID": null,
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "74b73d83-66ba-574b-a87b-f2a5240648c4",
+      "name": "zArchive",
+      "parentID": null,
+      "kind": "stack",
+      "childrenKnown": true
+    },
+    {
+      "id": "699fdc75-f50f-5aba-91ec-c2f45188592d",
+      "name": "Entegra",
+      "parentID": "74b73d83-66ba-574b-a87b-f2a5240648c4",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "05a9e40f-b8b4-5ac8-8e7f-c21976137dee",
+      "name": "Homebrew",
+      "parentID": "74b73d83-66ba-574b-a87b-f2a5240648c4",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "91d10f18-762f-5891-a3a3-804cb7752e13",
+      "name": "Mexico Immigration",
+      "parentID": "74b73d83-66ba-574b-a87b-f2a5240648c4",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "1d784e71-6090-51e3-b14c-c390cc049f00",
+      "name": "Old ID's",
+      "parentID": "74b73d83-66ba-574b-a87b-f2a5240648c4",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "e6ced9a6-1aec-55de-9a07-0e01bda497ae",
+      "name": "Paulette",
+      "parentID": "74b73d83-66ba-574b-a87b-f2a5240648c4",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "863f53e0-dd18-54fd-af90-b80387905dd0",
+      "name": "Paulette 401K",
+      "parentID": "74b73d83-66ba-574b-a87b-f2a5240648c4",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "2e60608a-0ec6-52a7-8926-b454d3152dc7",
+      "name": "Paulette Workmans Comp",
+      "parentID": "74b73d83-66ba-574b-a87b-f2a5240648c4",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "05c172f7-132a-57bd-a9de-23e7a9ff187e",
+      "name": "Pets",
+      "parentID": "74b73d83-66ba-574b-a87b-f2a5240648c4",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "eaf45ab4-5b01-56b7-9238-2cb1fcf7656c",
+      "name": "Relo - Mortgage",
+      "parentID": "74b73d83-66ba-574b-a87b-f2a5240648c4",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "26188d96-c6a6-551b-a183-7c67eff07f75",
+      "name": "Relo - Northfork",
+      "parentID": "74b73d83-66ba-574b-a87b-f2a5240648c4",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "6423e474-ba19-5182-ba7f-6c46a7352dcb",
+      "name": "Relo - Royal View",
+      "parentID": "74b73d83-66ba-574b-a87b-f2a5240648c4",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "94779863-f0bc-5d49-8bd0-90a0ed0040df",
+      "name": "Relo - Walmart",
+      "parentID": "74b73d83-66ba-574b-a87b-f2a5240648c4",
+      "kind": "notebook",
+      "childrenKnown": true
+    },
+    {
+      "id": "d4ab3925-9552-5321-9f60-f704078646bc",
+      "name": "zBills Archive",
+      "parentID": null,
+      "kind": "stack",
+      "childrenKnown": false
+    },
+    {
+      "id": "a7e4702f-55e0-5df2-979f-35382dbafe3b",
+      "name": "zHouse Buy Or Sell Stack Archive",
+      "parentID": null,
+      "kind": "stack",
+      "childrenKnown": false
+    }
+  ]
+}

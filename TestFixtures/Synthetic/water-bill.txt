@@ -1,0 +1,13 @@
+SYNTHETIC TEST DOCUMENT — FICTIONAL DATA ONLY
+Page 1
+Clearbrook Example Water Utility
+Customer: Morgan Example
+Service address: 123 Fictional Lane, Sampletown, ZZ 00000
+Account: DEMO-000123
+Document type: Water Bill
+Billing period: June 2026
+Service period: June 1, 2026 through June 30, 2026
+Statement date: July 2, 2026
+Amount due: USD 42.75
+Due date: July 20, 2026
+Water usage: 3,000 gallons

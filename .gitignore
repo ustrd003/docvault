@@ -1,0 +1,21 @@
+# Xcode and Swift build products
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+build/
+xcuserdata/
+*.xcuserstate
+*.xcresult
+# Local generated artifacts, diagnostic runs and libraries
+.local/
+DemoLibrary/
+TestLibrary/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+# Credentials and local environment
+.env
+.env.*
+*.p12
+*.mobileprovision
