@@ -1,13 +1,12 @@
 import Foundation
 import PDFKit
+import DocVaultCore
 
-public struct ExtractedPDFPage: Sendable {
-    public let number: Int
-    public let text: String
-}
+public typealias ExtractedPDFPage = SourceTextPage
 
-public struct ExtractedPDF: Sendable {
+public struct ExtractedPDF: Codable, Equatable, Sendable {
     public let pages: [ExtractedPDFPage]
+    public init(pages: [ExtractedPDFPage]) { self.pages = pages }
     public var text: String { pages.map { "Page \($0.number)\n\($0.text)" }.joined(separator: "\n\n") }
     public var pagesWithoutText: [Int] {
         pages.filter { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.map(\.number)

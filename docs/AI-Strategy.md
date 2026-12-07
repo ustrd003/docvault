@@ -8,7 +8,7 @@ Treat source as untrusted data in a distinct prompt section; instructions explic
 
 Record raw synthetic output, validation/evaluation findings, availability and elapsed monotonic time, including failures. Do not record personal content in diagnostics. Fresh session per run; no production memory. Future long-document support must budget context, retain page associations and surface incomplete coverage. Future notebook context uses IDs and existing tags; creation requires approval. Manual filing remains mandatory when AI is unavailable. Migrated notes retain titles/metadata by default; AI enhancement is separately opt-in.
 
-The current app is a diagnostic, not a document-analysis or filing workflow. See Validation.md for measured results and README.md for interactive instructions.
+The initial app was a diagnostic. The persistent local test milestone adds explicit review and filing while retaining that diagnostic tab. See Validation.md for measured results and README.md for interactive instructions.
 
 ## Authorized PDF diagnostic follow-up
 
@@ -17,3 +17,11 @@ Read-only file picker extracts existing text page by page. The same local provid
 Limits: 50 MB, 32 pages, 9,000 source characters. Reject unsupported inputs rather than silently truncate. If a page has no extracted text, block analysis and report OCR needed. Nonempty but poor/incomplete text layers still need human inspection; comprehensive text-quality assessment/OCR is future work. Evidence excerpts are required to match the extracted text verbatim; a failed check remains visible and is not silently repaired.
 
 Supplied bill and raw AI result stay in ignored local storage and are not fixtures. A visible customer name remained on the submitted sample; further content/output was kept local. See PDFDiagnostic.md for aggregate results only. This local processing is distinct from sharing a bill or model output with Codex.
+
+## Approved naming policy and persistent review
+
+AI independently proposes a descriptive filename from actual document contents. Do not enforce mandatory templates or fixed naming conventions; all examples are illustrative. Names remain editable. Preserve original source filename in metadata and source bytes unchanged, preserve the appropriate extension, sanitize compatibility hazards and never overwrite a collision. Do not invent absent dates, merchants, amounts or other details. Evernote titles remain unchanged by default in future migration. Optional user preferences may be considered later.
+
+The persistent Inbox stores extraction, suggestions, provider information and evidence separately from a human review draft and approved metadata. Manual filing works without AI. Reanalysis updates the suggestion but retains an existing draft until explicitly replaced. Failed model processing can be retried. A suggestion, even one passing shape/source checks, never files a document automatically.
+
+The previous supplied-PDF excerpt issue was reproduced locally without exposing its text: 44 characters, no claimed page or overlength problem, no byte-exact match, but whitespace-normalized matches on pages 1 and 2. This demonstrates whitespace/extraction formatting differences for that run; it is not evidence of paraphrasing or fabricated content. Whitespace-only normalization now has an explicit status. Paraphrases, mismatched page claims and unsupported excerpts stay unverified. Evidence warnings do not fail the whole import or block explicit human approval. No confidence scores are fabricated.

@@ -1,6 +1,6 @@
 # DocVault
 
-Native, local-first macOS document management to replace Evernote. Sprint 1 Steps 1–3 are complete. The authorized follow-up adds read-only local PDF analysis. Persistent import/filing is not implemented.
+Native, local-first macOS document management to replace Evernote. Local test milestone: persistent PDF Inbox, on-device AI review and explicit approval/save/reopen, alongside the working PDF Diagnostic tab. Production storage remains provisional.
 
 ## Build and test
 
@@ -12,7 +12,7 @@ swift test --package-path Packages/DocVaultKit
 swift run --package-path Packages/DocVaultKit docvault-ai-diagnostic
 ```
 
-Open `DocVault.xcodeproj` in Xcode, select the DocVault scheme and My Mac, then Run. The app shows actual local model availability. Choose Run Synthetic AI Test to generate metadata from the fictional water bill. The output is editable for inspection, and the app does not file documents. Refresh Availability retries the readiness check. There is no cloud fallback or remote model client.
+Open `DocVault.xcodeproj` in Xcode, select the DocVault scheme and My Mac, then Run. The PDF Diagnostic tab shows actual local model availability. Choose Run Synthetic AI Test to generate metadata from the fictional water bill. The output is editable for inspection, and this diagnostic tab does not file documents. The Test Library tab supports explicit local approval and filing. Refresh Availability retries the readiness check. There is no cloud fallback or remote model client.
 
 UI tests: `xcodebuild -project DocVault.xcodeproj -scheme DocVault -destination 'platform=macOS,arch=arm64' -derivedDataPath .local/DerivedData CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO test`. A graphical login session and macOS automation permissions may be needed. See docs/Validation.md for actual results.
 
@@ -27,3 +27,13 @@ Run the app in Xcode. Choose **Choose PDF…**, select a downloaded PDF, inspect
 Text-layer PDFs only; missing-text pages require OCR, which is not implemented yet. Diagnostic limits: 50 MB / 32 pages / 9,000 source characters. Long inputs are rejected without truncation. See docs/PDFDiagnostic.md for actual results and limitations. Keep actual bills and raw diagnostic output outside Git.
 
 For a local command-line test: `swift run --package-path Packages/DocVaultKit docvault-ai-diagnostic /absolute/path/to/bill.pdf`. This prints extracted metadata to the local terminal; do not paste sensitive output into development services.
+
+## Persistent local test library
+
+The default **Test Library** tab imports a verified copy into a recoverable Inbox. Analyze/Reanalyze is optional; edit metadata and choose **Approve & Save** to publish a saved PDF and portable JSON. Manual filing works without AI. Cancel Import retains the staged document under Cancelled; Restore returns it to Inbox. Identical content prompts a cancel/keep-separate choice. Saved Documents reopen after relaunch.
+
+Default sandbox location on this Mac:
+
+`/Users/bill/Library/Containers/local.docvault.app/Data/Library/Application Support/DocVault/LocalTestLibrary/`
+
+The app displays its actual path and provides **Show in Finder**. This is outside Git and iCloud. UI tests use separate UUID-named roots. See docs/LocalTestLibrary.md and docs/PersistentInboxMilestone.md for layout, schema, exact results and interactive steps. AI chooses the name; no naming template is enforced. Existing files are never overwritten.

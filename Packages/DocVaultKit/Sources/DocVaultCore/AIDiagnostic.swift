@@ -49,9 +49,8 @@ public struct MetadataSuggestion: Codable, Equatable, Sendable {
             issues.append("Billing period must be YYYY-MM or absent.")
         }
         if let evidence = billingPeriodEvidence {
-            if evidence.isEmpty || evidence.count > 300 || !source.contains(evidence) {
-                issues.append("Billing-period evidence must be a short verbatim source excerpt.")
-            }
+            let validation = EvidenceValidator.validate(excerpt: evidence, pages: [.init(number: 1, text: source)])
+            if let warning = validation.warning { issues.append(warning) }
         }
         if billingPeriod != nil && billingPeriodEvidence == nil { issues.append("Billing period has no supporting excerpt.") }
         return issues

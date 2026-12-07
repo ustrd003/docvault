@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased — Read-only PDF AI diagnostic
+## Unreleased — Persistent Inbox and local test library
+
+- Added schema v1 document metadata with original provenance, optional dates/amounts, revisions and separate suggested/review-draft/approved fields.
+- Added durable staging, exact-duplicate choices, processing recovery, retries, cancellation/restoration and manual filing.
+- Added verified approval transactions, safe names, UUID collision isolation and saved-document reopening.
+- Added minimal native Inbox/Saved UI with PDF preview and persisted review drafts; retained PDF Diagnostic tab.
+- Recorded AI-independent naming: no mandatory templates, examples illustrative, editable safe extension-preserving names, no invented details, migration titles preserved.
+- Reproduced the earlier evidence issue as whitespace differences; added explicit normalized/unverified statuses and recovery-time revalidation.
+- Added synthetic integrity, recovery, schema, duplicate, evidence and native workflow tests.
+
+## Read-only PDF AI diagnostic
 
 - Added user-selected read-only PDF access and page-aware PDFKit extraction.
 - Generalized the on-device diagnostic to selected PDFs with visible input/evidence validation.

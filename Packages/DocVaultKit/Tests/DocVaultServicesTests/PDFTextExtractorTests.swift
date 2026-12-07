@@ -5,7 +5,7 @@ import Testing
 import DocVaultCore
 @testable import DocVaultServices
 
-private func makePDF(_ texts: [String]) throws -> URL {
+func makePDF(_ texts: [String]) throws -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
     var box = CGRect(x: 0, y: 0, width: 612, height: 792)
     let context = try #require(CGContext(url as CFURL, mediaBox: &box, nil))

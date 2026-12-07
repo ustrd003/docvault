@@ -1,0 +1,23 @@
+{
+  "durationSeconds": 4.517050792,
+  "issues": [],
+  "outcome": "Synthetic checks passed; human review still required.",
+  "provider": "Apple SystemLanguageModel (on-device only)",
+  "readiness": {
+    "isAvailable": true,
+    "message": "On-device model available"
+  },
+  "suggestion": {
+    "billingPeriod": "2026-06",
+    "billingPeriodEvidence": "Billing period: June 2026",
+    "documentType": "Water Bill",
+    "filename": "water_bill_june_2026.pdf",
+    "notebook": "Bills 2026",
+    "summary": "Water usage: 3,000 gallons",
+    "tags": [
+      "Water Usage",
+      "Billing",
+      "Service"
+    ]
+  }
+}

@@ -1,0 +1,394 @@
+import Foundation
+import CryptoKit
+import Darwin
+import DocVaultCore
+
+public struct DuplicateMatch: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let title: String
+    public let status: ProcessingStatus
+}
+
+public struct LibrarySnapshot: Sendable {
+    public let documents: [DocumentMetadata]
+    public let warnings: [String]
+}
+
+public enum LibraryError: Error, LocalizedError, Equatable, Sendable {
+    case unsafePath, unsuitableRoot, unsupportedLibrary, alreadyOpen, closed, missingDocument, invalidState
+    case integrityFailure, staleRevision, destinationExists, invalidMetadata([String]), duplicate([DuplicateMatch])
+    public var errorDescription: String? {
+        switch self {
+        case .unsafePath: "Unsafe path or symbolic link rejected."
+        case .unsuitableRoot: "This folder is not an isolated DocVault test library."
+        case .unsupportedLibrary: "This library version is not supported; its files were preserved."
+        case .alreadyOpen: "This test library is already open in another application instance."
+        case .closed: "The test library is closed."
+        case .missingDocument: "The document is not available."
+        case .invalidState: "This action is not available in the document's current state."
+        case .integrityFailure: "Checksum or file-size verification failed. No document was overwritten."
+        case .staleRevision: "The document changed during processing. Reload it before retrying."
+        case .destinationExists: "A destination already exists. No files were overwritten."
+        case .invalidMetadata(let issues): issues.joined(separator: " ")
+        case .duplicate: "An identical file already exists. Cancel or intentionally retain a separate copy."
+        }
+    }
+}
+
+private struct LibraryManifest: Codable {
+    let schemaVersion: Int
+    let id: UUID
+    let purpose: String
+    let notebooks: [NotebookChoice]?
+}
+
+enum SaveCheckpoint: Sendable { case beforePublication, afterPublication }
+
+/// Single-writer, local-test-only repository. JSON and original bytes are authoritative.
+public actor LocalLibraryStore {
+    public nonisolated let root: URL
+    private var lockDescriptor: Int32
+    private var closed = false
+    private var records: [UUID: DocumentMetadata] = [:]
+    private var warnings: [String] = []
+    private let fault: (@Sendable (SaveCheckpoint) throws -> Void)?
+
+    public static func open(at url: URL) async throws -> LocalLibraryStore {
+        try await open(at: url, fault: nil)
+    }
+    static func open(at url: URL, fault: (@Sendable (SaveCheckpoint) throws -> Void)?) async throws -> LocalLibraryStore {
+        let store = try LocalLibraryStore(root: url, fault: fault)
+        do { try await store.recover(); return store }
+        catch { await store.close(); throw error }
+    }
+
+    private init(root url: URL, fault: (@Sendable (SaveCheckpoint) throws -> Void)?) throws {
+        let fm = FileManager.default
+        if let attributes = try? fm.attributesOfItem(atPath: url.path), attributes[.type] as? FileAttributeType == .typeSymbolicLink {
+            throw LibraryError.unsafePath
+        }
+        let canonical = url.standardizedFileURL.resolvingSymlinksInPath()
+        root = canonical; self.fault = fault
+        if fm.fileExists(atPath: canonical.path) {
+            let names = try fm.contentsOfDirectory(atPath: canonical.path)
+            guard names.isEmpty || names.contains("library.json") else { throw LibraryError.unsuitableRoot }
+        }
+        try fm.createDirectory(at: canonical, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let lockURL = canonical.appendingPathComponent(".writer.lock")
+        let descriptor = Darwin.open(lockURL.path, O_RDWR | O_CREAT | O_NOFOLLOW, 0o600)
+        guard descriptor >= 0 else { throw LibraryError.unsafePath }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { Darwin.close(descriptor); throw LibraryError.alreadyOpen }
+        lockDescriptor = descriptor
+        do {
+            let marker = canonical.appendingPathComponent("library.json")
+            if fm.fileExists(atPath: marker.path) {
+                let values = try marker.resourceValues(forKeys: [.isSymbolicLinkKey])
+                guard values.isSymbolicLink != true else { throw LibraryError.unsafePath }
+                let manifest = try JSONDecoder().decode(LibraryManifest.self, from: Data(contentsOf: marker))
+                guard manifest.schemaVersion == 1, manifest.purpose == "local-test-library" else { throw LibraryError.unsupportedLibrary }
+            } else {
+                let manifest = LibraryManifest(schemaVersion: 1, id: UUID(), purpose: "local-test-library", notebooks: DemoNotebooks.choices)
+                let data = try JSONEncoder().encode(manifest)
+                try data.write(to: marker, options: [.withoutOverwriting])
+            }
+            for name in ["staging", "documents", "transactions"] {
+                let child = canonical.appendingPathComponent(name)
+                if let attr = try? fm.attributesOfItem(atPath: child.path) {
+                    guard attr[.type] as? FileAttributeType == .typeDirectory else { throw LibraryError.unsafePath }
+                } else {
+                    try fm.createDirectory(at: child, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                }
+            }
+        } catch {
+            flock(descriptor, LOCK_UN); Darwin.close(descriptor); lockDescriptor = -1
+            throw error
+        }
+    }
+    deinit { if lockDescriptor >= 0 { flock(lockDescriptor, LOCK_UN); Darwin.close(lockDescriptor) } }
+    public func close() {
+        if !closed { flock(lockDescriptor, LOCK_UN); Darwin.close(lockDescriptor); lockDescriptor = -1; closed = true }
+    }
+    private func checkOpen() throws { if closed { throw LibraryError.closed } }
+
+    /// Checks every existing component; metadata cannot escape the root or redirect through symlinks.
+    func safeURL(_ relative: String) throws -> URL {
+        let parts = relative.split(separator: "/", omittingEmptySubsequences: false)
+        guard !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\\") && !$0.contains(":") && !$0.contains("\0") }) else { throw LibraryError.unsafePath }
+        var url = root
+        let fm = FileManager.default
+        if let attr = try? fm.attributesOfItem(atPath: root.path), attr[.type] as? FileAttributeType == .typeSymbolicLink { throw LibraryError.unsafePath }
+        for part in parts {
+            url.appendPathComponent(String(part))
+            if let attr = try? fm.attributesOfItem(atPath: url.path), attr[.type] as? FileAttributeType == .typeSymbolicLink { throw LibraryError.unsafePath }
+        }
+        return url
+    }
+    private func directory(_ id: UUID, saved: Bool) throws -> URL { try safeURL("\(saved ? "documents" : "staging")/\(id.uuidString)") }
+    private func base(_ record: DocumentMetadata) throws -> String { "\(record.status == .approved ? "documents" : "staging")/\(record.id.uuidString)" }
+    private func readRecord(_ path: String) throws -> DocumentMetadata { try MetadataCodec.decode(Data(contentsOf: safeURL(path))) }
+    private func writeRecord(_ record: DocumentMetadata, at path: String) throws {
+        let url = try safeURL(path)
+        try MetadataCodec.encode(record).write(to: url, options: [.atomic])
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+    private func persistStaged(_ record: DocumentMetadata) throws {
+        try writeRecord(record, at: "staging/\(record.id.uuidString)/metadata.json")
+        records[record.id] = record
+    }
+
+    public static func checksum(of url: URL) throws -> String {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var hash = SHA256()
+        while let data = try file.read(upToCount: 1_048_576), !data.isEmpty { hash.update(data: data) }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+    private func verify(_ record: DocumentMetadata, prefix: String) throws -> URL {
+        let file = try safeURL("\(prefix)/\(record.storedFilePath)")
+        let size = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard size.isRegularFile == true, Int64(size.fileSize ?? -1) == record.fileSize,
+              try Self.checksum(of: file) == record.sha256 else { throw LibraryError.integrityFailure }
+        if let text = record.extractedTextPath { _ = try safeURL("\(prefix)/\(text)") }
+        return file
+    }
+
+    public func snapshot() throws -> LibrarySnapshot {
+        try checkOpen()
+        return .init(documents: records.values.sorted { $0.importedAt > $1.importedAt }, warnings: warnings)
+    }
+    public func document(_ id: UUID) throws -> DocumentMetadata {
+        try checkOpen(); guard let record = records[id] else { throw LibraryError.missingDocument }; return record
+    }
+    public func documentURL(_ id: UUID) throws -> URL {
+        let record = try document(id)
+        return try verify(record, prefix: base(record))
+    }
+    public func extractedText(_ id: UUID) throws -> ExtractedPDF? {
+        let record = try document(id)
+        return try readExtraction(record, prefix: base(record))
+    }
+
+    private func readExtraction(_ record: DocumentMetadata, prefix: String) throws -> ExtractedPDF? {
+        guard let path = record.extractedTextPath else { return nil }
+        let url = try safeURL("\(prefix)/\(path)")
+        guard let hash = record.extractedTextSHA256, try Self.checksum(of: url) == hash else { throw LibraryError.integrityFailure }
+        let extraction = try JSONDecoder().decode(ExtractedPDF.self, from: Data(contentsOf: url))
+        guard !extraction.pages.isEmpty, extraction.pages.count <= 32,
+              extraction.pages.enumerated().allSatisfy({ $0.element.number == $0.offset + 1 }) else { throw LibraryError.invalidMetadata(["Extracted page references are invalid."]) }
+        return extraction
+    }
+    private func revalidateEvidence(_ record: inout DocumentMetadata, prefix: String) {
+        var pages: [SourceTextPage] = []
+        do { pages = try readExtraction(record, prefix: prefix)?.pages ?? [] }
+        catch {
+            let warning = "Extracted text could not be validated. Source excerpts remain unverified; reanalyze or review manually."
+            if !record.reviewWarnings.contains(warning) { record.reviewWarnings.append(warning) }
+        }
+        for index in record.evidence.indices {
+            record.evidence[index].validation = EvidenceValidator.validate(excerpt: record.evidence[index].excerpt,
+                claimedPage: record.evidence[index].claimedPage, pages: pages)
+        }
+    }
+
+    @discardableResult
+    public func importPDF(from url: URL, importSource: String = "filePicker", retainDuplicate: Bool = false) throws -> DocumentMetadata {
+        try checkOpen()
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        guard url.pathExtension.lowercased() == "pdf" else { throw LibraryError.invalidMetadata(["Select a PDF."]) }
+        let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true else { throw LibraryError.unsafePath }
+        guard let size = values.fileSize, size <= 50 * 1024 * 1024 else { throw PDFExtractionError.oversized }
+        let hash = try Self.checksum(of: url)
+        let matches = records.values.filter { $0.sha256 == hash }.map { DuplicateMatch(id: $0.id, title: $0.displayTitle, status: $0.status) }
+        if !retainDuplicate, !matches.isEmpty { throw LibraryError.duplicate(matches) }
+        var record = DocumentMetadata(originalFilename: url.lastPathComponent, sourceFormat: "pdf", fileSize: Int64(size), sha256: hash, importSource: importSource)
+        let folder = try directory(record.id, saved: false)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        // Persist intent before copying; an interrupted import remains visible and recoverable.
+        try persistStaged(record)
+        do {
+            let incoming = try safeURL("staging/\(record.id.uuidString)/incoming.pdf")
+            try FileManager.default.copyItem(at: url, to: incoming)
+            guard try Self.checksum(of: incoming) == hash, try Self.checksum(of: url) == hash else { throw LibraryError.integrityFailure }
+            let original = try safeURL("staging/\(record.id.uuidString)/original.pdf")
+            try FileManager.default.moveItem(at: incoming, to: original)
+            _ = try verify(record, prefix: "staging/\(record.id.uuidString)")
+            record.status = .readyForAnalysis; record.recordRevision()
+            try persistStaged(record)
+            return record
+        } catch {
+            record.status = .failed; record.failureCode = "import-copy-failed"; record.recordRevision()
+            try? persistStaged(record)
+            throw error
+        }
+    }
+
+    public func beginProcessing(_ id: UUID) throws -> UUID {
+        var record = try document(id)
+        guard [.readyForAnalysis, .awaitingReview, .failed].contains(record.status) else { throw LibraryError.invalidState }
+        _ = try documentURL(id)
+        record.status = .processing; record.failureCode = nil; record.recordRevision()
+        try persistStaged(record); return record.revision.id
+    }
+    public func saveExtraction(_ id: UUID, extraction: ExtractedPDF, token: UUID) throws -> UUID {
+        var record = try processingRecord(id, token: token)
+        let data = try JSONEncoder().encode(extraction)
+        try data.write(to: safeURL("staging/\(id.uuidString)/extracted-text.json"), options: [.atomic])
+        record.extractedTextPath = "extracted-text.json"
+        record.extractedTextSHA256 = try Self.checksum(of: safeURL("staging/\(id.uuidString)/extracted-text.json"))
+        record.recordRevision(); try persistStaged(record)
+        return record.revision.id
+    }
+    private func processingRecord(_ id: UUID, token: UUID) throws -> DocumentMetadata {
+        let record = try document(id)
+        guard record.status == .processing, record.revision.id == token else { throw LibraryError.staleRevision }
+        return record
+    }
+    public func finishProcessing(_ id: UUID, report: DiagnosticReport, token: UUID) throws {
+        var record = try processingRecord(id, token: token)
+        record.reviewWarnings = report.issues
+        record.aiProvider = .init(name: report.provider, onDevice: true, generatedAt: report.suggestion == nil ? nil : Date(), durationSeconds: report.durationSeconds)
+        if let value = report.suggestion {
+            record.suggested = .init(filename: value.filename, title: (value.filename as NSString).deletingPathExtension,
+                documentType: value.documentType, billingPeriod: value.billingPeriod,
+                notebookID: DemoNotebooks.choices.first { $0.name == value.notebook }?.id, tags: value.tags, summary: value.summary)
+            let pages = try extractedText(id)?.pages ?? []
+            record.evidence = [.init(field: "billingPeriod", excerpt: value.billingPeriodEvidence,
+                disposition: value.billingPeriod == nil ? .missing : .inferred, pages: pages)]
+            // Reanalysis never silently replaces a user's existing review draft.
+            record.status = .awaitingReview
+        } else if !report.readiness.isAvailable {
+            record.status = .awaitingReview
+            record.reviewWarnings.append("Local AI unavailable. Review and file manually, or retry later.")
+        } else {
+            record.status = .failed; record.failureCode = "ai-processing-failed"
+            record.reviewWarnings.append("AI processing did not return suggestions. Retry or file manually.")
+        }
+        record.recordRevision(); try persistStaged(record)
+    }
+    public func failProcessing(_ id: UUID, code: String, token: UUID) throws {
+        var record = try processingRecord(id, token: token)
+        record.status = .failed; record.failureCode = code
+        record.reviewWarnings = [code == "ocr-required" ? "Some pages have no extracted text. OCR is not implemented; manual filing is available." : "Processing failed. Retry or file manually; the staged original is preserved."]
+        record.recordRevision(); try persistStaged(record)
+    }
+    public func saveDraft(_ id: UUID, draft: FilingMetadata) throws {
+        var record = try document(id)
+        guard ![.approved, .cancelled, .processing].contains(record.status) else { throw LibraryError.invalidState }
+        record.reviewDraft = draft; record.recordRevision(); try persistStaged(record)
+    }
+    public func cancel(_ id: UUID) throws {
+        var record = try document(id)
+        guard ![.approved, .processing].contains(record.status) else { throw LibraryError.invalidState }
+        record.status = .cancelled; record.recordRevision(); try persistStaged(record)
+    }
+    public func restore(_ id: UUID) throws {
+        var record = try document(id)
+        guard record.status == .cancelled else { throw LibraryError.invalidState }
+        record.status = .readyForAnalysis; record.recordRevision(); try persistStaged(record)
+    }
+
+    @discardableResult
+    public func approve(_ id: UUID, fields: FilingMetadata, expectedRevision: UUID) throws -> DocumentMetadata {
+        var record = try document(id)
+        guard record.revision.id == expectedRevision else { throw LibraryError.staleRevision }
+        guard [.readyForAnalysis, .awaitingReview, .failed].contains(record.status) else { throw LibraryError.invalidState }
+        guard fields.validationIssues.isEmpty else { throw LibraryError.invalidMetadata(fields.validationIssues) }
+        let source = try documentURL(id)
+        let destination = try directory(id, saved: true)
+        guard !FileManager.default.fileExists(atPath: destination.path) else { throw LibraryError.destinationExists }
+        let transactionID = UUID()
+        let transactionPrefix = "transactions/\(transactionID.uuidString)"
+        let transaction = try safeURL(transactionPrefix)
+        try FileManager.default.createDirectory(at: transaction, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        var approved = fields
+        approved.filename = FilenamePolicy.sanitize(fields.filename, fileExtension: record.sourceFormat)
+        approved.tags = fields.tags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        revalidateEvidence(&record, prefix: "staging/\(id.uuidString)")
+        // UUID directories separate identical basenames; copyItem and directory publication never replace existing files.
+        let target = try safeURL("\(transactionPrefix)/\(approved.filename)")
+        try FileManager.default.copyItem(at: source, to: target)
+        record.approved = approved; record.status = .approved; record.storedFilePath = approved.filename
+        record.failureCode = nil; record.recordRevision()
+        if let path = record.extractedTextPath {
+            try FileManager.default.copyItem(at: safeURL("staging/\(id.uuidString)/\(path)"), to: safeURL("\(transactionPrefix)/\(path)"))
+        }
+        _ = try verify(record, prefix: transactionPrefix)
+        try writeRecord(record, at: "\(transactionPrefix)/metadata.json")
+        try fault?(.beforePublication)
+        try FileManager.default.moveItem(at: transaction, to: destination)
+        try fault?(.afterPublication)
+        records[id] = record
+        // Keep the staged original as a recoverable copy. Canonical approved metadata lives under documents/.
+        var staged = record; staged.storedFilePath = "original.pdf"
+        do { try writeRecord(staged, at: "staging/\(id.uuidString)/metadata.json") }
+        catch { warnings.append("Filed document \(id.uuidString) is intact; its staging record needs reconciliation on restart.") }
+        return record
+    }
+
+    private func entries(_ folder: String) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: safeURL(folder).path).sorted()
+    }
+    private func recover() throws {
+        try checkOpen()
+        // Only transactions with approval metadata and verified bytes can be published.
+        for entry in try entries("transactions") {
+            guard UUID(uuidString: entry) != nil else { warnings.append("Unrecognized transaction retained."); continue }
+            let prefix = "transactions/\(entry)"
+            do {
+                let record = try readRecord("\(prefix)/metadata.json")
+                guard record.status == .approved, let approved = record.approved,
+                      approved.filename == record.storedFilePath, approved.filename == FilenamePolicy.sanitize(approved.filename, fileExtension: record.sourceFormat) else { throw LibraryError.invalidState }
+                _ = try verify(record, prefix: prefix)
+                let target = try directory(record.id, saved: true)
+                if FileManager.default.fileExists(atPath: target.path) {
+                    let saved = try readRecord("documents/\(record.id.uuidString)/metadata.json")
+                    guard saved.revision.id == record.revision.id, saved.sha256 == record.sha256 else { throw LibraryError.destinationExists }
+                } else {
+                    let staged = try readRecord("staging/\(record.id.uuidString)/metadata.json")
+                    guard staged.sha256 == record.sha256, staged.revision.id == record.revision.parentID,
+                          [.readyForAnalysis, .awaitingReview, .failed].contains(staged.status) else { throw LibraryError.staleRevision }
+                    try FileManager.default.moveItem(at: safeURL(prefix), to: target)
+                    warnings.append("Completed an interrupted approved save for \(record.id.uuidString).")
+                }
+            } catch { warnings.append("An incomplete or conflicting save transaction was retained for review: \(entry).") }
+        }
+        for entry in try entries("documents") {
+            guard let id = UUID(uuidString: entry) else { warnings.append("Unrecognized saved directory retained."); continue }
+            do {
+                var record = try readRecord("documents/\(entry)/metadata.json")
+                guard record.id == id, record.status == .approved, let approved = record.approved,
+                      approved.filename == record.storedFilePath,
+                      approved.filename == FilenamePolicy.sanitize(approved.filename, fileExtension: record.sourceFormat) else { throw LibraryError.invalidState }
+                _ = try verify(record, prefix: "documents/\(entry)")
+                revalidateEvidence(&record, prefix: "documents/\(entry)")
+                records[id] = record
+            } catch { warnings.append("Saved record \(entry) could not be validated; files were preserved and not shown as filed.") }
+        }
+        for entry in try entries("staging") {
+            guard let id = UUID(uuidString: entry) else { warnings.append("Unrecognized staging directory retained."); continue }
+            if records[id] != nil { continue }
+            do {
+                var record = try readRecord("staging/\(entry)/metadata.json")
+                guard record.id == id, record.storedFilePath == "original.pdf" else { throw LibraryError.invalidState }
+                do {
+                    _ = try verify(record, prefix: "staging/\(entry)")
+                    if record.status == .processing || record.status == .pendingImport {
+                        record.status = .readyForAnalysis; record.failureCode = nil
+                        record.reviewWarnings.append("Interrupted processing recovered. Analyze again or file manually.")
+                        record.recordRevision(); try persistStaged(record)
+                    } else if record.status == .approved {
+                        record.status = .failed; record.failureCode = "approved-publication-missing"; record.recordRevision(); try persistStaged(record)
+                    }
+                } catch {
+                    record.status = .failed; record.failureCode = "staged-integrity-or-copy-failure"
+                    record.reviewWarnings = ["The staged copy is incomplete or fails integrity checks. Reimport the original; existing staging files were retained."]
+                    record.recordRevision(); try persistStaged(record)
+                }
+                revalidateEvidence(&record, prefix: "staging/\(entry)")
+                records[id] = record
+            } catch { warnings.append("Staged record \(entry) could not be decoded safely; files were preserved.") }
+        }
+    }
+}

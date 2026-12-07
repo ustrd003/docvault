@@ -1,13 +1,39 @@
-# Data model (design unless explicitly implemented)
+# Metadata schema v1
 
-Library: UUID, schemaVersion, displayName and storage role. Notebook/stack: UUID, parentID, node kind, name, icon, color, sort mode/order, archived flag. Reject cycles. Names are mutable; references use IDs. Tags likewise have stable IDs.
+Implemented in DocVaultCore/DocumentMetadata.swift. JSON is portable and authoritative alongside original bytes. Document identity and revision identity are UUIDs, never names or paths. Timestamp JSON uses UTC ISO 8601 at whole-second precision; revision UUIDs distinguish updates within the same second.
 
-Document: UUID, schemaVersion, revisionID, parentRevisionIDs, notebookID, title, approved metadata, originals/resources, source provenance, originalFilename, SHA-256, import timestamp and distinct document date/billing-period values. Monetary amounts require decimal + currency; absent values are absent. Future revisions must preserve history and detect concurrent ancestry.
+| JSON field | Meaning |
+|---|---|
+| schemaVersion | Currently 1; unsupported versions are rejected and preserved |
+| id | Stable document UUID |
+| originalFilename | Original source basename, unchanged by AI or user filing edits |
+| sourceFormat | pdf in this milestone; preserved output extension is .pdf |
+| fileSize, sha256 | Original byte size and lowercase SHA-256 |
+| importSource, importedAt | Capture mechanism and import timestamp, distinct from document date |
+| createdAt, modifiedAt | Record timestamps |
+| revision | UUID, parentID and monotonic number; ancestry information, not a full revision history |
+| status | pendingImport, readyForAnalysis, processing, awaitingReview, approved, failed, cancelled |
+| storedFilePath | Relative original.pdf in staging; descriptive approved basename in documents/ |
+| extractedTextPath, extractedTextSHA256 | Optional page-text JSON derivative and its checksum |
+| suggested | Optional original AI proposal; never replaced by human draft edits |
+| reviewDraft | Optional human review draft, persisted as edits are committed by the UI |
+| approved | Optional fields explicitly approved for filing; populated only during approval publication |
+| aiProvider | Name, onDevice, optional generatedAt and durationSeconds; no invented model version |
+| evidence | Field, optional original excerpt/claimed page, disposition and validation result |
+| reviewWarnings, failureCode | Review/recovery diagnostics without content-bearing log messages |
 
-Suggestion: provider, generation timestamp, unapproved fields, validation issues and evidence. Evidence has optional page (1-based), verbatim excerpt, explicit/inferred disposition, missing/ambiguous status; never an invented score. Page/excerpt claims must be checked against extraction. A successful structural check is not factual approval.
+Each suggested/reviewDraft/approved group is FilingMetadata: filename, optional title/type/documentDate/billingPeriod/notebookID/merchant/amount/summary, and tags. Suggested and approved filenames/notebook IDs/tags are therefore separately addressable in JSON. Empty optional values remain absent; no guessed dates, merchants or amounts are introduced. The initial model provider still generates the original diagnostic fields; merchant, amount and document date may be entered manually.
 
-ImportJob: UUID, schemaVersion, staged resource references/checksums, source information, state, timestamps, attempt count, safe error code, optional suggestion and approvedDocumentID. States: pending → extracting → awaitingAI → processingAI → awaitingReview → approved; manual mode may go from extraction to review. Nonterminal states may fail/cancel. Failed jobs retain data and resumable checkpoint; restart during active work returns to a retryable checkpoint. Approved publication must be idempotent; never publish twice after a crash. Cancelled items have explicit retention/cleanup rules still to be decided; no silent deletion.
+DocumentDate stores a value string and precision (year, month or day); validate actual calendar dates, never fill missing month/day. Billing period is an optional YYYY-MM and must not be confused with import/statement/due dates. MonetaryAmount uses a decimal string to avoid binary floating-point loss, plus an optional three-letter currency code. Notebook references are optional UUIDs; the current UI explicitly offers only test choices. Full user-defined notebook/tag management is deferred.
 
-Duplicate classification: same hash = identical bytes; same filename/different hash = collision; rescans = possible semantic match; revisions = related but distinct content. Only exact detection is initially required. User choice must determine whether to retain/link/revise; never discard silently.
+Extracted text is separate JSON with numbered page/text pairs. Evidence validation reports exact text match, whitespace-normalized match, unverified or missing, with matching page numbers. A text match is not factual verification of a field. Claimed-page mismatch remains unverified; paraphrase is never silently rewritten as a quote. Verification is recomputed against the checksummed derivative on recovery rather than trusted from cached JSON flags.
 
-Steps 1–3 implement only AI diagnostic value types, validation and provider boundaries. Document persistence and the import state machine are specified here, not implemented prematurely.
+## Evolution
+
+Schema version is checked before full decoding. Unknown versions, malformed records, unsafe paths and invalid hashes remain on disk with visible warnings, not rewritten or silently discarded. Add optional fields compatibly within v1; incompatible structural changes require an explicit version and migration with preserved backups and round-trip fixtures. Unknown extra v1 fields are not guaranteed to survive an edit by this initial decoder; future extensions that require retention must use a new version. No production migration is performed.
+
+## Lifecycle
+
+Import intent is persisted as pendingImport before copying. Verified staging becomes readyForAnalysis. Analyze persists processing before extraction/generation; success becomes awaitingReview. AI unavailable permits awaitingReview/manual filing, while extraction or generation failure becomes failed and can be retried. Reanalysis preserves a human draft until Use Latest AI Suggestions is chosen. Manual approval is allowed from readyForAnalysis, awaitingReview or failed, provided original bytes verify and editable fields validate.
+
+Approval creates a verified transaction, then publishes approved metadata and bytes together into documents/<UUID>/. The staged original is retained; saved records are canonical. Interrupted processing resets to readyForAnalysis on restart. Partial imports become failed with copies retained. Cancelled retains all staged resources and can be restored. No permanent deletion UI or automatic filing exists.

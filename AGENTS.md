@@ -2,7 +2,9 @@
 
 Authoritative record: docs/Requirements.md, docs/ArchitectureDecisions.md and docs/Roadmap.md. Read these before changing scope. Update documentation and CHANGELOG.md with implementation milestones.
 
-Sprint 1 Steps 1–3 are complete. Current user-authorized follow-up: read-only local PDF selection, existing-text extraction and on-device AI testing with a supplied redacted bill. AI chooses appropriate descriptive filenames without a prescribed naming convention. Keep supplied PDFs, extracted text and AI results outside Git; use synthetic PDFs in automated tests. OCR, persistent storage/Inbox and approval/filing remain out of scope.
+Current authorized milestone: persistent versioned metadata, recoverable Inbox, isolated local test storage, SHA-256 duplicates/integrity, approval/save/reopen and evidence validation. Preserve the working PDF diagnostic. AI independently proposes descriptive filenames; examples are illustrative, no mandatory naming convention. Keep original filename and original bytes; approved names are editable, extension-preserving and sanitized. Do not automatically file or discard documents. Stop after this milestone for review.
+
+Default storage is the sandbox Application Support/DocVault/LocalTestLibrary, outside Git and iCloud. Native UI tests use separate UUID-named test roots. Use synthetic fixtures for tests; never commit supplied bills, extracted text or generated personal metadata. OCR, production iCloud/sharing, ENEX migration, scanners/watch folders, search, full notebook management, rich editing and mobile apps remain out of scope.
 
 Approved: SwiftUI/AppKit, one Xcode project, one local Swift package (DocVaultCore and DocVaultServices), macOS 26 minimum subject to compilation, no external dependencies, SystemLanguageModel on-device only, portable versioned JSON, UUID identities, SHA-256, local rebuildable FTS5, separate suggested/approved metadata, private staging and persistent import lifecycle.
 

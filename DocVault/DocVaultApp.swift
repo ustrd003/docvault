@@ -5,10 +5,15 @@ import DocVaultServices
 
 @main
 struct DocVaultApp: App {
+    @StateObject private var library = LibraryViewModel()
+    @State private var selectedTab = ProcessInfo.processInfo.arguments.contains("--pdf-diagnostic") ? 1 : 0
     var body: some Scene {
         WindowGroup {
-            DiagnosticView()
-                .frame(minWidth: 760, minHeight: 640)
+            TabView(selection: $selectedTab) {
+                LibraryView(model: library).tabItem { Label("Test Library", systemImage: "tray") }.tag(0)
+                DiagnosticView().tabItem { Label("PDF Diagnostic", systemImage: "doc.text.magnifyingglass") }.tag(1)
+            }
+            .frame(minWidth: 920, minHeight: 760)
         }
     }
 }
