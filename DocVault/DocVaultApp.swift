@@ -27,6 +27,7 @@ struct DocVaultApp: App {
         Window("Fictional Demonstration Library", id: "demonstration") {
             LibraryView(model: demonstration).frame(minWidth: 720, minHeight: 480).modifier(WorkspaceAppearance())
         }.defaultSize(width: 1320, height: 860).windowResizability(.contentMinSize)
+        Window("ENEX Inspection", id: "enex-inspection") { ENEXInspectionWorkspace().modifier(WorkspaceAppearance()) }.defaultSize(width: 960, height: 740)
         Settings { WorkspaceSettings(model: ProcessInfo.processInfo.arguments.contains("--demonstration") ? demonstration : library) }
     }
 }
@@ -37,6 +38,7 @@ struct WorkspaceCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     var body: some Commands {
         CommandGroup(after: .newItem) {
+            Button("Inspect ENEX Files…") { openWindow(id: "enex-inspection") }
             Button("New Notebook…") { newNotebook?() }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(newNotebook == nil)
         }
         CommandGroup(after: .sidebar) {

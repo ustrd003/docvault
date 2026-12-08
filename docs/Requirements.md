@@ -224,3 +224,7 @@ V0.2 is accepted/closed at fa0db35; prior incomplete checks remain retained. Not
 Provide a persistent UUID tag catalog; native create/rename/merge/delete, chip autocomplete, collapsible searchable Tags sidebar/counts, Any/All filters and explicitly confirmed assignment/removal on selected documents. Confirm global operations with affected counts. Deleting tags never deletes documents. Conservatively preserve exact legacy spellings/associations; normalize case-insensitive uniqueness for new names. Preserve unrelated metadata, original bytes, document identities and revision history. Interrupted multi-document changes must be recoverable with accurate partial reporting.
 
 AI receives bounded pinned existing-tag vocabulary within existing context limits and requests, may propose new tags, and must not create them automatically. Review distinguishes existing/proposed tags. No nested tags, colors, smart collections, migration, sharing or remote functionality is included.
+
+## V0.4.1 — Read-only ENEX discovery
+
+Inspect multiple selected exports without importing or changing the library. Report notes/dates/attributes, tags/associations, inert ENML, resource sizes/types/names, content classifications and malformed/unsupported/special content. Disable external entities/fetching and active rendering; use bounded streaming/spooled inspection and explicit limits. Preserve source files and keep personal results outside Git. Proposed migration preservation/mapping and focused evidence: [ENEXInspection.md](ENEXInspection.md). No migration engine is implemented.

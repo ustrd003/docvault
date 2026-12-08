@@ -1,5 +1,11 @@
 # Changelog
 
+## V0.4.1 — ENEX Discovery and Inspection
+
+- Add read-only streaming ENEX inspection and a native File-menu workspace with paged notes, inert ENML, tags, resource sizes/classifications and migration warnings. No library writes, resource fetching, OCR or AI.
+- Reject unsafe entities, report unsupported/truncated content, and keep inspection state private and temporary. Document proposed migration mapping and limits in ENEXInspection.md; engine remains deferred.
+- Three focused synthetic tests and final Debug build passed; isolated native check and one screenshot captured. Source and 89 existing library files remained unchanged. Prior incomplete validation retained.
+
 ## Official application icon
 
 - Adopt supplied DocVault-AppIcon.png, retaining the unchanged 1024 × 1024 transparent master for future iOS/iPadOS assets. Generate all ten macOS AppIcon size/scale slots without cropping or artwork changes.

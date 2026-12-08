@@ -124,3 +124,9 @@ These decisions clarify future architectural compatibility only; they do not aut
 |---|---|---|
 | 062 | Implemented | Portable UUID tag authority with exact legacy spellings and parallel optional document tag IDs. Normalize uniqueness only for new names; retain ambiguous legacy variants. Marker version 2 rejects old writers. No PDF moves or content changes. |
 | 063 | Implemented | Durable tag-only before/after journal, atomic per-record writes and idempotent roll-forward recovery; block competing metadata writes while pending. Retain completed plans privately. Pin bounded tag vocabulary and revision into existing combined prompts/checkpoint compatibility; proposals require explicit approval. No distributed transaction or undo UI. |
+
+## V0.4.1 — ENEX inspection boundary
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 064 | Implemented | Standalone read-only service uses Foundation streaming XML, disabled external resolution, explicit entity rejection, incremental attachment size counting and private per-note temporary records. Parse ENML after the outer XML pass; show inert source only. Native paged inspection has no store dependency. Explicit caps/unsupported warnings prevent implying complete migration readiness; preservation mapping and limits are in ENEXInspection.md. No migration engine, new dependency or library schema change. |

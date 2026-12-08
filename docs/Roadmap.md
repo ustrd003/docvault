@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current state: V0.3.1 accepted at `eec2420`; V0.3.2 Advanced Tag Management implemented and awaiting review. Previous incomplete UI/accessibility findings remain retained. See UI-Design.md for focused validation and DataModel.md for compatibility/recovery. Later milestones remain gated.
+Current state: application icon accepted at `7ae27fd`; V0.4.1 read-only ENEX Discovery and Inspection is implemented and awaiting review. See [ENEXInspection.md](ENEXInspection.md) for mapping, limits and focused validation. Previous incomplete UI/accessibility findings remain retained. Migration engine and later milestones remain gated.
 
 | Priority | Item | Status / gate |
 |---|---|---|
@@ -10,7 +10,7 @@ Current state: V0.3.1 accepted at `eec2420`; V0.3.2 Advanced Tag Management impl
 | P1 | Persistent Inbox model, versioned metadata and safe storage | Implemented locally; see PersistentInboxMilestone.md |
 | P1 | PDF text diagnostic / full import and OCR | Persistent PDF picker and page-level OCR implemented; see OCRMilestone.md |
 | P1 | Editable review, approval, save, hashes and reopen | Implemented for local PDF test library; production use remains gated |
-| P1 | Representative ENEX validation | Early risk experiment; sample authorization needed |
+| P1 | ENEX discovery and inspection | V0.4.1 synthetic read-only inspection implemented; real-export feasibility and migration engine require separate authorization |
 | P1 | Two-account iCloud experiment | Early risk experiment; setup authorization needed |
 | P2 | Human-readable storage/export comparison | Before production layout decision |
 | P2 | Reproducible demo-library create/reset tooling | Initial isolated five-PDF creation implemented; reset deferred |

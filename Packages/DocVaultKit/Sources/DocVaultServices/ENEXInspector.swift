@@ -1,0 +1,195 @@
+import Foundation
+#if canImport(FoundationXML)
+import FoundationXML
+#endif
+
+public struct ENEXResource: Codable, Sendable {
+    public var mime = "", filename = "", attributes: [String:String] = [:]
+    public var decodedBytes = 0
+    public var warnings: [String] = []
+}
+public struct ENEXNote: Codable, Sendable, Identifiable {
+    public var id: Int
+    public var title = "", created = "", updated = "", enml = ""
+    public var attributes: [String:String] = [:], tags: [String] = [], resources: [ENEXResource] = []
+    public var classifications: [String] = [], warnings: [String] = []
+}
+public struct ENEXInspection: Sendable {
+    public let sourceName: String, exportBytes: Int64, noteCount: Int
+    public let attributes: [String:String], tags: [String:Int], warnings: [String]
+    public let directory: URL
+    public func note(_ index: Int) throws -> ENEXNote {
+        try JSONDecoder().decode(ENEXNote.self, from: Data(contentsOf: directory.appendingPathComponent("\(index).json")))
+    }
+    public func removeTemporaryResults() { try? FileManager.default.removeItem(at: directory) }
+}
+public enum ENEXInspectionError: Error, LocalizedError {
+    case invalid(String)
+    public var errorDescription: String? { if case .invalid(let message) = self { return message }; return nil }
+}
+
+/// No library dependency, attachment materialization, HTML rendering or network access.
+public enum ENEXInspector {
+    public static func inspect(_ source: URL, cancelled: @escaping @Sendable () -> Bool = { false }) throws -> ENEXInspection {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("DocVault-ENEX-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        do {
+            // Bounded preflight also catches declarations that Foundation silently skips under .never.
+            guard let check = InputStream(url: source) else { throw ENEXInspectionError.invalid("Cannot read export.") }
+            check.open(); defer { check.close() }
+            var buffer = [UInt8](repeating: 0, count: 32768), tail = Data()
+            while true {
+                if cancelled() { throw ENEXInspectionError.invalid("Inspection cancelled.") }
+                let length = check.read(&buffer, maxLength: buffer.count)
+                if length < 0 { throw check.streamError ?? ENEXInspectionError.invalid("Export read failed.") }
+                if length == 0 { break }
+                let bytes = Data(buffer.prefix(length))
+                if bytes.contains(0) { throw ENEXInspectionError.invalid("NUL bytes / UTF-16 or UTF-32 XML are unsupported; provide a UTF-8 ENEX export.") }
+                tail.append(bytes)
+                if tail.range(of: Data("<!ENTITY".utf8)) != nil { throw ENEXInspectionError.invalid("Custom XML entity declarations are unsupported for safe inspection.") }
+                tail = Data(tail.suffix(8))
+            }
+            guard let stream = InputStream(url: source) else { throw ENEXInspectionError.invalid("Cannot read export.") }
+            let delegate = ENEXDelegate(directory: directory, cancelled: cancelled)
+            let parser = XMLParser(stream: stream)
+            parser.shouldResolveExternalEntities = false
+            parser.externalEntityResolvingPolicy = .never
+            parser.delegate = delegate
+            let parsed = parser.parse()
+            if let error = delegate.failure { throw error }
+            guard parsed, delegate.rootSeen else { throw ENEXInspectionError.invalid("Malformed ENEX at line \(parser.lineNumber): \(parser.parserError?.localizedDescription ?? "expected en-export root"). No complete inspection is available.") }
+            // Foundation XMLParser cannot parse ENML reentrantly inside an outer-parser callback.
+            for index in 0..<delegate.count {
+                if cancelled() { throw ENEXInspectionError.invalid("Inspection cancelled.") }
+                let url = directory.appendingPathComponent("\(index).json")
+                let note = try JSONDecoder().decode(ENEXNote.self, from: Data(contentsOf: url))
+                try JSONEncoder().encode(delegate.annotate(note)).write(to: url, options: .atomic)
+            }
+            return ENEXInspection(sourceName: source.lastPathComponent, exportBytes: (try source.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0, noteCount: delegate.count, attributes: delegate.exportAttributes, tags: delegate.tags, warnings: delegate.warnings, directory: directory)
+        } catch { try? FileManager.default.removeItem(at: directory); throw error }
+    }
+}
+private final class ENEXDelegate: NSObject, XMLParserDelegate {
+    let directory: URL, cancelled: @Sendable () -> Bool
+    var count = 0, rootSeen = false, exportAttributes: [String:String] = [:], tags: [String:Int] = [:], warnings: [String] = []
+    var failure: Error?, path: [String] = [], text = "", textBytes = 0, textTruncated = false
+    var noteTextBytes = 0, noteElements = 0
+    var note: ENEXNote?, resource: ENEXResource?, encoded = "", paddingSeen = false
+    let textLimit = 2_097_152
+    init(directory: URL, cancelled: @escaping @Sendable () -> Bool) { self.directory = directory; self.cancelled = cancelled }
+    func stop(_ parser: XMLParser, _ message: String) { failure = ENEXInspectionError.invalid(message); parser.abortParsing() }
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String:String]) {
+        if cancelled() { stop(parser, "Inspection cancelled."); return }
+        if path.isEmpty { guard name == "en-export" else { stop(parser, "Expected an en-export root."); return }; rootSeen = true; exportAttributes = attributes }
+        path.append(name); text = ""; textBytes = 0; textTruncated = false
+        if path.count > 64 { stop(parser, "XML nesting exceeds the inspection limit."); return }
+        if name == "note", path == ["en-export", "note"] { note = ENEXNote(id: count); noteTextBytes = 0; noteElements = 0 }
+        if note != nil { noteElements += 1; if noteElements > 100000 { stop(parser, "Note exceeds the 100,000 XML element inspection limit."); return } }
+        if name == "resource", path == ["en-export", "note", "resource"] {
+            guard (note?.resources.count ?? 0) < 10000 else { stop(parser, "Too many resources in one note."); return }
+            resource = ENEXResource()
+        }
+        if name == "data", resource != nil {
+            encoded = ""; paddingSeen = false
+            if attributes["encoding"] != "base64" { resource?.warnings.append("Unsupported resource encoding; decoded size unavailable.") }
+            for (key,value) in attributes { resource?.attributes["data.\(key)"] = value }
+            resource?.attributes["data.encoding"] = attributes["encoding"] ?? "missing"
+        }
+    }
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if cancelled() { stop(parser, "Inspection cancelled."); return }
+        if path.last == "data", resource != nil { decode(string, parser: parser); return }
+        noteTextBytes += string.utf8.count
+        if noteTextBytes > 8_388_608 { stop(parser, "Note text/metadata exceeds the 8 MiB inspection limit."); return }
+        let room = textLimit - textBytes
+        if string.utf8.count <= room { text += string; textBytes += string.utf8.count } else { text += String(decoding: string.utf8.prefix(max(0,room)), as: UTF8.self); textTruncated = true; textBytes = textLimit }
+    }
+    func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) { self.parser(parser, foundCharacters: String(decoding: CDATABlock, as: UTF8.self)) }
+    func decode(_ string: String, parser: XMLParser) {
+        guard resource?.attributes["data.encoding"] == "base64" else { return }
+        for c in string {
+            if c.isWhitespace { continue }
+            if paddingSeen { if resource?.warnings.contains("Malformed base64 resource.") == false { resource?.warnings.append("Malformed base64 resource.") }; continue }
+            encoded.append(c)
+            if encoded.count == 4 {
+                if let bytes = Data(base64Encoded: encoded) { resource?.decodedBytes += bytes.count }
+                else if resource?.warnings.contains("Malformed base64 resource.") == false { resource?.warnings.append("Malformed base64 resource.") }
+                if encoded.contains("=") { paddingSeen = true }; encoded = ""
+            }
+        }
+    }
+    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+        defer { if !path.isEmpty { path.removeLast() }; text = ""; textBytes = 0; textTruncated = false }
+        if textTruncated { note?.warnings.append("\(name) exceeds 2 MiB; inspection text is truncated. Source remains authoritative.") }
+        if path == ["en-export", "note", "resource", "data"] {
+            if !encoded.isEmpty { resource?.warnings.append("Incomplete base64 resource.") }
+        } else if path == ["en-export", "note", "resource", "mime"] { resource?.mime = text }
+        else if path.contains("resource-attributes"), name != "resource-attributes" {
+            resource?.attributes[name] = text
+            if name == "file-name" { resource?.filename = text }
+        } else if path == ["en-export", "note", "resource"] {
+            if var r = resource { if r.mime.isEmpty { r.warnings.append("Missing MIME type.") }; if r.decodedBytes == 0 { r.warnings.append("Empty, missing or undecodable resource data.") }; note?.resources.append(r) }; resource = nil
+        } else if path == ["en-export", "note"] { finish(parser) }
+        else if path == ["en-export", "note", name] {
+            switch name {
+            case "title": note?.title = text
+            case "created": note?.created = text
+            case "updated": note?.updated = text
+            case "content": note?.enml = text
+            case "tag":
+                guard (note?.tags.count ?? 0) < 10000 else { stop(parser, "Too many tag associations in one note."); return }
+                note?.tags.append(text)
+                        case "note-attributes": break
+            default: note?.warnings.append("Unsupported note element: \(name).")
+            }
+        } else if path.contains("note-attributes"), name != "note-attributes" { note?.attributes[name] = text }
+        else if path.count == 4 && path.contains("resource") && name != "resource-attributes" { resource?.warnings.append("Unsupported resource element: \(name).") }
+        else if path.count == 2 && name != "note" { if warnings.count < 100 { warnings.append("Unsupported export element: \(name).") } }
+    }
+    func finish(_ parser: XMLParser) {
+        guard var n = note else { return }
+        if n.title.isEmpty { n.warnings.append("Missing title.") }
+        if n.enml.isEmpty { n.warnings.append("Missing ENML content.") }
+        for (label,value) in [("created",n.created),("updated",n.updated)] {
+            if value.count != 16 || value.last != "Z" || value.dropLast().contains(where: { !$0.isNumber && $0 != "T" }) { n.warnings.append("Missing or nonstandard \(label) timestamp: \(value).") }
+        }
+        for tag in Set(n.tags) {
+            if tags[tag] != nil || tags.count < 10000 { tags[tag,default:0] += 1 }
+            else if !warnings.contains("Unique-tag summary capped at 10,000; note records retain associations.") { warnings.append("Unique-tag summary capped at 10,000; note records retain associations.") }
+        }
+        do { try JSONEncoder().encode(n).write(to: directory.appendingPathComponent("\(count).json"), options: .atomic); count += 1 }
+        catch { failure = error; parser.abortParsing() }
+        note = nil
+    }
+    func annotate(_ input: ENEXNote) -> ENEXNote {
+        var n = input
+        let markup = ENMLDelegate(); let contentParser = XMLParser(data: Data(n.enml.utf8)); contentParser.shouldResolveExternalEntities = false; contentParser.externalEntityResolvingPolicy = .never; contentParser.delegate = markup
+        if !n.enml.isEmpty && (!contentParser.parse() || !markup.root) { n.warnings.append("Malformed or unsupported ENML.") }
+        n.warnings += markup.warnings
+        if markup.internalLinks { n.warnings.append("Internal Evernote note links require source-identity resolution.") }
+        if markup.encrypted { n.warnings.append("Encrypted content requires user-led decryption; not inspected.") }
+        if markup.mediaCount != n.resources.count { n.warnings.append("ENML media/resource counts differ; attachment mapping requires verification.") }
+        if n.resources.contains(where: { $0.mime == "application/pdf" }) { n.classifications.append("PDF") }
+        if n.resources.contains(where: { $0.mime.hasPrefix("image/") }) { n.classifications.append("Image") }
+        if n.attributes["source-url"] != nil || n.attributes["source"]?.contains("web") == true { n.classifications.append("Web clip") }
+        if markup.hasText { n.classifications.append("Rich text") }
+        if n.classifications.count > 1 || n.resources.count > 1 { n.classifications.append("Mixed content") }
+        for r in n.resources where r.mime != "application/pdf" && !r.mime.hasPrefix("image/") { n.warnings.append("Unsupported attachment type: \(r.mime). Retain original for future migration.") }
+        return n
+    }
+    func parser(_ parser: XMLParser, foundInternalEntityDeclarationWithName name: String, value: String?) { stop(parser, "Custom XML entities are unsupported for safe inspection.") }
+    func parser(_ parser: XMLParser, foundExternalEntityDeclarationWithName name: String, publicID: String?, systemID: String?) { stop(parser, "External XML entities are unsupported for safe inspection.") }
+    func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?) -> Data? { stop(parser, "External XML resolution is disabled."); return nil }
+}
+private final class ENMLDelegate: NSObject, XMLParserDelegate {
+    var root = false, hasText = false, internalLinks = false, encrypted = false, mediaCount = 0, warnings: [String] = []
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String:String]) {
+        if name == "en-note" { root = true }; if name == "en-crypt" { encrypted = true }; if name == "en-media" { mediaCount += 1 }
+        if attributes.values.contains(where: { $0.lowercased().contains("evernote://") }) { internalLinks = true }
+        if ["script","iframe","object","embed","form"].contains(name.lowercased()) || attributes.keys.contains(where: { $0.lowercased().hasPrefix("on") }) { if !warnings.contains("Active embedded content is unsupported and was not rendered.") { warnings.append("Active embedded content is unsupported and was not rendered.") } }
+    }
+    func parser(_ parser: XMLParser, foundCharacters string: String) { if !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { hasText = true } }
+    func parser(_ parser: XMLParser, foundInternalEntityDeclarationWithName name: String, value: String?) { warnings.append("Custom ENML entities are unsupported."); parser.abortParsing() }
+    func parser(_ parser: XMLParser, foundExternalEntityDeclarationWithName name: String, publicID: String?, systemID: String?) { warnings.append("External ENML entities are unsupported."); parser.abortParsing() }
+    func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?) -> Data? { nil }
+}
