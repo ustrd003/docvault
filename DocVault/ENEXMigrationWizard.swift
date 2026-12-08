@@ -8,17 +8,30 @@ import DocVaultServices
     @Published var plan: ENEXWizardPlan?
     @Published var catalog: LibrarySnapshot?
     @Published var report: ENEXWizardReport?
-    @Published var destination = "A new isolated test library will be created. Personal-library migration is unavailable."
+    @Published var destination = "Default destination: a new isolated test library. Select the current production library explicitly to migrate there."
     @Published var busy = false
     @Published var message = ""
     @Published var fraction = 0.0
     @Published var stage = ""
     @Published var saved: [SavedMigrationPlan] = []
     private var service: ENEXMigrationWizardService?
+    var productionStore: LocalLibraryStore?
     private var cancellation = ExtractionCancellation()
     private var task: Task<Void,Never>?
     private var base: URL { FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("DocVault") }
-    func boot() { saved = ENEXMigrationWizardService.savedPlans(baseDirectory:base) }
+    func boot() {
+        if let productionStore { Task { do { saved = try await productionStore.savedProductionMigrationPlans().map { .init(id:$0.id,libraryRoot:productionStore.root,updatedAt:$0.updatedAt,exports:$0.exports.count,status:$0.status) } } catch { message = error.localizedDescription } } }
+        else { saved = ENEXMigrationWizardService.savedPlans(baseDirectory:base) }
+    }
+    func useProduction(_ store: LocalLibraryStore) {
+        guard !busy else { return }
+        perform { [self] in
+            try await persist(); await service?.close(); service = nil
+            productionStore = store
+            let id = try await store.snapshot().libraryID
+            service = try await .production(store:store,destinationLibraryID:id); report = nil; try await refresh()
+        }
+    }
     private func refresh() async throws {
         guard let service else { return }; plan = await service.currentPlan(); catalog = try await service.catalog(); destination = service.root.path
         if plan?.confirmed == true { report = try await service.report() }
@@ -33,10 +46,10 @@ import DocVaultServices
         task = Task { do { try await action() } catch { message = error.localizedDescription; try? await refresh() }; busy = false; boot() }
     }
     func newPlan(existing: URL? = nil) {
-        perform { [self] in try await persist(); await service?.close(); service = nil; plan = nil; service = try await .create(baseDirectory:base,existingIsolatedRoot:existing); report = nil; try await refresh() }
+        perform { [self] in try await persist(); await service?.close(); service = nil; plan = nil; productionStore = nil; service = try await .create(baseDirectory:base,existingIsolatedRoot:existing); report = nil; try await refresh() }
     }
     func resume(_ item: SavedMigrationPlan) {
-        perform { [self] in try await persist(); await service?.close(); service = nil; plan = nil; service = try await .resume(root:item.libraryRoot,id:item.id); report = nil; try await refresh() }
+        perform { [self] in try await persist(); await service?.close(); service = nil; plan = nil; if let productionStore { service = try await .production(store:productionStore,destinationLibraryID:try await productionStore.snapshot().libraryID,resume:item.id) } else { service = try await .resume(root:item.libraryRoot,id:item.id) }; report = nil; try await refresh() }
     }
     func chooseDestination() {
         let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.message = "Choose only an existing UUID library beneath MigrationTestLibraries. Personal libraries are rejected."
@@ -90,6 +103,8 @@ import DocVaultServices
 }
 
 struct ENEXMigrationWizard: View {
+    @ObservedObject var library: LibraryViewModel
+    @State private var productionConfirmation = false
     @StateObject private var model = ENEXWizardModel()
     @State private var acknowledged = false
     @State private var confirmation = false
@@ -106,7 +121,7 @@ struct ENEXMigrationWizard: View {
                 Button("New Plan") { model.newPlan() }.disabled(model.busy)
             }
             HStack { ForEach(steps.indices,id:\.self) { index in Text("\(index+1). \(steps[index])").font(.caption.weight(index == step ? .bold : .regular)).foregroundStyle(index == step ? Color.primary : Color.secondary); if index != 4 { Image(systemName:"chevron.right").font(.caption2) } } }
-            GroupBox("Development destination · isolated library only") { Text(model.destination).font(.caption).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) }
+            GroupBox("Destination library") { Text(model.destination).font(.caption).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) }
             if !model.message.isEmpty { Text(model.message).font(.callout).textSelection(.enabled) }
             if model.busy { ProgressView(value:model.fraction); HStack { Text(model.stage).font(.caption); Spacer(); Button("Cancel") { model.cancel() } } }
             ScrollView {
@@ -122,17 +137,20 @@ struct ENEXMigrationWizard: View {
             }.disabled(model.busy)
             Divider(); footer
         }.padding(20).frame(minWidth:850,minHeight:620).task { model.boot() }.onDisappear { model.close() }
+        .confirmationDialog("Use the current production library for migration?",isPresented:$productionConfirmation,titleVisibility:.visible) {
+            Button("Use Production Library") { do { model.useProduction(try library.migrationDestination()) } catch { model.message = error.localizedDescription } }
+        } message: { Text("Destination: \(library.rootPath). Verify this location. Sources are staged here; final migration still requires mapping review and confirmation.") }
         .onChange(of:model.plan?.id) { _,_ in acknowledged = false }
         .onChange(of:model.plan?.step) { _,value in if value == 2 { acknowledged = false } }
-        .confirmationDialog("Migrate into the displayed isolated library?",isPresented:$confirmation,titleVisibility:.visible) {
+        .confirmationDialog("Migrate into the displayed library?",isPresented:$confirmation,titleVisibility:.visible) {
             Button("Confirm and Migrate") { model.execute(confirm:true) }
             Button("Cancel",role:.cancel) { }
-        } message: { Text("Only selected sources and confirmed catalog proposals will be migrated. Originals and the personal library remain unchanged. Potential duplicates require explicit decisions.") }
+        } message: { Text("Only selected sources and confirmed catalog proposals will be migrated. Original ENEX files and unrelated documents remain unchanged. Potential duplicates require explicit decisions.") }
     }
     private var selection: some View {
         VStack(alignment:.leading,spacing:12) {
             Text("Select ENEX files or a directory. Filenames suggest notebook names; you must confirm every mapping. Verified private source copies allow restart without access to originals.")
-            HStack { Button("Choose ENEX Files…") { model.chooseSources(directory:false) }; Button("Choose Export Directory…") { model.chooseSources(directory:true) }; Button("Use Existing Isolated Library…") { model.chooseDestination() }.disabled(!(model.plan?.exports.isEmpty ?? true)) }
+            HStack { Button("Use Current Production Library…") { productionConfirmation = true }.disabled(!library.libraryKind.isProduction || model.busy || !(model.plan?.exports.isEmpty ?? true)); Button("Choose ENEX Files…") { model.chooseSources(directory:false) }; Button("Choose Export Directory…") { model.chooseSources(directory:true) }; Button("Use Existing Isolated Library…") { model.chooseDestination() }.disabled(!(model.plan?.exports.isEmpty ?? true)) }
             if let plan = model.plan { ForEach(plan.exports) { entry in
                 GroupBox(entry.sourceName) { VStack(alignment:.leading) {
                     Text(entry.preview.map { "\($0.notes.count) notes · \($0.sourceTags.count) tags" } ?? "No complete inspection available.")
@@ -199,7 +217,7 @@ struct ENEXMigrationWizard: View {
                 ForEach((model.plan?.notebooks ?? []).filter { proposal in model.plan?.exports.contains { $0.targetNotebookID == proposal.id } ?? false }) { Text("Create notebook: \(notebookLabel($0.id))") }
             }
             Text("Only selected proposed notebooks and the listed proposed groups are created. Existing source titles/content are preserved; no AI, OCR, renaming or classification runs.").font(.caption)
-            Toggle("I confirm the displayed isolated destination and notebook/group/tag mappings",isOn:$acknowledged)
+            Toggle("I confirm the displayed destination and notebook/group/tag mappings",isOn:$acknowledged)
         }
     }
     private var execution: some View {

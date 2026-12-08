@@ -116,7 +116,6 @@ struct InspectorSection<Content: View>: View {
         return ""
     }
     static let store: UserDefaults = {
-        #if DEBUG
         if let id = ProcessInfo.processInfo.environment["DOCVAULT_UI_TEST_LIBRARY"], UUID(uuidString: id) != nil {
             let domain = "local.docvault.workspace.tests.\(id)"
             let preferences = UserDefaults(suiteName: domain)!
@@ -126,8 +125,11 @@ struct InspectorSection<Content: View>: View {
             }
             return preferences
         }
-        #endif
+        #if DEBUG
+        return UserDefaults(suiteName:"local.docvault.workspace.development")!
+        #else
         return .standard
+        #endif
     }()
 }
 

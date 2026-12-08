@@ -57,6 +57,7 @@ public actor LocalLibraryStore {
     private var lockDescriptor: Int32 = -1
     private var storageKind: LibraryStorageKind = .test
     private var productionFiles: ProductionLibraryFiles?
+    private var productionMigrationAuthorized = false
     private var localStateRoot: URL?
     private var syncFingerprint = ""
     private var closed = false
@@ -922,10 +923,23 @@ extension LocalLibraryStore {
         do { try await store.authorizeMigrationTestRoot(); return store }
         catch { await store.close(); throw error }
     }
+    public func authorizeProductionMigration(destinationLibraryID: UUID) throws {
+        try checkOpen(); guard storageKind.isProduction, destinationLibraryID == libraryID else { throw LibraryError.unsuitableRoot }
+        try productionFiles?.checkConflicts(); productionMigrationAuthorized = true
+    }
+    public func endProductionMigration() { productionMigrationAuthorized = false }
+    public func savedProductionMigrationPlans() throws -> [ENEXWizardPlan] {
+        try checkOpen(); let folder = try safeURL("wizard-plans")
+        guard FileManager.default.fileExists(atPath:folder.path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil).filter { $0.pathExtension == "json" }.map {
+            let plan = try tagDecoder().decode(ENEXWizardPlan.self,from:readLibraryData($0))
+            guard plan.libraryID == libraryID else { throw LibraryError.staleRevision }; return plan
+        }
+    }
     private func authorizeMigrationTestRoot() throws {
         let marker = try safeURL("migration-test.json")
         if FileManager.default.fileExists(atPath: marker.path) {
-            let identity = try JSONDecoder().decode(UUID.self, from: Data(contentsOf: marker))
+            let identity = try JSONDecoder().decode(UUID.self, from: readLibraryData(marker))
             guard identity == libraryID else { throw LibraryError.unsuitableRoot }
         } else {
             guard records.isEmpty else { throw LibraryError.unsuitableRoot }
@@ -934,12 +948,25 @@ extension LocalLibraryStore {
     }
     private func requireMigrationTestRoot() throws {
         try checkOpen(); try requireTagReady()
+        if storageKind.isProduction {
+            guard productionMigrationAuthorized else { throw LibraryError.unsuitableRoot }; try productionFiles?.checkConflicts(); return
+        }
         guard storageKind == .test else { throw LibraryError.unsuitableRoot }
         guard root.deletingLastPathComponent().lastPathComponent == "MigrationTestLibraries", UUID(uuidString: root.lastPathComponent) != nil,
-              try JSONDecoder().decode(UUID.self, from: Data(contentsOf: safeURL("migration-test.json"))) == libraryID else { throw LibraryError.unsuitableRoot }
+              try JSONDecoder().decode(UUID.self, from: readLibraryData(safeURL("migration-test.json"))) == libraryID else { throw LibraryError.unsuitableRoot }
     }
     private func migrationWrite(_ data: Data, to url: URL) throws {
-        if let productionFiles, url.path.hasPrefix(root.path+"/") { try productionFiles.write(data,to:url) } else { try data.write(to:url,options:.atomic) }
+        if let productionFiles, url.path.hasPrefix(root.path+"/") {
+            var payload = data
+            // Operational plans can revisit identical states within one timestamp second.
+            // A unique publication token keeps legitimate retries distinct in the revision graph.
+            if url.lastPathComponent == "checkpoint.json" || url.deletingLastPathComponent().lastPathComponent == "wizard-plans" {
+                guard var object = try JSONSerialization.jsonObject(with:data) as? [String:Any] else { throw LibraryError.invalidState }
+                object["_storageRevision"] = UUID().uuidString
+                payload = try JSONSerialization.data(withJSONObject:object,options:.sortedKeys)
+            }
+            try productionFiles.write(payload,to:url)
+        } else { try data.write(to:url,options:.atomic) }
         let file = try FileHandle(forWritingTo: url); defer { try? file.close() }; try file.synchronize()
         try syncMigrationDirectory(url.deletingLastPathComponent())
     }
@@ -970,7 +997,7 @@ extension LocalLibraryStore {
         let journal = try safeURL("\(prefix)/checkpoint.json")
         var checkpoint: MigrationCheckpoint
         if FileManager.default.fileExists(atPath: journal.path) {
-            checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: Data(contentsOf: journal))
+            checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: readLibraryData(journal))
             guard checkpoint.schemaVersion == 1, checkpoint.libraryID == libraryID, checkpoint.exportSHA256 == hash, checkpoint.mapping == mapping else { throw LibraryError.staleRevision }
         } else {
             checkpoint = .init(libraryID: libraryID, exportSHA256: hash, originalFilename: source.lastPathComponent, mapping: mapping)
@@ -982,7 +1009,7 @@ extension LocalLibraryStore {
     public func resumeENEXMigration(exportSHA256 hash: String, decisions: ENEXMigrationDecisions = .init(), cancelled: @escaping @Sendable () -> Bool = { false }, progress: @escaping @Sendable (MigrationExecutionProgress) -> Void = { _ in }) throws -> ENEXMigrationReconciliation {
         try requireMigrationTestRoot()
         guard hash.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil else { throw LibraryError.unsafePath }
-        var checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: Data(contentsOf: safeURL("migrations/\(hash)/checkpoint.json")))
+        var checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: readLibraryData(safeURL("migrations/\(hash)/checkpoint.json")))
         guard checkpoint.schemaVersion == 1, checkpoint.libraryID == libraryID, checkpoint.exportSHA256 == hash else { throw LibraryError.staleRevision }
         try validateMigrationMapping(checkpoint.mapping)
         guard try Self.checksum(of: safeURL("migrations/\(hash)/source.enex")) == hash else { throw LibraryError.integrityFailure }
@@ -1008,8 +1035,8 @@ extension LocalLibraryStore {
         var imported: Set<UUID> = [], stopped = false
         // Version 3 prevents older PDF-only binaries from modifying migrated records.
         let marker = try safeURL("library.json")
-        var manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: marker)) as? [String:Any] ?? [:]
-        manifest["schemaVersion"] = 3; try migrationWrite(JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]), to: marker)
+        var manifest = try JSONSerialization.jsonObject(with: readLibraryData(marker)) as? [String:Any] ?? [:]
+        manifest["schemaVersion"] = storageKind.isProduction ? 4 : 3; try migrationWrite(JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]), to: marker)
         for index in checkpoint.entries.indices {
             defer { progress(.init(completed: index + 1, total: checkpoint.entries.count, stage: "Reconciling notes")) }
             var entry = checkpoint.entries[index]
@@ -1158,11 +1185,11 @@ extension LocalLibraryStore {
         let inspection = try ENEXInspector.inspect(archive, cancelled: cancelled); defer { inspection.removeTemporaryResults() }
         let prepared: WizardPreparedSource
         if FileManager.default.fileExists(atPath: try safeURL("\(prefix)/checkpoint.json").path) {
-            let existing = try tagDecoder().decode(MigrationCheckpoint.self, from: Data(contentsOf: safeURL("\(prefix)/checkpoint.json")))
+            let existing = try tagDecoder().decode(MigrationCheckpoint.self, from: readLibraryData(safeURL("\(prefix)/checkpoint.json")))
             guard existing.libraryID == libraryID, existing.parsed, existing.exportSHA256 == hash else { throw LibraryError.invalidState }
             prepared = .init(libraryID: libraryID, hash: hash, originalFilename: existing.originalFilename, notes: existing.entries.map(\.note), exportAttributes: existing.exportAttributes)
         } else if FileManager.default.fileExists(atPath: try safeURL("\(prefix)/wizard-prepared.json").path) {
-            prepared = try tagDecoder().decode(WizardPreparedSource.self, from: Data(contentsOf: safeURL("\(prefix)/wizard-prepared.json")))
+            prepared = try tagDecoder().decode(WizardPreparedSource.self, from: readLibraryData(safeURL("\(prefix)/wizard-prepared.json")))
             guard prepared.libraryID == libraryID, prepared.hash == hash, prepared.schemaVersion == 1 else { throw LibraryError.invalidState }
         } else {
             let work = try safeURL("\(prefix)/work")
@@ -1189,12 +1216,12 @@ extension LocalLibraryStore {
         let prefix = "migrations/\(hash)"
         guard try Self.checksum(of: safeURL("\(prefix)/source.enex")) == hash else { throw LibraryError.integrityFailure }
         if !FileManager.default.fileExists(atPath: try safeURL("\(prefix)/checkpoint.json").path) {
-            let source = try tagDecoder().decode(WizardPreparedSource.self, from: Data(contentsOf: safeURL("\(prefix)/wizard-prepared.json")))
+            let source = try tagDecoder().decode(WizardPreparedSource.self, from: readLibraryData(safeURL("\(prefix)/wizard-prepared.json")))
             guard source.schemaVersion == 1, source.libraryID == libraryID, source.hash == hash else { throw LibraryError.staleRevision }
             var checkpoint = MigrationCheckpoint(libraryID: libraryID, exportSHA256: hash, originalFilename: source.originalFilename, mapping: mapping, exportAttributes: source.exportAttributes, entries: source.notes.map { MigrationEntry(note: $0) }, parsed: true)
             try writeMigrationCheckpoint(&checkpoint)
         } else {
-            let checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: Data(contentsOf: safeURL("\(prefix)/checkpoint.json")))
+            let checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: readLibraryData(safeURL("\(prefix)/checkpoint.json")))
             guard checkpoint.mapping == mapping else { throw LibraryError.staleRevision }
         }
         return try resumeENEXMigration(exportSHA256: hash, decisions: decisions, cancelled: cancelled, progress: progress)
@@ -1212,7 +1239,7 @@ extension LocalLibraryStore {
         guard hash.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil else { return [] }
         let url = try safeURL("migrations/\(hash)/checkpoint.json")
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
-        let checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: Data(contentsOf: url))
+        let checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: readLibraryData(url))
         guard checkpoint.libraryID == libraryID, checkpoint.exportSHA256 == hash else { throw LibraryError.staleRevision }
         return checkpoint.entries.map { entry in
             var verified = 0, state = entry.state, diagnostics = entry.diagnostics
@@ -1233,7 +1260,7 @@ extension LocalLibraryStore {
         guard hash.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil else { throw LibraryError.unsafePath }
         let prefix = "migrations/\(hash)", archive = try safeURL("\(prefix)/source.enex")
         guard try Self.checksum(of: archive) == hash else { throw LibraryError.integrityFailure }
-        var checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: Data(contentsOf: safeURL("\(prefix)/checkpoint.json")))
+        var checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: readLibraryData(safeURL("\(prefix)/checkpoint.json")))
         guard checkpoint.libraryID == libraryID, checkpoint.exportSHA256 == hash else { throw LibraryError.staleRevision }
         let selected = checkpoint.entries.indices.filter { ordinals.contains(checkpoint.entries[$0].note.ordinal) && checkpoint.entries[$0].state != "imported" && !FileManager.default.fileExists(atPath: (try? safeURL("documents/\(checkpoint.entries[$0].id.uuidString)"))?.path ?? "") }
         guard !selected.isEmpty else { return }
@@ -1261,7 +1288,7 @@ extension LocalLibraryStore {
     }
     public func readWizardPlan(id: UUID) throws -> ENEXWizardPlan {
         try requireMigrationTestRoot()
-        var plan = try tagDecoder().decode(ENEXWizardPlan.self, from: Data(contentsOf: safeURL("wizard-plans/\(id).json")))
+        var plan = try tagDecoder().decode(ENEXWizardPlan.self, from: readLibraryData(safeURL("wizard-plans/\(id).json")))
         guard plan.schemaVersion == 1, plan.id == id, plan.libraryID == libraryID else { throw LibraryError.staleRevision }
         if plan.status == "running" { plan.status = "interrupted"; plan.step = 3; try saveWizardPlan(plan) }
         return plan

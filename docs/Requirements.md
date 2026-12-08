@@ -260,3 +260,7 @@ Validation: four essential synthetic tests passed for note history/original/manu
 ## Version 1 Package 2 — production storage and backup
 
 Support explicit user-selected private/shared production libraries, persisted scoped access, delayed iCloud availability and non-destructive revision conflict handling. Keep indexes/device permissions local. Require verified independent versioned backups and restore into a new library; transfer test documents only through an explicit confirmed copy. Preserve original/provenance bytes and manual approval. Details and acceptance limits: [ProductionStorage.md](ProductionStorage.md).
+
+## Version 1 Package 3 — release candidate
+
+The existing migration wizard may target the active production library only after explicit destination selection and final mapping confirmation. Preserve source archives, immutable originals, reconciliation and restart checkpoints; no personal migration is performed by development. Release version 1.0.0 preserves bundle identity/entitlements/icon and installs independently of Xcode. Debug defaults/preferences and production access are isolated. Setup/update procedure: [Version1Setup.md](Version1Setup.md). Final acceptance and v1.0.0 tag remain gated.

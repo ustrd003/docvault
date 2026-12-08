@@ -3,6 +3,7 @@ import DocVaultCore
 
 public struct SavedMigrationPlan: Identifiable, Sendable {
     public let id: UUID, libraryRoot: URL, updatedAt: Date, exports: Int, status: String
+    public init(id:UUID,libraryRoot:URL,updatedAt:Date,exports:Int,status:String) { self.id = id; self.libraryRoot = libraryRoot; self.updatedAt = updatedAt; self.exports = exports; self.status = status }
 }
 /// No access to the application's current library: destination is always an explicit isolated store.
 public actor ENEXMigrationWizardService {
@@ -10,6 +11,7 @@ public actor ENEXMigrationWizardService {
     private let store: LocalLibraryStore
     private var plan: ENEXWizardPlan
     private var executing = false
+    private var ownsStore = true
     private init(store: LocalLibraryStore, plan: ENEXWizardPlan) { self.store = store; self.root = store.root; self.plan = plan }
     public static func create(baseDirectory: URL, existingIsolatedRoot: URL? = nil) async throws -> ENEXMigrationWizardService {
         let root = existingIsolatedRoot ?? baseDirectory.appendingPathComponent("MigrationTestLibraries/\(UUID())")
@@ -44,7 +46,18 @@ public actor ENEXMigrationWizardService {
     }
     public func currentPlan() -> ENEXWizardPlan { plan }
     public func catalog() async throws -> LibrarySnapshot { try await store.snapshot() }
-    public func close() async { await store.close() }
+    public static func production(store: LocalLibraryStore, destinationLibraryID: UUID, resume id: UUID? = nil) async throws -> ENEXMigrationWizardService {
+        try await store.authorizeProductionMigration(destinationLibraryID:destinationLibraryID)
+        do {
+            let plan: ENEXWizardPlan
+            if let id { plan = try await store.readWizardPlan(id:id) }
+            else { plan = ENEXWizardPlan(libraryID:destinationLibraryID); try await store.saveWizardPlan(plan) }
+            let service = ENEXMigrationWizardService(store:store,plan:plan)
+            await service.borrowStore(); return service
+        } catch { await store.endProductionMigration(); throw error }
+    }
+    private func borrowStore() { ownsStore = false }
+    public func close() async { if ownsStore { await store.close() } else { await store.endProductionMigration() } }
     private func save() async throws { plan.updatedAt = Date(); try await store.saveWizardPlan(plan) }
     public static func sourceFiles(in directory: URL) throws -> [URL] {
         let fm = FileManager.default

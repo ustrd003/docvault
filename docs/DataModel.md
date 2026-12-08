@@ -160,3 +160,7 @@ Schema-1 metadata adds optional `note` (revision UUID, parent UUID, relative `no
 ### Version 1 Package 2 — portable storage
 
 Schema-4 `library.json` retains UUID and adds storage kind; legacy test descriptors remain readable. Optional metadata `processingDeviceID` identifies recoverable local work without resetting another device's job. Immutable `revisions/<UUID>.json` receipts contain logical path, parent/content SHA-256, device identity and payload. Production device state (lock, capture bookmarks/history, FTS and rejected writes) lives in local Application Support keyed by library/root. Backup schema 1 lists relative paths, byte counts and SHA-256; `backup.sha256` verifies the manifest. Restore preserves identities unless explicitly copying test data into a new production identity. See ProductionStorage.md.
+
+### Version 1 release candidate migration
+
+Production migration retains schema-4 descriptors rather than downgrading them to legacy schema 3. Production wizard/checkpoint JSON may contain `_storageRevision`, a unique publication UUID ignored by existing decoders, ensuring repeated operational states remain distinct in immutable revision chains. Existing note/export/attachment and plan schemas remain unchanged. Authorization is session-local and destination-UUID-bound, never inferred from imported paths or persisted source content.

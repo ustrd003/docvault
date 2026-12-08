@@ -53,3 +53,7 @@ All feasibility tests remain planned/unperformed. This track adds compatibility 
 ## Accelerated Version 1 — Package 2 review
 
 Package 1 is accepted for development. Package 2 implements production library selection, coordinated portable storage, local rebuildable indexes, independent verified backups and separate-library restore. See [ProductionStorage.md](ProductionStorage.md) for behavior and manual acceptance limits. Stop before Package 3; no personal-library migration, installation or release is authorized. Nonessential scheduling, NAS APIs, remote access and UI improvements defer to Version 2.
+
+## Version 1 release candidate — Package 3
+
+Packages 1 and 2 are accepted for development. Package 3 enables confirmed production migration and prepares standalone 1.0.0 installation. `v1.0.0-rc.1` preserves this baseline; final `v1.0.0` waits for manual acceptance. Stop here, with no personal migration. Setup and deferred Version 2 backlog: [Version1Setup.md](Version1Setup.md). Earlier milestone gates are historical; live iCloud/Apple-ID/NAS and prior incomplete UI/accessibility acceptance remain outstanding.

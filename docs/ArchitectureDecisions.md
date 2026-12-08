@@ -174,3 +174,9 @@ These decisions clarify future architectural compatibility only; they do not aut
 | ADR | Status | Decision and trade-off |
 |---|---|---|
 | 073 | Implemented for review | Schema-4 library descriptors distinguish test/private/shared authority. Keep device state and FTS outside production roots; use file coordination, optimistic checksum baselines and immutable revision receipts. Detect replicated branches without automatic merging; OS/Finder grants sharing, labels do not. Backups copy verified portable authority into independent immutable versions; restore publishes only a new library. See ProductionStorage.md for limitations and recovery semantics. |
+
+## Version 1 release candidate
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 074 | Implemented for manual production acceptance | Production wizard borrows the active coordinated store with explicit library-UUID authorization, leaving its lifecycle intact. Final plan confirmation still gates execution. Production retains schema 4; plans/checkpoints use coordinated reads/writes and unique publication tokens to prevent repeated operational states appearing as revision branches. Debug libraries/preferences are isolated and production opening is refused; Release keeps the existing bundle identity and sandbox. Local release/install instructions and acceptance limits: Version1Setup.md. |

@@ -72,6 +72,23 @@ final class LibraryViewModel: ObservableObject {
         #endif
     }
 
+    static var productionBookmarkKey: String {
+        #if DEBUG
+        return "storage.development.disabled-bookmark"
+        #else
+        return "storage.library.bookmark"
+        #endif
+    }
+    static var defaultLibraryFolder: String {
+        #if DEBUG
+        return "DevelopmentTestLibrary-v1"
+        #else
+        return "LocalTestLibrary"
+        #endif
+    }
+    func migrationDestination() throws -> LocalLibraryStore {
+        guard let store, libraryKind.isProduction, !busy, processingID == nil, !storageBusy else { throw LibraryStorageError.pending("Open the intended production library and finish active processing first.") }; return store
+    }
     var libraryLabel: String { demonstration ? LibraryStorageKind.demonstration.label : libraryKind.label }
     var isOpen: Bool { store != nil }
     var selected: DocumentMetadata? { documents.first { $0.id == selectedID } }
@@ -95,16 +112,16 @@ final class LibraryViewModel: ObservableObject {
                 root.appendPathComponent(name, isDirectory: true)
                 if demonstration { root.appendPathComponent("Demonstration", isDirectory: true) }
             } else {
-                root.appendPathComponent(demonstration ? "DemonstrationLibrary-v1" : "LocalTestLibrary", isDirectory: true)
+                root.appendPathComponent(demonstration ? "DemonstrationLibrary-v1" : Self.defaultLibraryFolder, isDirectory: true)
             }
             if !demonstration, ProcessInfo.processInfo.environment["DOCVAULT_UI_TEST_LIBRARY"] == nil,
-               let data = WorkspacePreferences.store.data(forKey:"storage.library.bookmark") {
+               let data = WorkspacePreferences.store.data(forKey:Self.productionBookmarkKey) {
                 var stale = false
                 root = try URL(resolvingBookmarkData:data,options:[.withSecurityScope,.withoutUI],relativeTo:nil,bookmarkDataIsStale:&stale)
                 _ = root.startAccessingSecurityScopedResource(); libraryAccessURL = root
                 libraryKind = .privateProduction; rootPath = root.path
                 libraryKind = try LibraryStorageService.descriptor(at:root).kind ?? .test
-                if stale { WorkspacePreferences.store.set(try root.bookmarkData(options:.withSecurityScope,includingResourceValuesForKeys:nil,relativeTo:nil),forKey:"storage.library.bookmark") }
+                if stale { WorkspacePreferences.store.set(try root.bookmarkData(options:.withSecurityScope,includingResourceValuesForKeys:nil,relativeTo:nil),forKey:Self.productionBookmarkKey) }
             }
             let isNewDemo = demonstration && !FileManager.default.fileExists(atPath: root.appendingPathComponent("library.json").path)
             store = try await LocalLibraryStore.open(at: root)
@@ -434,6 +451,10 @@ extension LibraryViewModel {
 
 extension LibraryViewModel {
     func useProductionLibrary(_ url:URL,allowTest:Bool = false) async throws {
+        #if DEBUG
+        if !allowTest { throw LibraryStorageError.invalid("Development builds cannot open production libraries. Use the installed Release application.") }
+        guard try LibraryStorageService.descriptor(at:url).kind?.isProduction != true else { throw LibraryError.unsuitableRoot }
+        #endif
         guard !busy, processingID == nil, !storageBusy else { throw LibraryStorageError.pending("Finish active operations before switching libraries.") }
         draftChanged(); await draftWrite?.value
         guard ensureDraftSaved(selectedID) else { throw LibraryError.staleRevision }
@@ -451,7 +472,7 @@ extension LibraryViewModel {
         libraryAccessURL?.stopAccessingSecurityScopedResource(); libraryAccessURL = resolved
         store = replacement; selectedID = nil; loadedID = nil; previewURL = nil; extraction = nil; analysisRun = nil; draft = .init(filename:"")
         rootPath = resolved.path; captureSnapshot = nil
-        if allowTest { WorkspacePreferences.store.removeObject(forKey:"storage.library.bookmark") } else { WorkspacePreferences.store.set(bookmark,forKey:"storage.library.bookmark") }
+        if allowTest { WorkspacePreferences.store.removeObject(forKey:Self.productionBookmarkKey) } else { WorkspacePreferences.store.set(bookmark,forKey:Self.productionBookmarkKey) }
         backupMessage = "No backup has been created for this library in this session."
         try await refresh()
         captureService = try await FolderCaptureService.open(store:replacement,changed:{ [weak self] in Task { @MainActor in try? await self?.refresh() } })
@@ -464,10 +485,16 @@ extension LibraryViewModel {
         catch { storageMessage = error.localizedDescription }
     }
     func createProductionLibrary(at url:URL,kind:LibraryStorageKind) async {
+        #if DEBUG
+        storageMessage = "Create production libraries using the installed Release application."; return
+        #endif
         do { try LibraryStorageService.create(at:url,kind:kind); try await useProductionLibrary(url) }
         catch { storageMessage = error.localizedDescription }
     }
     func transferTestLibrary(to url:URL,kind:LibraryStorageKind) async {
+        #if DEBUG
+        storageMessage = "Production transfer requires the installed Release application."; return
+        #endif
         guard let store, !storageBusy, !busy else { return }
         storageBusy = true; defer { storageBusy = false }
         draftChanged(); await draftWrite?.value
@@ -490,6 +517,9 @@ extension LibraryViewModel {
         catch { backupMessage = "Verification failed: \(error.localizedDescription)" }
     }
     func restoreBackup(_ backup:URL,to target:URL,kind:LibraryStorageKind) async {
+        #if DEBUG
+        backupMessage = "Production restore requires the installed Release application."; return
+        #endif
         guard !storageBusy else { return }; storageBusy = true; defer { storageBusy = false }
         do { let result = try await Task.detached { try LibraryBackupService.restore(backup,toNewLibrary:target,kind:kind) }.value; backupMessage = "Restored verified files into a separate library: \(result.path). Active library unchanged; open the restored library explicitly." }
         catch { backupMessage = "Restore failed; active library unchanged: \(error.localizedDescription)" }

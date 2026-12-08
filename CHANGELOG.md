@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-rc.1 — Package 3
+
+- Enable explicitly confirmed production Evernote wizard destinations with durable resume/reconciliation, coordinated plan reads and preserved schema-4 identity.
+- Set version 1.0.0 (build 1); add repeatable local Release installation and concise setup instructions. Isolate Debug library/preferences and block production opening.
+- Essential synthetic production migration safety test, Release build, local signature verification and isolated installed-app launch passed. No personal migration. Manual production acceptance precedes the final v1.0.0 tag; deferred features remain Version 2.
+
 ## Accelerated Version 1 — Package 2
 
 - Add explicit private/shared production library selection, persistent scoped access, device-local indexes/capture state, coordinated revisions and conflict warnings.

@@ -108,3 +108,35 @@ private func wizardSource(_ base:URL, name:String = "Fictional", text:String = "
     #expect(retained.exports.flatMap(\.notes).allSatisfy { !$0.fingerprint.isEmpty })
     await service.close()
 }
+
+@Test func productionWizardRequiresAuthorizationAndResumesWithoutChangingIdentity() async throws {
+    let base = wizardBase(); defer { try? FileManager.default.removeItem(at:base) }
+    let root = base.appendingPathComponent("Production")
+    try LibraryStorageService.create(at:root,kind:.privateProduction)
+    let store = try await LocalLibraryStore.openProduction(at:root,localState:base.appendingPathComponent("Device"))
+    let id = try await store.snapshot().libraryID
+    let source = try wizardSource(base), original = try Data(contentsOf:source)
+    do { _ = try await store.prepareWizardExport(from:source,originalFilename:source.lastPathComponent); Issue.record("Unconfirmed production access allowed") } catch { }
+    do { _ = try await ENEXMigrationWizardService.production(store:store,destinationLibraryID:UUID()); Issue.record("Wrong destination allowed") } catch { }
+    let service = try await ENEXMigrationWizardService.production(store:store,destinationLibraryID:id)
+    try await service.addSources([source]); let plan = await service.currentPlan()
+    do { _ = try await service.execute(); Issue.record("Unconfirmed execution allowed") } catch { }
+    _ = try await service.review(); try await service.confirm(destinationLibraryID:id)
+    let cancelled = try await service.execute(cancelled:{ true })
+    #expect(cancelled.status != "complete")
+    await service.close(); await store.close()
+    let reopened = try await LocalLibraryStore.openProduction(at:root,localState:base.appendingPathComponent("Device"))
+    let resumed = try await ENEXMigrationWizardService.production(store:reopened,destinationLibraryID:id,resume:plan.id)
+    let result = try await resumed.execute()
+    #expect(result.exports.reduce(0) { $0 + ($1.counts?.imported ?? 0) } == 1)
+    let repeated = try await resumed.execute()
+    #expect(repeated.exports.reduce(0) { $0 + ($1.counts?.alreadyImported ?? 0) } == 1)
+    #expect(try LibraryStorageService.descriptor(at:root).schemaVersion == 4)
+    #expect(try await reopened.snapshot().libraryID == id)
+    #expect(try await reopened.snapshot().documents.count == 1)
+    #expect(try Data(contentsOf:source) == original)
+    await resumed.close()
+    #expect(try await reopened.snapshot().libraryID == id) // borrowed store remains open
+    do { _ = try await reopened.prepareWizardExport(from:source,originalFilename:source.lastPathComponent); Issue.record("Authorization survived session") } catch { }
+    await reopened.close()
+}
