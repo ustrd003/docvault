@@ -1,5 +1,11 @@
 # Changelog
 
+## V0.2 Increment 4 — AI Prompt Testing and Comparison
+
+- Add native read-only trials for existing/external PDFs with factory/saved/unsaved instructions, Quick/Deep, cancellation and independent retained side-by-side results.
+- Reuse compatible extraction in memory; pin configuration/catalog context and preserve source integrity without writes to library records or saved instructions.
+- Focused validation and limitations are recorded in docs/AIConfiguration.md. Increment 3 incomplete checks remain retained.
+
 ## V0.2 Increment 3 — in validation
 
 - Add native eight-capability AI Configuration editing, private versioned JSON/immutable revisions, atomic publication and explicit default restoration.

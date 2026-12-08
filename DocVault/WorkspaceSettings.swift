@@ -25,7 +25,7 @@ struct WorkspaceSettings: View {
             }.navigationSplitViewColumnWidth(180)
         } detail: {
             if selection == "AI Configuration" {
-                AIConfigurationSettings(notebooks: model.notebooks)
+                AIConfigurationSettings(library: model, notebooks: model.notebooks)
             } else { Form {
                 switch selection {
                 case "General":
@@ -61,7 +61,7 @@ struct WorkspaceSettings: View {
 }
 
 @MainActor
-private final class AISettingsModel: ObservableObject {
+final class AISettingsModel: ObservableObject {
     @Published var saved: AIInstructionSnapshot?
     @Published var draft: AIInstructionConfiguration?
     @Published var message: String?
@@ -100,6 +100,8 @@ private final class AISettingsModel: ObservableObject {
 }
 
 private struct AIConfigurationSettings: View {
+    @ObservedObject var library: LibraryViewModel
+    @State private var testing = false
     let notebooks: [NotebookChoice]
     @StateObject private var state = AISettingsModel()
     @State private var selected: AIInstructionCapability = .filenameGeneration
@@ -108,7 +110,11 @@ private struct AIConfigurationSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ScrollView { VStack(alignment: .leading, spacing: 12) {
-            Text("AI Configuration").font(.title2.bold())
+            HStack {
+                Text("AI Configuration").font(.title2.bold())
+                Spacer()
+                Button("Test Instructions…") { testing = true }.accessibilityIdentifier("testInstructions")
+            }
             Text("Instructions stay on this device. Changes apply to new analysis; existing documents and review drafts remain untouched.")
             Picker("Capability", selection: $selected) {
                 ForEach(AIInstructionCapability.allCases) { capability in
@@ -143,6 +149,7 @@ private struct AIConfigurationSettings: View {
             }
             Text("On-device processing, source evidence, context limits, safe filenames and manual approval are always enforced.").font(.caption)
         }.padding(20).frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity).disabled(state.busy)
+            .sheet(isPresented: $testing) { PromptTestingWorkspace(library: library, settings: state) }
             .task { await state.load() }
             .confirmationDialog("Restore all eight capabilities to factory instructions?", isPresented: $confirmRestore, titleVisibility: .visible) {
                 Button("Restore All Defaults") { state.restoreAll() }

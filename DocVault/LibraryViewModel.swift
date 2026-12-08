@@ -116,6 +116,12 @@ final class LibraryViewModel: ObservableObject {
             extractionConfiguration = record.extractionConfiguration ?? text?.configuration ?? .init()
         } catch { if selectionGeneration == generation { show(error) } }
     }
+    /// Read-only access for isolated prompt trials; never flushes drafts or starts Inbox processing.
+    func trialSource(_ id: UUID) async throws -> (URL, ExtractedPDF?, [NotebookChoice], UUID) {
+        guard let store else { throw LibraryError.unsuitableRoot }
+        let snapshot = try await store.snapshot()
+        return (try await store.documentURL(id), try? await store.extractedText(id), snapshot.notebooks, snapshot.notebookCatalogRevision)
+    }
     func draftChanged() {
         guard (!busy || (processingID != nil && processingID != selectedID)), loadedID == selectedID, let id = selectedID, let store, canReview,
               draft != selected?.editableFields else { return }
