@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current state: V0.2 closed after acceptance of Increment 5 at `fa0db35`; previous incomplete UI/accessibility findings remain retained. V0.3.1 Notebook Groups and Hierarchy is implemented and awaiting review. See UI-Design.md for current behavior, focused validation and the representative screenshot, and DataModel.md for catalog compatibility. Advanced tags and later V0.3 work are not authorized.
+Current state: V0.3.1 accepted at `eec2420`; V0.3.2 Advanced Tag Management implemented and awaiting review. Previous incomplete UI/accessibility findings remain retained. See UI-Design.md for focused validation and DataModel.md for compatibility/recovery. Later milestones remain gated.
 
 | Priority | Item | Status / gate |
 |---|---|---|
@@ -31,7 +31,7 @@ See V01Closeout.md. Record accepted naming and existing automated evidence witho
 4. Non-destructive on-device selected-document testing and current/modified side-by-side comparison.
 5. History/rollback and import/export previews; later optional per-notebook instructions and personal terminology/naming preferences.
 
-The user accepted Increment 2 engineering at 69a48f0 / cc18411 and authorized Increment 3 basic AI instruction editing. Increment 4 is accepted; Increment 5 history/portability is explicitly authorized. V0.2 is accepted and closed; only V0.3.1 Notebook Groups and Hierarchy is authorized beyond it. Later work remains gated. Detailed requirements: AIConfiguration.md; design/wireframes/approval decisions: V02DesignPlan.md. Keep flexible AI naming without mandatory templates. Settings edits never automatically rename approved files, overwrite manual drafts or trigger bulk reanalysis. Personal prompt configurations/history stay outside Git.
+The user accepted Increment 2 engineering at 69a48f0 / cc18411 and authorized Increment 3 basic AI instruction editing. Increment 4 is accepted; Increment 5 history/portability is explicitly authorized. V0.2 is accepted and closed; V0.3.1 is accepted and V0.3.2 Advanced Tag Management is authorized beyond it. Later work remains gated. Detailed requirements: AIConfiguration.md; design/wireframes/approval decisions: V02DesignPlan.md. Keep flexible AI naming without mandatory templates. Settings edits never automatically rename approved files, overwrite manual drafts or trigger bulk reanalysis. Personal prompt configurations/history stay outside Git.
 
 Production iCloud/sharing, ENEX migration, scanners/watch folders, full-text/vector search, searchable derivatives, full organization/rich notes and mobile remain outside this scope. Retain early sharing/migration risk experiments as separately authorized backlog work. Signing/distribution and production backup/layout decisions remain open.
 

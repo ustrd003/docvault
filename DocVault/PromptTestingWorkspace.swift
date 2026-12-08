@@ -15,12 +15,12 @@ final class PromptTestingModel: ObservableObject {
     private var task: Task<Void, Never>?
     private var cancellation = ExtractionCancellation()
 
-    func select(url: URL, cached: ExtractedPDF?, notebooks: [NotebookChoice], revision: UUID? = nil) {
+    func select(url: URL, cached: ExtractedPDF?, notebooks: [NotebookChoice], revision: UUID? = nil, tags: AITagContext? = nil) {
         guard !busy else { return }
         releaseSource()
         if url.startAccessingSecurityScopedResource() { scopedURL = url }
         session = PromptTrialSession(url: url, notebooks: notebooks, catalogRevision: revision,
-                                     cachedExtraction: cached, configuration: cached?.configuration ?? .init())
+                                     cachedExtraction: cached, configuration: cached?.configuration ?? .init(), tags: tags)
         results = [nil, nil]; sourceName = url.lastPathComponent; error = nil
         status = "Ready · notebook catalog pinned for this document. Extraction is reused between tests."
     }
@@ -122,7 +122,7 @@ struct PromptTestingWorkspace: View {
             .modifier(WorkspaceAppearance())
             .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf]) { result in
                 switch result {
-                case .success(let url): model.select(url: url, cached: nil, notebooks: library.notebooks)
+                case .success(let url): model.select(url: url, cached: nil, notebooks: library.notebooks, tags: library.tagCatalog.aiContext)
                 case .failure: model.error = "The PDF selection could not be read. Nothing was imported."
                 }
             }
@@ -132,8 +132,8 @@ struct PromptTestingWorkspace: View {
                 Task {
                     defer { choosing = false }
                     do {
-                        let (url, cached, notebooks, revision) = try await library.trialSource(id)
-                        model.select(url: url, cached: cached, notebooks: notebooks, revision: revision)
+                        let (url, cached, notebooks, revision, tags) = try await library.trialSource(id)
+                        model.select(url: url, cached: cached, notebooks: notebooks, revision: revision, tags: tags)
                     } catch { model.error = "This library PDF is unavailable. Check that it is downloaded and try again." }
                 }
             }

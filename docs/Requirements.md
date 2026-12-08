@@ -218,3 +218,9 @@ Increment 2 is accepted at 69a48f0 / cc18411; Increment 3 basic AI instruction e
 ## V0.3.1 Notebook Groups — implemented, awaiting review
 
 V0.2 is accepted/closed at fa0db35; prior incomplete checks remain retained. Notebook Groups support create/rename, nested parents, notebook/group moves including root, drag-and-drop plus context-menu alternatives, remembered expansion, descendant notebook filtering/counts, alphabetical/manual ordering and confirmed empty-group deletion. The existing catalog provides stable UUID/parent/order/revision authority with conservative flat-catalog compatibility. Organization never moves PDFs or changes document assignments, approved metadata or drafts. AI uses pinned hierarchy-qualified existing-notebook context, never group assignments or extra requests. Details and actual validation: UI-Design.md and DataModel.md. Advanced tags, ENEX migration, sharing/permissions, annual rollover, production iCloud and remote access remain out of scope.
+
+## V0.3.2 — Advanced Tag Management
+
+Provide a persistent UUID tag catalog; native create/rename/merge/delete, chip autocomplete, collapsible searchable Tags sidebar/counts, Any/All filters and explicitly confirmed assignment/removal on selected documents. Confirm global operations with affected counts. Deleting tags never deletes documents. Conservatively preserve exact legacy spellings/associations; normalize case-insensitive uniqueness for new names. Preserve unrelated metadata, original bytes, document identities and revision history. Interrupted multi-document changes must be recoverable with accurate partial reporting.
+
+AI receives bounded pinned existing-tag vocabulary within existing context limits and requests, may propose new tags, and must not create them automatically. Review distinguishes existing/proposed tags. No nested tags, colors, smart collections, migration, sharing or remote functionality is included.

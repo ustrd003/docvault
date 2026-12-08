@@ -7,6 +7,10 @@ import DocVaultServices
 final class LibraryViewModel: ObservableObject {
     @Published var notebooks: [NotebookChoice] = []
     @Published var notebookCatalog = NotebookCatalog()
+    @Published var tagCatalog = TagCatalog()
+    @Published var tagCounts: [UUID: Int] = [:]
+    @Published var tagRecoveryRequired = false
+    @Published var tagStatus: String?
     @Published var groupCounts: [UUID: Int] = [:]
     @Published var snapshotVersion = 0
     @Published var libraryID: UUID?
@@ -58,7 +62,7 @@ final class LibraryViewModel: ObservableObject {
     var isOpen: Bool { store != nil }
     var selected: DocumentMetadata? { documents.first { $0.id == selectedID } }
     var isSaved: Bool { selected?.status == .approved }
-    var canReview: Bool { selected != nil && !isSaved && selected?.status != .cancelled && selected?.status != .processing && selectedID != processingID }
+    var canReview: Bool { !tagRecoveryRequired && selected != nil && !isSaved && selected?.status != .cancelled && selected?.status != .processing && selectedID != processingID }
     var sanitizedFilename: String { FilenamePolicy.sanitize(draft.filename, fileExtension: selected?.sourceFormat ?? "pdf") }
     var duplicateDescription: String {
         "Identical content already exists:\n" + duplicateMatches.map { "\($0.title) — \($0.status.label) (\($0.id.uuidString.prefix(8)))" }.joined(separator: "\n") + "\nKeep a separate UUID copy or cancel this import. Nothing will be overwritten."
@@ -91,6 +95,7 @@ final class LibraryViewModel: ObservableObject {
     private func refresh() async throws {
         guard let store else { return }
         let snapshot = try await store.snapshot()
+        tagCatalog = snapshot.tagCatalog; tagCounts = tagCatalog.counts(snapshot.documents); tagRecoveryRequired = snapshot.tagRecoveryRequired
         notebookCatalog = snapshot.notebookCatalog
         groupCounts = notebookCatalog.groupCounts(notebookCounts: NotebookCatalog.documentCounts(snapshot.documents))
         libraryID = snapshot.libraryID; documents = snapshot.documents; notebookCounts = NotebookCatalog.documentCounts(snapshot.documents); libraryWarnings = snapshot.warnings; notebooks = snapshot.notebooks
@@ -118,10 +123,10 @@ final class LibraryViewModel: ObservableObject {
         } catch { if selectionGeneration == generation { show(error) } }
     }
     /// Read-only access for isolated prompt trials; never flushes drafts or starts Inbox processing.
-    func trialSource(_ id: UUID) async throws -> (URL, ExtractedPDF?, [NotebookChoice], UUID) {
+    func trialSource(_ id: UUID) async throws -> (URL, ExtractedPDF?, [NotebookChoice], UUID, AITagContext) {
         guard let store else { throw LibraryError.unsuitableRoot }
         let snapshot = try await store.snapshot()
-        return (try await store.documentURL(id), try? await store.extractedText(id), snapshot.notebooks, snapshot.notebookCatalogRevision)
+        return (try await store.documentURL(id), try? await store.extractedText(id), snapshot.notebooks, snapshot.notebookCatalogRevision, snapshot.tagCatalog.aiContext)
     }
     func draftChanged() {
         guard (!busy || (processingID != nil && processingID != selectedID)), loadedID == selectedID, let id = selectedID, let store, canReview,
@@ -225,6 +230,21 @@ final class LibraryViewModel: ObservableObject {
         do { let notebook = try await store.createNotebook(name: name, parentGroupID: parentGroupID); try await refresh(); return notebook }
         catch { show(error); return nil }
     }
+    func changeTags(_ operation: TagOperation?, resume: Bool = false) async {
+        guard let store, !busy else { return }
+        if !resume { draftChanged(); await draftWrite?.value; guard ensureDraftSaved(selectedID) else { return } }
+        errorMessage = nil; tagStatus = nil
+        busy = true; defer { busy = false }
+        do {
+            let report: TagMutationReport
+            if resume { report = try await store.resumeTagChanges() }
+            else if let operation { report = try await store.performTagOperation(operation) }
+            else { return }
+            tagStatus = report.message
+            try await refresh()
+            if let selected { draft = selected.approved ?? selected.editableFields }
+        } catch { show(error) }
+    }
     func organizeNotebooks(_ action: NotebookOrganizationAction) async -> Bool {
         guard let store, !busy else { return false }
         errorMessage = nil
@@ -270,7 +290,8 @@ final class LibraryViewModel: ObservableObject {
         return false
     }
     private func show(_ error: Error) {
-        if let error = error as? AIConfigurationError { errorMessage = error.localizedDescription }
+        if let error = error as? TagManagementError { errorMessage = error.localizedDescription }
+        else if let error = error as? AIConfigurationError { errorMessage = error.localizedDescription }
         else if let error = error as? NotebookError { errorMessage = error.localizedDescription }
         else if let error = error as? LibraryError { errorMessage = error.localizedDescription }
         else if let error = error as? PDFExtractionError { errorMessage = error.localizedDescription }

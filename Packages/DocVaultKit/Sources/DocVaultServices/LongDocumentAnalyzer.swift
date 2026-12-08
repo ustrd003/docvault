@@ -7,14 +7,16 @@ public struct LongDocumentAnalyzer: Sendable {
     public init(provider: any PageAnalysisProvider = AppleLocalAIProvider()) { self.provider = provider }
     public func analyze(extraction: DocumentExtractionResult, documentID: UUID, sourceSHA256: String,
                         extractionArtifact: String, extractionSHA256: String, mode: AnalysisMode = .quick,
-                        resume: AnalysisRun? = nil, notebooks: [NotebookChoice] = [], notebookCatalogRevision: UUID? = nil, instructions: AIInstructionSnapshot? = nil, cancellation: ExtractionCancellation = .init(),
+                        resume: AnalysisRun? = nil, notebooks: [NotebookChoice] = [], notebookCatalogRevision: UUID? = nil, instructions: AIInstructionSnapshot? = nil, tags: AITagContext? = nil, cancellation: ExtractionCancellation = .init(),
                         progress: (@Sendable (AnalysisProgress) -> Void)? = nil,
                         checkpoint: @Sendable (AnalysisRun) async throws -> Void = { _ in }) async throws -> AnalysisRun {
         // The same immutable catalog drives prompt counting, generation and name-to-UUID resolution.
         let snapshot = try instructions ?? AIInstructionIdentity.factorySnapshot()
-        let provider: any PageAnalysisProvider
+        var provider: any PageAnalysisProvider
         if let configurable = self.provider as? any InstructionConfigurablePageProvider { provider = configurable.configured(notebooks: notebooks, instructions: snapshot) }
         else { guard snapshot.isFactory else { throw AIConfigurationError.unsupportedProvider }; provider = self.provider }
+        if let configurable = provider as? any TagContextConfigurableProvider { provider = configurable.configured(tags: tags) }
+        let pinnedProvider = provider
         try snapshot.configuration.validate(factory: snapshot.factory)
         let began = Date()
         progress?(.init(mode: mode, totalPages: extraction.pages.count))
@@ -23,7 +25,7 @@ public struct LongDocumentAnalyzer: Sendable {
         let count: @Sendable ([AnalysisSlice]) async throws -> Int = {
             if cancellation.isCancelled { throw CancellationError() }
             try Task.checkCancellation()
-            return try await provider.countAnalysisPrompt(slices: $0, pages: pages, mode: mode)
+            return try await pinnedProvider.countAnalysisPrompt(slices: $0, pages: pages, mode: mode)
         }
         let selected = AnalysisSelection.initialPages(pages, mode: mode)
         var run: AnalysisRun
@@ -31,7 +33,7 @@ public struct LongDocumentAnalyzer: Sendable {
            previous.mode == mode, previous.sourceSHA256 == sourceSHA256, previous.extractionArtifact == extractionArtifact,
            previous.extractionSHA256 == extractionSHA256, previous.provider == provider.analysisProviderID,
            previous.policyVersion == AnalysisSelection.policyVersion, previous.budget == budget,
-           previous.notebookCatalog == notebooks, previous.notebookCatalogRevision == notebookCatalogRevision, previous.aiInstructions == snapshot.provenance {
+           previous.notebookCatalog == notebooks, previous.notebookCatalogRevision == notebookCatalogRevision, previous.aiInstructions == snapshot.provenance, previous.tagContext == tags {
             // Completed slices are immutable. Interrupted and failed requests alone are retried.
             run = previous
             for i in run.chunks.indices where run.chunks[i].status != .completed { run.chunks[i].status = .pending }
@@ -41,6 +43,7 @@ public struct LongDocumentAnalyzer: Sendable {
                 extractionSHA256: extractionSHA256, policyVersion: AnalysisSelection.policyVersion, provider: provider.analysisProviderID,
                 budget: budget, extraction: extraction, selectedPages: selected, chunks: chunks)
         }
+        run.tagContext = tags
         run.aiInstructions = snapshot.provenance
         run.notebookCatalog = notebooks; run.notebookCatalogRevision = notebookCatalogRevision
         run.status = .processing
@@ -105,7 +108,7 @@ public struct LongDocumentAnalyzer: Sendable {
         guard !snapshot.isFactory, provider is AppleLocalAIProvider else {
             return try await AnalysisChunkPlanner.plan(pages: pages, selected: selected, budget: budget, startingIndex: startingIndex, countPrompt: count)
         }
-        let baseline = AppleLocalAIProvider(notebooks: notebooks)
+        let baseline = AppleLocalAIProvider(notebooks: notebooks, tags: (provider as? AppleLocalAIProvider)?.tagContext)
         let baselineBudget = try await baseline.analysisBudget()
         var chunks = try await AnalysisChunkPlanner.plan(pages: pages, selected: selected, budget: baselineBudget, startingIndex: startingIndex) {
             try await baseline.countAnalysisPrompt(slices: $0, pages: pages, mode: mode)

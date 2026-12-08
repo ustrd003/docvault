@@ -15,6 +15,8 @@ public struct LibrarySnapshot: Sendable {
     public let notebooks: [NotebookChoice]
     public let libraryID: UUID
     public let notebookCatalog: NotebookCatalog
+    public let tagCatalog: TagCatalog
+    public let tagRecoveryRequired: Bool
     public let notebookCatalogRevision: UUID
 }
 
@@ -58,6 +60,9 @@ public actor LocalLibraryStore {
     private var warnings: [String] = []
     private var notebooks: [NotebookChoice] = []
     private var notebookCatalog = NotebookCatalog()
+    private var tagCatalog = TagCatalog()
+    private var tagRecoveryRequired = false
+    private let tagFault: (@Sendable (Int) throws -> Void)?
     private var libraryID = UUID()
     private let notebookFault: (@Sendable () throws -> Void)?
     private let fault: (@Sendable (SaveCheckpoint) throws -> Void)?
@@ -65,19 +70,19 @@ public actor LocalLibraryStore {
     public static func open(at url: URL) async throws -> LocalLibraryStore {
         try await open(at: url, fault: nil)
     }
-    static func open(at url: URL, fault: (@Sendable (SaveCheckpoint) throws -> Void)?, notebookFault: (@Sendable () throws -> Void)? = nil) async throws -> LocalLibraryStore {
-        let store = try LocalLibraryStore(root: url, fault: fault, notebookFault: notebookFault)
-        do { try await store.recover(); try await store.loadNotebookCatalog(); return store }
+    static func open(at url: URL, fault: (@Sendable (SaveCheckpoint) throws -> Void)?, notebookFault: (@Sendable () throws -> Void)? = nil, tagFault: (@Sendable (Int) throws -> Void)? = nil) async throws -> LocalLibraryStore {
+        let store = try LocalLibraryStore(root: url, fault: fault, notebookFault: notebookFault, tagFault: tagFault)
+        do { try await store.recover(); try await store.loadNotebookCatalog(); try await store.loadTagCatalog(); return store }
         catch { await store.close(); throw error }
     }
 
-    private init(root url: URL, fault: (@Sendable (SaveCheckpoint) throws -> Void)?, notebookFault: (@Sendable () throws -> Void)?) throws {
+    private init(root url: URL, fault: (@Sendable (SaveCheckpoint) throws -> Void)?, notebookFault: (@Sendable () throws -> Void)?, tagFault: (@Sendable (Int) throws -> Void)?) throws {
         let fm = FileManager.default
         if let attributes = try? fm.attributesOfItem(atPath: url.path), attributes[.type] as? FileAttributeType == .typeSymbolicLink {
             throw LibraryError.unsafePath
         }
         let canonical = url.standardizedFileURL.resolvingSymlinksInPath()
-        root = canonical; self.fault = fault; self.notebookFault = notebookFault
+        root = canonical; self.fault = fault; self.notebookFault = notebookFault; self.tagFault = tagFault
         if fm.fileExists(atPath: canonical.path) {
             let names = try fm.contentsOfDirectory(atPath: canonical.path)
             guard names.isEmpty || names.contains("library.json") else { throw LibraryError.unsuitableRoot }
@@ -94,11 +99,11 @@ public actor LocalLibraryStore {
                 let values = try marker.resourceValues(forKeys: [.isSymbolicLinkKey])
                 guard values.isSymbolicLink != true else { throw LibraryError.unsafePath }
                 let manifest = try JSONDecoder().decode(LibraryManifest.self, from: Data(contentsOf: marker))
-                guard manifest.schemaVersion == 1, manifest.purpose == "local-test-library" else { throw LibraryError.unsupportedLibrary }
+                guard [1, 2].contains(manifest.schemaVersion), manifest.purpose == "local-test-library" else { throw LibraryError.unsupportedLibrary }
                 libraryID = manifest.id
                 notebooks = manifest.notebooks ?? []
             } else {
-                let manifest = LibraryManifest(schemaVersion: 1, id: UUID(), purpose: "local-test-library", notebooks: [])
+                let manifest = LibraryManifest(schemaVersion: 2, id: UUID(), purpose: "local-test-library", notebooks: [])
                 libraryID = manifest.id
                 notebooks = manifest.notebooks ?? []
                 let data = try JSONEncoder().encode(manifest)
@@ -167,7 +172,7 @@ public actor LocalLibraryStore {
 
     public func snapshot() throws -> LibrarySnapshot {
         try checkOpen()
-        return .init(documents: records.values.sorted { $0.importedAt > $1.importedAt }, warnings: warnings, notebooks: notebookCatalog.choices, libraryID: libraryID, notebookCatalog: notebookCatalog, notebookCatalogRevision: notebookCatalog.revision.id)
+        return .init(documents: records.values.sorted { $0.importedAt > $1.importedAt }, warnings: warnings, notebooks: notebookCatalog.choices, libraryID: libraryID, notebookCatalog: notebookCatalog, tagCatalog: tagCatalog, tagRecoveryRequired: tagRecoveryRequired, notebookCatalogRevision: notebookCatalog.revision.id)
     }
     private func loadNotebookCatalog() throws {
         let url = try safeURL("notebooks.json")
@@ -192,19 +197,22 @@ public actor LocalLibraryStore {
         notebookCatalog = catalog
     }
     @discardableResult public func createNotebook(name: String, id: UUID = UUID(), parentGroupID: UUID? = nil) throws -> NotebookChoice {
-        try checkOpen(); var updated = notebookCatalog
+        try requireTagReady(); var updated = notebookCatalog
         let notebook = try updated.create(name: name, id: id, parentGroupID: parentGroupID)
         try publishNotebookCatalog(updated); return notebook.choice
     }
     public func renameNotebook(_ id: UUID, name: String) throws {
+        try requireTagReady()
         try checkOpen(); var updated = notebookCatalog
         try updated.rename(id: id, name: name); try publishNotebookCatalog(updated)
     }
     public func organizeNotebooks(_ action: NotebookOrganizationAction) throws {
+        try requireTagReady()
         try checkOpen(); var updated = notebookCatalog
         try updated.apply(action); try publishNotebookCatalog(updated)
     }
     public func moveApprovedDocument(_ id: UUID, to notebookID: UUID?, expectedRevision: UUID) throws {
+        try requireTagReady()
         var record = try document(id)
         guard record.status == .approved, var approved = record.approved, !savedExtractionIDs.contains(id) else { throw LibraryError.invalidState }
         guard record.revision.id == expectedRevision else { throw LibraryError.staleRevision }
@@ -262,6 +270,7 @@ public actor LocalLibraryStore {
 
     @discardableResult
     public func importPDF(from url: URL, importSource: String = "filePicker", retainDuplicate: Bool = false) throws -> DocumentMetadata {
+        try requireTagReady()
         try checkOpen()
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -295,6 +304,7 @@ public actor LocalLibraryStore {
     }
 
     public func beginProcessing(_ id: UUID, configuration: ExtractionConfiguration? = nil, extractingSavedDocument: Bool = false) throws -> UUID {
+        try requireTagReady()
         var record = try document(id)
         let saved = record.status == .approved && extractingSavedDocument
         guard [.readyForAnalysis, .awaitingReview, .failed].contains(record.status) || saved else { throw LibraryError.invalidState }
@@ -313,6 +323,7 @@ public actor LocalLibraryStore {
         } else { try persistStaged(record) }
     }
     public func saveExtraction(_ id: UUID, extraction: ExtractedPDF, token: UUID) throws -> UUID {
+        try requireTagReady()
         var record = try processingRecord(id, token: token)
         var artifact = extraction
         if artifact.schemaVersion == 2 {
@@ -337,6 +348,7 @@ public actor LocalLibraryStore {
         return record.revision.id
     }
     public func finishExtractionOnly(_ id: UUID, token: UUID) throws {
+        try requireTagReady()
         var record = try processingRecord(id, token: token)
         let extraction = try extractedText(id)
         if record.status != .approved { record.status = extraction?.status == .cancelled ? .readyForAnalysis : .awaitingReview }
@@ -413,6 +425,7 @@ public actor LocalLibraryStore {
         return run
     }
     public func saveAnalysisRun(_ id: UUID, run: AnalysisRun, token: UUID) throws -> UUID {
+        try requireTagReady()
         var record = try processingRecord(id, token: token)
         guard run.schemaVersion == 1, run.documentID == id, run.sourceSHA256 == record.sha256,
               run.extractionArtifact == record.extractedTextPath, run.extractionSHA256 == record.extractedTextSHA256 else { throw LibraryError.integrityFailure }
@@ -424,6 +437,7 @@ public actor LocalLibraryStore {
         record.recordRevision(); try persistProcessingRecord(record); return record.revision.id
     }
     public func finishProcessing(_ id: UUID, report: DiagnosticReport, token: UUID) throws {
+        try requireTagReady()
         var record = try processingRecord(id, token: token)
         let extraction = try extractedText(id)
         record.reviewWarnings = report.issues + (extraction?.warnings ?? []) + (extraction?.pages.flatMap { page in page.warnings.map { "Page \(page.number): \($0)" } } ?? [])
@@ -458,9 +472,12 @@ public actor LocalLibraryStore {
             record.status = .failed; record.failureCode = "ai-processing-failed"
             record.reviewWarnings.append("AI processing did not return suggestions. Retry or file manually.")
         }
+        if let suggested = record.suggested { record.suggested = try bindTagFields(suggested, create: false, context: try analysisRun(id)?.tagContext) }
+        record.aiTagCatalogRevision = try analysisRun(id)?.tagContext?.revision
         record.recordRevision(); try persistStaged(record)
     }
     public func failProcessing(_ id: UUID, code: String, token: UUID) throws {
+        try requireTagReady()
         var record = try processingRecord(id, token: token)
         if record.status != .approved { record.status = .failed }
         savedExtractionIDs.remove(id); record.failureCode = code
@@ -468,16 +485,19 @@ public actor LocalLibraryStore {
         record.recordRevision(); try persistProcessingRecord(record)
     }
     public func saveDraft(_ id: UUID, draft: FilingMetadata) throws {
+        try requireTagReady()
         var record = try document(id)
         guard ![.approved, .cancelled, .processing].contains(record.status) else { throw LibraryError.invalidState }
-        record.reviewDraft = draft; record.recordRevision(); try persistStaged(record)
+        record.reviewDraft = try bindTagFields(draft, create: false); record.recordRevision(); try persistStaged(record)
     }
     public func cancel(_ id: UUID) throws {
+        try requireTagReady()
         var record = try document(id)
         guard ![.approved, .processing].contains(record.status) else { throw LibraryError.invalidState }
         record.status = .cancelled; record.recordRevision(); try persistStaged(record)
     }
     public func restore(_ id: UUID) throws {
+        try requireTagReady()
         var record = try document(id)
         guard record.status == .cancelled else { throw LibraryError.invalidState }
         record.status = .readyForAnalysis; record.recordRevision(); try persistStaged(record)
@@ -498,7 +518,7 @@ public actor LocalLibraryStore {
         try FileManager.default.createDirectory(at: transaction, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         var approved = fields
         approved.filename = FilenamePolicy.sanitize(fields.filename, fileExtension: record.sourceFormat)
-        approved.tags = fields.tags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        approved = try bindTagFields(approved, create: true)
         revalidateEvidence(&record, prefix: "staging/\(id.uuidString)")
         // UUID directories separate identical basenames; copyItem and directory publication never replace existing files.
         let target = try safeURL("\(transactionPrefix)/\(approved.filename)")
@@ -538,6 +558,7 @@ public actor LocalLibraryStore {
         try FileManager.default.contentsOfDirectory(atPath: safeURL(folder).path).sorted()
     }
     private func recover() throws {
+        try requireTagReady()
         try checkOpen()
         // Only transactions with approval metadata and verified bytes can be published.
         for entry in try entries("transactions") {
@@ -602,5 +623,200 @@ public actor LocalLibraryStore {
                 records[id] = record
             } catch { warnings.append("Staged record \(entry) could not be decoded safely; files were preserved.") }
         }
+    }
+}
+
+private struct TagDocumentChange: Codable { let before: DocumentMetadata; let after: DocumentMetadata }
+private struct TagJournal: Codable {
+    var schemaVersion = 1
+    let id: UUID
+    let libraryID: UUID
+    let before: TagCatalog
+    let after: TagCatalog
+    let changes: [TagDocumentChange]
+    let requested: Int
+    let failed: Int
+}
+
+extension LocalLibraryStore {
+    private func requireTagReady() throws {
+        try checkOpen()
+        if tagRecoveryRequired { throw TagManagementError.recoveryRequired }
+    }
+    private func tagEncoder() -> JSONEncoder { let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601; encoder.outputFormatting = [.prettyPrinted, .sortedKeys]; return encoder }
+    private func tagDecoder() -> JSONDecoder { let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601; return decoder }
+    private func publishTagCatalog(_ catalog: TagCatalog) throws {
+        try catalog.validate()
+        try tagEncoder().encode(catalog).write(to: safeURL("tags.json"), options: .atomic)
+        tagCatalog = catalog
+    }
+    private func markTagAwareLibrary() throws {
+        let path = try safeURL("library.json")
+        var object = try JSONSerialization.jsonObject(with: Data(contentsOf: path)) as! [String: Any]
+        if object["schemaVersion"] as? Int == 1 {
+            object["schemaVersion"] = 2
+            try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .prettyPrinted]).write(to: path, options: .atomic)
+        }
+    }
+    private func mappedFields(_ fields: FilingMetadata, catalog: TagCatalog, preserveIDs: Bool = true) -> FilingMetadata {
+        var value = fields
+        if !preserveIDs || value.tagIDs == nil || value.tagIDs?.count != value.tags.count { value.tagIDs = value.tags.map(catalog.resolve) }
+        return value
+    }
+    private func loadTagCatalog() throws {
+        let path = try safeURL("tags.json"), journal = try safeURL("tag-operation.json")
+        let exists = FileManager.default.fileExists(atPath: path.path)
+        if exists { tagCatalog = try tagDecoder().decode(TagCatalog.self, from: Data(contentsOf: path)); try tagCatalog.validate() }
+        if FileManager.default.fileExists(atPath: journal.path) {
+            tagRecoveryRequired = true
+            let result = try resumeTagChanges()
+            if result.pendingRecovery { warnings.append(result.message); return }
+        }
+        guard !exists, !FileManager.default.fileExists(atPath: path.path) else { return }
+        var migrated = TagCatalog()
+        // Existing approved/draft spellings are migration input; AI-only suggestions remain proposals.
+        for record in records.values {
+            for fields in [record.approved, record.reviewDraft].compactMap({ $0 }) {
+                for name in fields.tags { try migrated.create(name, legacy: true) }
+            }
+        }
+        var changes: [TagDocumentChange] = []
+        for before in records.values {
+            var after = before
+            if let fields = before.approved, !fields.tags.isEmpty { after.approved = mappedFields(fields, catalog: migrated) }
+            if let fields = before.reviewDraft, !fields.tags.isEmpty { after.reviewDraft = mappedFields(fields, catalog: migrated) }
+            if let fields = before.suggested, !fields.tags.isEmpty { after.suggested = mappedFields(fields, catalog: migrated) }
+            if after != before { after.recordRevision(); changes.append(.init(before: before, after: after)) }
+        }
+        try markTagAwareLibrary()
+        if changes.isEmpty { try publishTagCatalog(migrated) }
+        else {
+            let plan = TagJournal(id: UUID(), libraryID: libraryID, before: tagCatalog, after: migrated, changes: changes, requested: changes.count, failed: 0)
+            let result = try startTagChanges(plan)
+            if result.pendingRecovery { warnings.append(result.message) }
+        }
+    }
+    private func bindTagFields(_ fields: FilingMetadata, create: Bool, context: AITagContext? = nil) throws -> FilingMetadata {
+        var result = fields, updated = tagCatalog
+        result.tagIDs = try fields.tags.enumerated().map { index, name in
+            if let pinned = context?.entries.first(where: { TagCatalog.exact($0.name) == TagCatalog.exact(name) }),
+               let current = updated.active.first(where: { $0.id == pinned.id }) {
+                result.tags[index] = current.name; return current.id
+            }
+            if let id = updated.resolve(name) { return id }
+            guard create else { return nil }
+            if updated.active.contains(where: { TagCatalog.key($0.name) == TagCatalog.key(name) }) { throw TagManagementError.ambiguousName }
+            return try updated.create(name)
+        }
+        if updated != tagCatalog { try publishTagCatalog(updated) } // Explicit approval/creation only; unused tags remain valid if filing later fails.
+        return result
+    }
+    public func performTagOperation(_ operation: TagOperation) throws -> TagMutationReport {
+        try requireTagReady()
+        var updated = tagCatalog
+        let source: UUID?, target: UUID?, selected: Set<UUID>?, removing: Bool
+        switch operation {
+        case .create(let name):
+            try updated.create(name); try publishTagCatalog(updated)
+            return .init(operationID: nil, completed: 0, requested: 0, failed: 0, pendingRecovery: false)
+        case .rename(let id, let name): try updated.rename(id, to: name); source = id; target = id; selected = nil; removing = false
+        case .merge(let id, let into): try updated.retire(id, into: into); source = id; target = into; selected = nil; removing = false
+        case .delete(let id): try updated.retire(id); source = id; target = nil; selected = nil; removing = true
+        case .assign(let id, let documents): source = nil; target = id; selected = documents; removing = false
+        case .remove(let id, let documents): source = id; target = nil; selected = documents; removing = true
+        }
+        if let target, !updated.active.contains(where: { $0.id == target }) { throw TagManagementError.missingTag }
+        if let source, !tagCatalog.active.contains(where: { $0.id == source }) { throw TagManagementError.missingTag }
+        var changes: [TagDocumentChange] = [], failed = 0
+        let candidates = selected ?? Set(records.values.filter { record in
+            [record.approved, record.reviewDraft, record.suggested].compactMap { $0 }.contains { tagCatalog.identifiers(in: $0).contains(source!) }
+        }.map(\.id))
+        for id in candidates.sorted(by: { $0.uuidString < $1.uuidString }) {
+            guard let before = records[id], before.status != .processing, !savedExtractionIDs.contains(id),
+                  (try? verify(before, prefix: base(before))) != nil else { failed += 1; continue }
+            func transform(_ fields: FilingMetadata) -> FilingMetadata {
+                var value = mappedFields(fields, catalog: tagCatalog)
+                let ids = value.tagIDs ?? []; var names: [String] = []; var result: [UUID?] = []
+                for index in value.tags.indices {
+                    let old = ids[index]
+                    if old == source, source != nil {
+                        if removing { continue }
+                        if let target, let name = updated.active.first(where: { $0.id == target })?.name {
+                            if source != nil, source != target, result.contains(where: { $0 == target }) { continue }
+                            names.append(name); result.append(target)
+                        }
+                    } else {
+                        if source != nil, source != target, let target, old == target, result.contains(where: { $0 == target }) { continue }
+                        names.append(value.tags[index]); result.append(old)
+                    }
+                }
+                if source == nil, let target, !result.contains(where: { $0 == target }), let tag = updated.active.first(where: { $0.id == target }) { names.append(tag.name); result.append(target) }
+                value.tags = names; value.tagIDs = result; return value
+            }
+            var after = before
+            if selected != nil {
+                if before.status == .approved, let fields = before.approved { after.approved = transform(fields) }
+                else { after.reviewDraft = transform(before.reviewDraft ?? before.suggested ?? FilingMetadata(filename: before.originalFilename)) }
+            } else {
+                after.approved = before.approved.map(transform); after.reviewDraft = before.reviewDraft.map(transform); after.suggested = before.suggested.map(transform)
+            }
+            if after != before { after.recordRevision(); changes.append(.init(before: before, after: after)) }
+        }
+        if selected == nil, failed > 0 { throw TagManagementError.affectedDocumentUnavailable }
+        let plan = TagJournal(id: UUID(), libraryID: libraryID, before: tagCatalog, after: updated, changes: changes, requested: changes.count, failed: failed)
+        return try startTagChanges(plan)
+    }
+    private func startTagChanges(_ plan: TagJournal) throws -> TagMutationReport {
+        try plan.before.validate(); try plan.after.validate()
+        try tagEncoder().encode(plan).write(to: safeURL("tag-operation.json"), options: .atomic)
+        tagRecoveryRequired = true
+        do { try tagFault?(0); return try applyTagJournal(plan) }
+        catch { return tagProgress(plan) }
+    }
+    public func resumeTagChanges() throws -> TagMutationReport {
+        try checkOpen()
+        let plan = try tagDecoder().decode(TagJournal.self, from: Data(contentsOf: safeURL("tag-operation.json")))
+        guard plan.schemaVersion == 1, plan.libraryID == libraryID else { throw TagManagementError.invalidCatalog }
+        tagRecoveryRequired = true
+        do { return try applyTagJournal(plan) } catch { return tagProgress(plan) }
+    }
+    private func tagProgress(_ plan: TagJournal) -> TagMutationReport {
+        let completed = plan.changes.count { records[$0.after.id]?.revision.id == $0.after.revision.id }
+        return .init(operationID: plan.id, completed: completed, requested: plan.requested, failed: plan.failed, pendingRecovery: true)
+    }
+    private func applyTagJournal(_ plan: TagJournal) throws -> TagMutationReport {
+        try plan.before.validate(); try plan.after.validate()
+        let catalogExists = FileManager.default.fileExists(atPath: try safeURL("tags.json").path)
+        guard tagCatalog == plan.before || tagCatalog.revision.id == plan.before.revision.id || tagCatalog.revision.id == plan.after.revision.id || !catalogExists else { throw LibraryError.staleRevision }
+        for (index, change) in plan.changes.enumerated() {
+            guard change.before.id == change.after.id, change.before.sha256 == change.after.sha256, change.before.storedFilePath == change.after.storedFilePath,
+                  change.before.status == change.after.status, let current = records[change.before.id] else { throw TagManagementError.invalidCatalog }
+            guard change.after.revision.parentID == change.before.revision.id else { throw TagManagementError.invalidCatalog }
+            func withoutTags(_ fields: FilingMetadata?) -> FilingMetadata? {
+                guard var fields else { return nil }; fields.tags = []; fields.tagIDs = nil; return fields
+            }
+            var expected = change.before, actual = change.after
+            if expected.reviewDraft == nil, actual.reviewDraft != nil { expected.reviewDraft = expected.suggested ?? FilingMetadata(filename: expected.originalFilename) }
+            expected.approved = withoutTags(expected.approved); expected.reviewDraft = withoutTags(expected.reviewDraft); expected.suggested = withoutTags(expected.suggested)
+            actual.approved = withoutTags(actual.approved); actual.reviewDraft = withoutTags(actual.reviewDraft); actual.suggested = withoutTags(actual.suggested)
+            actual.modifiedAt = expected.modifiedAt; actual.revision = expected.revision
+            guard expected == actual else { throw TagManagementError.invalidCatalog }
+            _ = try verify(current, prefix: base(current))
+            if current.revision.id != change.after.revision.id {
+                guard current.revision.id == change.before.revision.id else { throw LibraryError.staleRevision }
+                try writeRecord(change.after, at: "\(try base(change.after))/metadata.json")
+                records[change.after.id] = change.after
+            }
+            try tagFault?(index + 1)
+        }
+        try publishTagCatalog(plan.after)
+        let history = try safeURL("tag-history")
+        try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let archive = try safeURL("tag-history/" + plan.id.uuidString + ".json")
+        if !FileManager.default.fileExists(atPath: archive.path) { try tagEncoder().encode(plan).write(to: archive, options: [.withoutOverwriting]) }
+        try FileManager.default.removeItem(at: safeURL("tag-operation.json"))
+        tagRecoveryRequired = false
+        warnings.removeAll { $0.hasPrefix("Tag operation interrupted:") }
+        return .init(operationID: plan.id, completed: plan.changes.count, requested: plan.requested, failed: plan.failed, pendingRecovery: false)
     }
 }

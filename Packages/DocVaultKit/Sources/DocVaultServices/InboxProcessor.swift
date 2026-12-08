@@ -22,7 +22,7 @@ public struct InboxProcessor: Sendable {
                         progress: (@Sendable (ExtractionProgress) -> Void)? = nil) async throws {
         let pinnedInstructions = extractOnly ? nil : try await configurationStore?.snapshot() ?? AIInstructionIdentity.factorySnapshot()
         let catalog = try await store.snapshot()
-        let effectiveProvider: any LocalAIProvider = provider is AppleLocalAIProvider ? AppleLocalAIProvider(notebooks: catalog.notebooks, instructions: pinnedInstructions) : provider
+        let effectiveProvider: any LocalAIProvider = provider is AppleLocalAIProvider ? AppleLocalAIProvider(notebooks: catalog.notebooks, instructions: pinnedInstructions, tags: catalog.tagCatalog.aiContext) : provider
         let token = try await store.beginProcessing(id, configuration: configuration, extractingSavedDocument: extractOnly)
         let writer = ExtractionCheckpointWriter(store: store, id: id, token: token)
         do {
@@ -50,7 +50,7 @@ public struct InboxProcessor: Sendable {
                 let previous = try? await store.analysisRun(id)
                 let run = try await LongDocumentAnalyzer(provider: pageProvider).analyze(extraction: text, documentID: id,
                     sourceSHA256: current.sha256, extractionArtifact: current.extractedTextPath!, extractionSHA256: current.extractedTextSHA256!,
-                    mode: analysisMode, resume: previous, notebooks: catalog.notebooks, notebookCatalogRevision: catalog.notebookCatalogRevision, instructions: pinnedInstructions, cancellation: cancellation, progress: analysisProgress,
+                    mode: analysisMode, resume: previous, notebooks: catalog.notebooks, notebookCatalogRevision: catalog.notebookCatalogRevision, instructions: pinnedInstructions, tags: catalog.tagCatalog.aiContext, cancellation: cancellation, progress: analysisProgress,
                     checkpoint: { try await writer.writeRun($0) })
                 if run.status == .cancelled { try await store.finishExtractionOnly(id, token: writer.token); return }
                 let report = DiagnosticReport(readiness: await effectiveProvider.readiness(), issues: run.warnings + run.chunks.compactMap(\.warning),

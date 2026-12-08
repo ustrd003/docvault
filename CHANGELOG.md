@@ -1,5 +1,11 @@
 # Changelog
 
+## V0.3.2 — Advanced Tag Management
+
+- Accept V0.3.1 at eec2420; add stable tag catalog, exact-spelling migration, management, chip autocomplete, Any/All sidebar filtering and explicit bulk assignment/removal.
+- Journal tag-only metadata changes for interrupted-operation recovery; preserve originals/history and pin bounded existing-tag AI context without a new request stage.
+- Debug build and five focused tests passed. Isolated native creation/confirmed rename checked; one screenshot and remaining limitations recorded in UI-Design.md. No broad validation reruns.
+
 ## V0.3.1 — Notebook Groups and Hierarchy
 
 - Close accepted V0.2 at fa0db35, retaining prior incomplete UI/accessibility findings.

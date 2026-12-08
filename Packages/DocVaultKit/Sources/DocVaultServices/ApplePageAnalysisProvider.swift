@@ -13,7 +13,14 @@ public protocol InstructionConfigurablePageProvider: PageAnalysisProvider {
     func configured(notebooks: [NotebookChoice], instructions: AIInstructionSnapshot) -> any PageAnalysisProvider
 }
 extension AppleLocalAIProvider: InstructionConfigurablePageProvider {
-    public func configured(notebooks: [NotebookChoice], instructions: AIInstructionSnapshot) -> any PageAnalysisProvider { AppleLocalAIProvider(notebooks: notebooks, instructions: instructions) }
+    public func configured(notebooks: [NotebookChoice], instructions: AIInstructionSnapshot) -> any PageAnalysisProvider { AppleLocalAIProvider(notebooks: notebooks, instructions: instructions, tags: tagContext) }
+}
+
+public protocol TagContextConfigurableProvider: PageAnalysisProvider {
+    func configured(tags: AITagContext?) -> any PageAnalysisProvider
+}
+extension AppleLocalAIProvider: TagContextConfigurableProvider {
+    public func configured(tags: AITagContext?) -> any PageAnalysisProvider { AppleLocalAIProvider(notebooks: notebookChoices, instructions: instructionSnapshot, tags: tags) }
 }
 
 @Generable

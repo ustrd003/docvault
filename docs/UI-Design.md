@@ -69,3 +69,13 @@ Validation: one successful Debug build (`.local/v031-debug-build.log`); four tar
 Brief native check in an isolated empty app library: created Household and nested Finance, created Utilities at root, moved it through the context menu to Household / Finance, collapsed/expanded the parent and selected Finance. The screenshot shows the nested result; the actual personal library was not opened by this check. Drag-and-drop, manual-order controls, deletion confirmation, relaunch expansion restoration and populated-group filtering were not exercised natively; model-level behavior is covered where noted above. Prior incomplete UI and accessibility findings remain unchanged. No broad accessibility or UI acceptance claim is made.
 
 ![Native Notebook Groups sidebar in the isolated test library](screenshots/V031/notebook-groups.png)
+
+## V0.3.2 — Advanced Tag Management
+
+The sidebar adds remembered collapsible Tags, search, counts and Any/All selection. Existing chips gain catalog autocomplete and existing/proposed indicators. Command/Shift document selection supports explicit bulk assignment/removal in Manage Tags. The native sheet includes creation, rename, merge and deletion with affected-count confirmations, partial-operation reports and interrupted-operation Resume. Retired tags disappear from active filters; document files are never deleted by these controls.
+
+Validation: final Debug build succeeded (`.local/v032-debug-build.log`); five targeted deterministic tests passed (`.local/v032-targeted.log`, `.local/v032-context-targeted.log`). Coverage: exact/ambiguous legacy migration, persistence, rename/merge/delete, original bytes and unrelated metadata, filtering/counts, partial bulk failure and idempotent interrupted recovery, proposal isolation, bounded vocabulary and checkpoint invalidation. No full suites, inference comparisons, OCR, accessibility audits or benchmarks were run.
+
+Brief native check used a separately identified app and empty isolated library: created Utilities and confirmed its rename to Household Utilities; the same UUID remained visible. One screenshot below. Populated-library bulk selection, autocomplete, filtering, merge/delete and relaunch behavior were not checked interactively. Prior incomplete UI/accessibility findings remain unchanged. Recovery is roll-forward with no undo interface; integrity/revision conflicts require resolution before retry.
+
+![Manage Tags after confirmed rename in an isolated empty library](screenshots/V032/advanced-tags.png)

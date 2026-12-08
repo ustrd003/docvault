@@ -65,14 +65,15 @@ public actor PromptTrialSession {
     private let url: URL
     private let notebooks: [NotebookChoice]
     private let catalogRevision: UUID?
+    private let tags: AITagContext?
     private let configuration: ExtractionConfiguration
     private var extraction: ExtractedPDF?
     private var sourceHash: String?
     private var busy = false
     public init(url: URL, notebooks: [NotebookChoice], catalogRevision: UUID? = nil,
-                cachedExtraction: ExtractedPDF? = nil, configuration: ExtractionConfiguration = .init()) {
+                cachedExtraction: ExtractedPDF? = nil, configuration: ExtractionConfiguration = .init(), tags: AITagContext? = nil) {
         self.url = url; self.notebooks = notebooks; self.catalogRevision = catalogRevision
-        self.configuration = configuration; extraction = cachedExtraction
+        self.configuration = configuration; self.tags = tags; extraction = cachedExtraction
     }
     public func run(instructions: AIInstructionSnapshot, label: String, mode: AnalysisMode = .quick,
                     provider: any PageAnalysisProvider = AppleLocalAIProvider(), cancellation: ExtractionCancellation = .init(),
@@ -100,7 +101,7 @@ public actor PromptTrialSession {
         let start = Date(), trialID = UUID()
         let run = try await LongDocumentAnalyzer(provider: provider).analyze(extraction: extraction, documentID: trialID,
             sourceSHA256: hash, extractionArtifact: "in-memory prompt trial", extractionSHA256: hash,
-            mode: mode, notebooks: notebooks, notebookCatalogRevision: catalogRevision, instructions: instructions,
+            mode: mode, notebooks: notebooks, notebookCatalogRevision: catalogRevision, instructions: instructions, tags: tags,
             cancellation: cancellation, progress: analysisProgress)
         guard try LocalLibraryStore.checksum(of: url) == hash else { throw PromptTrialError.sourceChanged }
         guard !cancellation.isCancelled, !Task.isCancelled, run.status != .cancelled else { throw CancellationError() }

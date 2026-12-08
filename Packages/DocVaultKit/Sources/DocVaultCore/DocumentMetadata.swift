@@ -58,6 +58,7 @@ public struct FilingMetadata: Codable, Equatable, Sendable {
     public var billingPeriod: String?
     public var notebookID: UUID?
     public var tags: [String]
+    public var tagIDs: [UUID?]?
     public var merchant: String?
     public var amount: MonetaryAmount?
     public var summary: String?
@@ -145,6 +146,7 @@ public struct DocumentMetadata: Identifiable, Codable, Equatable, Sendable {
     public var evidence: [SupportingEvidence]
     public var reviewWarnings: [String]
     public var failureCode: String?
+    public var aiTagCatalogRevision: UUID?
     public var aiInstructions: AIInstructionProvenance?
     public var notebookAssignmentHistory: [NotebookAssignmentChange]?
 

@@ -39,6 +39,7 @@ enum WorkspacePresentation {
 struct TagChipControl: View {
     @Binding var tags: [String]
     var editable = true
+    var catalog: TagCatalog? = nil
     @State private var entry = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -47,6 +48,9 @@ struct TagChipControl: View {
                 ForEach(Array(tags.enumerated()), id: \.offset) { index, tag in
                     HStack(spacing: 6) {
                         Text(tag.isEmpty ? "Empty tag" : tag).font(.callout).lineLimit(2)
+                        if editable, let catalog {
+                            Image(systemName: catalog.resolve(tag) == nil ? "sparkles" : "tag.fill").font(.caption).help(catalog.resolve(tag) == nil ? "Proposed new tag — created only with explicit approval" : "Existing library tag")
+                        }
                         if editable {
                             Button { remove(index) } label: { Image(systemName: "xmark").font(.caption.weight(.semibold)).frame(width: 20, height: 20).contentShape(Rectangle()) }
                                 .buttonStyle(.plain).accessibilityLabel("Remove tag \(tag)").accessibilityIdentifier("removeTag-\(index)")
@@ -67,6 +71,14 @@ struct TagChipControl: View {
                     Button { add() } label: { Image(systemName: "plus").frame(width: 22, height: 22) }
                         .accessibilityLabel("Add tag").accessibilityIdentifier("addTag").help("Add tag (Return)")
                         .disabled(entry.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                if let catalog, !entry.isEmpty {
+                    ForEach(Array(catalog.active.filter { TagCatalog.key($0.name).contains(TagCatalog.key(entry)) }.prefix(8))) { tag in
+                        Button(tag.name + (catalog.ambiguous(tag.id) ? " · " + String(tag.id.uuidString.prefix(8)) : "")) { tags.append(tag.name); entry = "" }.buttonStyle(.link)
+                    }
+                }
+                if let catalog, tags.contains(where: { catalog.resolve($0) == nil }) {
+                    Text("New tags are proposals until Approve & Save, or create them in Manage Tags.").font(.caption)
                 }
             } else if tags.isEmpty { Text("No tags").font(.callout) }
         }

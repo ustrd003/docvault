@@ -10,6 +10,10 @@ struct LibraryView: View {
     @AppStorage("workspace.hidePDFExtension", store: WorkspacePreferences.store) private var hideExtension = false
     @State private var destination = "all"
     @State private var notebookAction: NotebookAction?
+    @State private var selectedTags: Set<UUID> = []
+    @State private var tagMatch: TagMatchMode = .any
+    @State private var selectedDocuments: Set<UUID> = []
+    @State private var managingTags = false
     @State private var visibility: NavigationSplitViewVisibility = .all
     @State private var query = ""
     @State private var records: [DocumentMetadata] = []
@@ -39,9 +43,17 @@ struct LibraryView: View {
         default: record.status != .cancelled && (model.groupNotebookIDs(destination).map { ids in fields(record).notebookID.map { ids.contains($0) } ?? false } ?? (fields(record).notebookID?.uuidString == destination))
         }
     }
+    private func restoreDestination() {
+        guard let id = model.libraryID else { return }
+        let stored: String = WorkspacePreferences.store.string(forKey: "workspace.destination." + id.uuidString) ?? "all"
+        let standard: Bool = destinations.contains(where: { $0.0 == stored })
+        let notebook: Bool = model.notebooks.contains(where: { $0.id.uuidString == stored })
+        let group: Bool = model.notebookCatalog.groups.contains(where: { "group:" + $0.id.uuidString == stored })
+        destination = (standard || notebook || group) ? stored : "all"
+    }
     private func fields(_ record: DocumentMetadata) -> FilingMetadata { record.approved ?? record.editableFields }
     private var destinationTitle: String { destinations.first { $0.0 == destination }?.1 ?? model.notebooks.first { $0.id.uuidString == destination }.map { model.notebookLabel($0) } ?? model.notebookCatalog.groups.first { "group:" + $0.id.uuidString == destination }?.name ?? "Documents" }
-    var body: some View {
+    private var workspace: some View {
         NavigationSplitView(columnVisibility: $visibility) {
             List(selection: $destination) {
                 Section {
@@ -51,6 +63,7 @@ struct LibraryView: View {
                     }
                 } header: { Text("Library").foregroundStyle(Color(nsColor: .labelColor)) }
                 NotebookHierarchySidebar(model: model, destination: $destination)
+                TagSidebar(model: model, selected: $selectedTags, match: $tagMatch, manage: { managingTags = true })
                 Button { notebookAction = .create(assign: false) } label: { Label("New Notebook…", systemImage: "plus") }
                     .buttonStyle(.plain).disabled(!model.isOpen || model.busy).accessibilityIdentifier("newNotebookSidebar")
             }
@@ -78,10 +91,12 @@ struct LibraryView: View {
                 }.padding(.horizontal, 14).padding(.vertical, 12)
                 TextField("Filter filenames and titles", text: $query).textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Filter filenames and titles").accessibilityIdentifier("metadataFilter").padding(.horizontal, 12).padding(.bottom, 10)
-                List(selection: Binding(get: { model.selectedID }, set: { id in
-                    guard let id, id != model.selectedID, !model.busy || model.processingID != nil else { return }
-                    Task { await model.select(id) }
-                })) {
+                HStack {
+                    Text("\(selectedDocuments.count) selected").font(.caption)
+                    Spacer()
+                    Button("Manage Tags…") { managingTags = true }.disabled(!model.isOpen || model.busy)
+                }.padding(.horizontal, 12)
+                List(selection: $selectedDocuments) {
                     ForEach(records) { record in
                         DocumentRow(record: record, notebook: model.notebooks.first { $0.id == fields(record).notebookID }.map { model.notebookLabel($0) } ?? (fields(record).notebookID == nil ? nil : "Unresolved notebook"),
                                     processing: model.processingID == record.id, model: model).tag(record.id)
@@ -108,6 +123,9 @@ struct LibraryView: View {
             }
             .navigationTitle(model.demonstration ? "DocVault · Demonstration" : "DocVault · Local Test Library")
         }
+    }
+    private var configuredWorkspace: some View {
+        workspace
         .focusedSceneValue(\.newNotebook, { notebookAction = .create(assign: false) })
         .focusedSceneValue(\.toggleMetadataInspector, { toggleInspector() })
         .navigationTitle("DocVault")
@@ -159,14 +177,23 @@ struct LibraryView: View {
                 } label: { Label("Library Tools", systemImage: "ellipsis.circle") }.help("Library tools and diagnostics")
             }
         }
+    }
+    var body: some View {
+        configuredWorkspace
         .task { await model.open() }
         .onChange(of: model.draft) { model.draftChanged() }
-        .onChange(of: model.libraryID) {
-            guard let id = model.libraryID else { return }
-            let stored = WorkspacePreferences.store.string(forKey: "workspace.destination." + id.uuidString) ?? "all"
-            destination = destinations.contains { $0.0 == stored } || model.notebooks.contains { $0.id.uuidString == stored } || model.notebookCatalog.groups.contains { "group:" + $0.id.uuidString == stored } ? stored : "all"
+        .onChange(of: model.libraryID) { restoreDestination() }
+        .sheet(isPresented: $managingTags) { ManageTagsWorkspace(model: model, selectedDocuments: selectedDocuments) }
+        .onChange(of: selectedDocuments) {
+            if selectedDocuments.count == 1, let id = selectedDocuments.first, id != model.selectedID { Task { await model.select(id) } }
+        }
+        .onChange(of: model.selectedID) {
+            if selectedDocuments.count <= 1 {
+                if let id = model.selectedID { selectedDocuments = Set([id]) } else { selectedDocuments.removeAll() }
+            }
         }
         .onChange(of: model.snapshotVersion) {
+            selectedTags.formIntersection(Set(model.tagCatalog.active.map(\.id)))
             if destination.hasPrefix("group:"), !model.notebookCatalog.groups.contains(where: { "group:" + $0.id.uuidString == destination }) { destination = "all" }
         }
         .onChange(of: destination) {
@@ -176,20 +203,22 @@ struct LibraryView: View {
                 Task { await model.select(nil) }
             }
         }
-        .task(id: DocumentListQuery(version: model.snapshotVersion, destination: destination, filter: query, sort: sort)) {
+        .task(id: DocumentListQuery(version: model.snapshotVersion, destination: destination, filter: query, sort: sort, tagIDs: selectedTags, tagMatch: tagMatch)) {
             let snapshot = model.documents
             let destination = self.destination, query = self.query, sort = self.sort
             let groupIDs = model.groupNotebookIDs(destination)
+            let tags = model.tagCatalog, selectedTags = self.selectedTags, tagMatch = self.tagMatch
             let worker = Task.detached(priority: .userInitiated) {
-                DocumentListProjection.records(snapshot, destination: destination, query: query, sort: sort, groupNotebookIDs: groupIDs)
+                DocumentListProjection.records(snapshot, destination: destination, query: query, sort: sort, groupNotebookIDs: groupIDs, tags: tags, selectedTags: selectedTags, tagMatch: tagMatch)
             }
             let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
             guard !Task.isCancelled else { return }
             records = result
+            selectedDocuments.formIntersection(Set(result.map(\.id)))
             if displayedDestination != destination {
                 displayedDestination = destination
                 if !result.contains(where: { $0.id == model.selectedID }) { await model.select(result.first?.id) }
-            } else if groupIDs != nil, let id = model.selectedID, !result.contains(where: { $0.id == id }) {
+            } else if (groupIDs != nil || !selectedTags.isEmpty), let id = model.selectedID, !result.contains(where: { $0.id == id }) {
                 await model.select(nil)
             }
         }
@@ -355,7 +384,7 @@ struct LibraryView: View {
                 if let id = model.draft.notebookID, !model.notebooks.contains(where: { $0.id == id }) { Text("Unresolved notebook (\(id.uuidString.prefix(8)))").tag(Optional(id)) }
             }.accessibilityIdentifier("reviewNotebook")
             Button("New Notebook…") { notebookAction = .create(assign: true) }.font(.caption).accessibilityIdentifier("newNotebookDuringReview")
-            TagChipControl(tags: $model.draft.tags)
+            TagChipControl(tags: Binding(get: { model.draft.tags }, set: { values in model.draft.tags = values; model.draft.tagIDs = values.map(model.tagCatalog.resolve) }), catalog: model.tagCatalog)
             metadataField("Summary", text: optionalString(\.summary), multiline: true).accessibilityIdentifier("reviewSummary")
             ForEach(Array(model.draft.validationIssues.enumerated()), id: \.offset) { _, issue in Label(issue, systemImage: "exclamationmark.triangle").font(.caption) }
         }

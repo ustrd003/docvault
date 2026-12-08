@@ -199,11 +199,13 @@ struct DocumentListQuery: Hashable {
     let destination: String
     let filter: String
     let sort: String
+    var tagIDs: Set<UUID> = []
+    var tagMatch: TagMatchMode = .any
 }
 
 /// Metadata projection runs off the main actor; progress updates do not repeatedly sort a large list.
 enum DocumentListProjection {
-    static func records(_ records: [DocumentMetadata], destination: String, query: String, sort: String, groupNotebookIDs: Set<UUID>? = nil) -> [DocumentMetadata] {
+    static func records(_ records: [DocumentMetadata], destination: String, query: String, sort: String, groupNotebookIDs: Set<UUID>? = nil, tags: TagCatalog? = nil, selectedTags: Set<UUID> = [], tagMatch: TagMatchMode = .any) -> [DocumentMetadata] {
         func fields(_ record: DocumentMetadata) -> FilingMetadata { record.approved ?? record.editableFields }
         func date(_ record: DocumentMetadata) -> String { fields(record).billingPeriod ?? fields(record).documentDate?.value ?? "" }
         let filtered = records.filter { record in
@@ -217,7 +219,7 @@ enum DocumentListProjection {
             case "cancelled": matches = record.status == .cancelled
             default: matches = record.status != .cancelled && (groupNotebookIDs.map { ids in fields(record).notebookID.map { ids.contains($0) } ?? false } ?? (fields(record).notebookID?.uuidString == destination))
             }
-            return matches && (query.isEmpty || fields(record).filename.localizedStandardContains(query) || (fields(record).title ?? "").localizedStandardContains(query))
+            return matches && (tags?.matches(record, selected: selectedTags, mode: tagMatch) ?? true) && (query.isEmpty || fields(record).filename.localizedStandardContains(query) || (fields(record).title ?? "").localizedStandardContains(query))
         }
         guard !Task.isCancelled else { return [] }
         return filtered.sorted { a, b in

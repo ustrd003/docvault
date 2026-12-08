@@ -117,3 +117,10 @@ These decisions clarify future architectural compatibility only; they do not aut
 |---|---|---|
 | 060 | Implemented under V0.3.1 authorization | Extend the existing catalog to schema 2 for group UUIDs, optional parents, ordering and retained group revisions/tombstones. Atomically upgrade flat catalogs; preserve document files and notebook identity/history. Validate parent existence/cycles and disallow nonempty deletion; no second storage authority or physical filing change. |
 | 061 | Implemented classification context | Supply hierarchy-qualified notebook labels, with UUID disambiguation for colliding paths, within existing combined AI requests. Resolve only existing notebook UUIDs. Pin exact labels and catalog revision using existing budgeting/checkpoint guards; no new classification request or filename-guidance changes. Group expansion is a local library-keyed UI preference, not portable document authority. |
+
+## V0.3.2 — Advanced Tag Management
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 062 | Implemented | Portable UUID tag authority with exact legacy spellings and parallel optional document tag IDs. Normalize uniqueness only for new names; retain ambiguous legacy variants. Marker version 2 rejects old writers. No PDF moves or content changes. |
+| 063 | Implemented | Durable tag-only before/after journal, atomic per-record writes and idempotent roll-forward recovery; block competing metadata writes while pending. Retain completed plans privately. Pin bounded tag vocabulary and revision into existing combined prompts/checkpoint compatibility; proposals require explicit approval. No distributed transaction or undo UI. |
