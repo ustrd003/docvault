@@ -36,7 +36,7 @@ public struct ENEXMigrationMapping: Codable, Equatable, Sendable {
         self.notebookID = notebookID; self.parentGroupID = parentGroupID; self.tagPolicy = tagPolicy; self.tags = tags
     }
 }
-public struct ENEXMigrationDecisions: Sendable {
+public struct ENEXMigrationDecisions: Codable, Sendable {
     public var skipOrdinals: Set<Int>, retainOverlapOrdinals: Set<Int>, retrySkippedOrdinals: Set<Int>
     public init(skipOrdinals: Set<Int> = [], retainOverlapOrdinals: Set<Int> = [], retrySkippedOrdinals: Set<Int> = []) { self.skipOrdinals = skipOrdinals; self.retainOverlapOrdinals = retainOverlapOrdinals; self.retrySkippedOrdinals = retrySkippedOrdinals }
 }

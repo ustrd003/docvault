@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current state: V0.4.1/compatibility correction accepted at `811220f`; V0.4.2 isolated migration engine is implemented and awaiting review. See [MigrationStrategy.md](MigrationStrategy.md) for preservation, checkpoints, mapping, validation and remaining production gates. Prior incomplete UI/accessibility findings remain retained. Full wizard, production migration and later milestones remain gated.
+Current state: V0.4.2 accepted at `ae19021`; V0.4.3 native Evernote Migration Wizard and Reconciliation is implemented and awaiting review. See [MigrationStrategy.md](MigrationStrategy.md) for persisted plans, review/confirmation, resume/retry, reports, focused validation and limits. Prior incomplete UI/accessibility findings remain retained. Production/full-library migration and V0.5 remain gated.
 
 | Priority | Item | Status / gate |
 |---|---|---|

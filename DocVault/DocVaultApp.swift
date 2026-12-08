@@ -28,6 +28,7 @@ struct DocVaultApp: App {
             LibraryView(model: demonstration).frame(minWidth: 720, minHeight: 480).modifier(WorkspaceAppearance())
         }.defaultSize(width: 1320, height: 860).windowResizability(.contentMinSize)
         Window("ENEX Inspection", id: "enex-inspection") { ENEXInspectionWorkspace().modifier(WorkspaceAppearance()) }.defaultSize(width: 960, height: 740)
+        Window("Import from Evernote", id: "evernote-migration") { ENEXMigrationWizard().modifier(WorkspaceAppearance()) }.defaultSize(width: 1080, height: 800)
         Settings { WorkspaceSettings(model: ProcessInfo.processInfo.arguments.contains("--demonstration") ? demonstration : library) }
     }
 }
@@ -38,6 +39,7 @@ struct WorkspaceCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     var body: some Commands {
         CommandGroup(after: .newItem) {
+            Button("Import from Evernote…") { openWindow(id: "evernote-migration") }
             Button("Inspect ENEX Files…") { openWindow(id: "enex-inspection") }
             Button("New Notebook…") { newNotebook?() }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(newNotebook == nil)
         }

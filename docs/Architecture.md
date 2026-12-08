@@ -108,3 +108,7 @@ Local settings are separate from iCloud-primary future document authority, rebui
 ## V0.4.2 isolated migration service
 
 The existing LocalLibraryStore owns publication under its single-writer lock and portable notebook/tag/document authorities. A separate full-source XML delegate streams source-note XML/ENML and decoded resources into private staging; it never reuses truncated inspection records. Per-export archives and durable prepared file manifests precede atomic package publication and idempotent resume. Optional migration provenance and marker version 3 preserve old PDF decoding while preventing older binaries from editing migrated libraries. Migrated records use inert read-only placeholders with processing disabled. Mapping, reconciliation, security boundaries and limitations: [MigrationStrategy.md](MigrationStrategy.md). No wizard, production storage or synchronization is implemented.
+
+## V0.4.3 wizard coordination
+
+ENEXMigrationWizardService coordinates only an explicit isolated LocalLibraryStore; it never receives the active personal-library store. The native five-step window owns editable drafts, selection/save panels and cooperative progress/cancellation. Versioned library-bound plans reference verified source preparations and existing engine checkpoints. Proposed catalog UUIDs are created only after confirmed review; portable reports are read-only reconciliation data, not importable authority. Full behavior, retry/preservation boundaries and limits: [MigrationStrategy.md](MigrationStrategy.md).

@@ -79,3 +79,9 @@ Validation: final Debug build succeeded (`.local/v032-debug-build.log`); five ta
 Brief native check used a separately identified app and empty isolated library: created Utilities and confirmed its rename to Household Utilities; the same UUID remained visible. One screenshot below. Populated-library bulk selection, autocomplete, filtering, merge/delete and relaunch behavior were not checked interactively. Prior incomplete UI/accessibility findings remain unchanged. Recovery is roll-forward with no undo interface; integrity/revision conflicts require resolution before retry.
 
 ![Manage Tags after confirmed rename in an isolated empty library](screenshots/V032/advanced-tags.png)
+
+## V0.4.3 — native migration wizard
+
+File → Import from Evernote opens Select exports, Map destinations, Review plan, Migrate and Reconcile. The isolated destination path remains visible, proposed notebook/group names require explicit confirmation, and source tag choices are independent of AI. Save/Resume Plan, safe-boundary Cancel, per-note retry/skip/retain and native report save dialogs use existing services. Preparation reports can also be exported before execution. See MigrationStrategy.md for the focused evidence and limitations; native progress/cancellation/restart, directory discovery and tag mapping were not separately exercised.
+
+![Synthetic migration wizard reconciliation and report export](screenshots/V043/migration-wizard.png)

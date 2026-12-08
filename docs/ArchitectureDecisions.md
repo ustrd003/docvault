@@ -137,3 +137,9 @@ These decisions clarify future architectural compatibility only; they do not aut
 |---|---|---|
 | 065 | Implemented in isolated test libraries only | Extend existing document authority with optional migration provenance and ENML-anchored packages for PDF/image/rich-note/native/composite sources. Preserve exact per-export archives plus complete note-level content, unknown metadata and attachment relationships. Marker 3 rejects old writers; legacy PDFs still decode. No production rich-note format or wizard is selected. |
 | 066 | Implemented | Pin explicit notebook/group/tag mapping and stable export-hash/ordinal UUID plans; checkpoint all staged file hashes before synchronized verified publication. Resume recognizes already published directories. Cross-export complete-note fingerprints require explicit retain/skip decisions; never deduplicate by title or attachment alone. Persist skips and retain failed/unresolved source data. Recovery limits and production gates are in MigrationStrategy.md. |
+
+## V0.4.3 — wizard plans and reports
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 067 | Implemented for isolated development libraries | Keep the native five-step wizard separate from the current library. Persist schema-1 library-bound plans and verified full-source preparations; adopt them into existing engine checkpoints after explicit mapping/destination confirmation. Stable proposed UUIDs support restart without duplicate catalog creation. Reconciliation verifies published packages and exposes failed/unresolved/skip/retain decisions; retries rebuild only unpublished source from the archive and retain old staging. Portable JSON reports omit bodies/bytes and cannot be imported as execution authority. Production migration and broader recovery remain gated. |

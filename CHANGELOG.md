@@ -1,5 +1,12 @@
 # Changelog
 
+## V0.4.3 — Evernote Migration Wizard and Reconciliation
+
+- Accept V0.4.2 at ae19021; add File → Import from Evernote with five native steps, multiple-file/directory selection, explicit notebook/group proposals and tag mapping, review and destination confirmation.
+- Reuse inspection/full-source preparation and migration checkpoints; persist private plans, resume interrupted work, expose progress/cancellation, retry unpublished failures and require explicit overlap decisions.
+- Add portable fingerprint/count/attachment-verification reconciliation reports with native save dialogs and Git/library-folder export guards.
+- Four focused tests and final Debug build passed. Separate-profile synthetic native walkthrough imported one note/attachment and exported a report; one screenshot captured. Sources and existing library remained unchanged; prior real-sample evidence reused. No production/full-library migration or V0.5.
+
 ## V0.4.2 — Evernote Migration Engine
 
 - Accept V0.4.1 at 811220f; add an isolated-test-only migration service with verified per-export archives, complete ENML/source metadata and safe decoded attachment paths.
