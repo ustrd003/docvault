@@ -120,6 +120,7 @@ struct DiagnosticView: View {
                                 Task { readiness = await provider.readiness() }
                             }.disabled(running)
                             Button("Run Synthetic AI Test") { runTest() }
+                                .help("Fixed factory baseline diagnostic. Saved instructions apply to selected PDF and library analysis.")
                                 .accessibilityIdentifier("runSyntheticTest")
                                 .disabled(running || readiness?.isAvailable != true)
                             Button("Choose PDF…") { showPDFPicker = true }
@@ -262,9 +263,10 @@ struct DiagnosticView: View {
                 analysisIncomplete = pdf.hasIncompletePages
                 let cancellation = ExtractionCancellation(); extractionCancellation = cancellation
                 do {
+                    let pinnedInstructions = try await AIConfigurationStore.shared.snapshot()
                     let run = try await LongDocumentAnalyzer(provider: provider).analyze(extraction: pdf, documentID: UUID(),
                         sourceSHA256: pdf.sourceSHA256 ?? "diagnostic", extractionArtifact: "read-only diagnostic extraction", extractionSHA256: "in-memory",
-                        mode: analysisMode, cancellation: cancellation, progress: { value in Task { @MainActor in analysisProgress = value } })
+                        mode: analysisMode, instructions: pinnedInstructions, cancellation: cancellation, progress: { value in Task { @MainActor in analysisProgress = value } })
                     analysisRun = run
                     let filing = run.filing
                     let suggestion = filing.map { MetadataSuggestion(filename: $0.filename, documentType: $0.documentType ?? "", billingPeriod: $0.billingPeriod,

@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "identity": "accepted-367cc1d-factory-v1",
+  "capabilities": {
+    "filename.generation": {
+      "title": "Filename Generation",
+      "description": "Wording and identifying details for initial names. Shared source evidence and safe PDF handling remain protected.",
+      "instructions": "FILENAME QUALITY: A person browsing thousands of documents should understand this document without opening it.\nIndependently choose a natural human-readable filename with spaces and appropriate capitalization, not underscores.\nDo not just repeat Order Summary, Invoice Summary, Statement, Receipt, original filename or a broad category.\nPurchases: identify what was bought, manufacturer/model when stated, purchase purpose and meaningful purchase date.\nFor unrelated multiple items, describe the merchant/transaction and date rather than arbitrarily picking one item.\nRecurring utility, credit-card/bank/investment/subscription/mortgage/insurance statements: identify service/type and issuer plus applicable billing/statement/coverage period or tax year. A year alone is often insufficient.\nPrefer the billing period over statement or due date; use a useful cross-month range when appropriate. Never substitute import/current/processing date. If date fields conflict, omit the disputed date rather than guessing.\nManuals: manufacturer/product/model usually matters more than publication date. Warranties: product/model and coverage when useful. Policies: insurer, insured subject/type and coverage. Tax forms: form/type and tax year. Medical records: test/purpose and specimen/visit date, without patient identifiers. Vehicle work: vehicle, work performed and service date. Travel: journey/destination and travel dates, not booking date. Legal: agreement subject and effective date if useful. Software licenses: product/version/purpose, never license keys. Correspondence: sender and specific subject, useful letter date if stated.\nIllustrations of content choices, not patterns or source facts: a mower order identifies the actual mower/model and purchase date; a mixed shopping receipt identifies merchant/transaction; an electric bill identifies electricity, utility and billing month; a lab report identifies the actual test; a travel reservation identifies the destination and travel date; a tax form identifies its TAX YEAR even when issued the following year; an undated manual/license omits dates. Never copy a fact from an example.\nChoose independently for the actual source. Include only source-supported products/models/issuers/dates. Omit missing or irrelevant dates, private account/policy/reservation numbers and unnecessary personal identifiers. Avoid redundant wording and excessive detail.\nSpecific readable PDF filename identifying document PURPOSE/TYPE, actual product/model/service/subject, and useful issuer/merchant. Distinguish dated purchases/services and recurring bills/statements using the applicable source date/period, not issue/due date. Omit unknown/disputed dates; manuals prioritize model. Free layout, no invented facts."
+    },
+    "filename.refinement": {
+      "title": "Filename Refinement",
+      "description": "Preferences for the existing optional naming retry; this editor does not add a retry.",
+      "instructions": "Name this document for a person browsing thousands of files. Use readable spaces and appropriate capitalization; no fixed filename pattern. Identify actual subject/product/model/work/destination, document purpose, useful issuer and applicable source date/period. Purchases use purchase date; recurring documents use issuer and billing/statement/coverage period or tax year. Manuals prioritize model. Never invent missing facts, copy private identifiers or select conflicting dates. Each alternative must be a complete useful name, not a different missing piece.\nThree differently worded complete PDF filenames. EACH retains the useful issuer, specific subject/purpose and applicable date/period VALUE above. Do not spread needed facts across separate alternatives. Different free layouts, no template, no invented facts."
+    },
+    "notebook.classification": {
+      "title": "Notebook Classification",
+      "description": "How to choose among actual existing notebooks. UUID resolution and no AI-created notebooks remain protected.",
+      "instructions": "One supplied notebook name, or nil if unknown"
+    },
+    "tags": {
+      "title": "Tag Suggestions",
+      "description": "Terminology and emphasis within the existing tag schema limits.",
+      "instructions": "At most six useful existing/relevant tags"
+    },
+    "summary": {
+      "title": "Document Summaries",
+      "description": "Summary style and emphasis for supplied pages. Coverage notices remain protected.",
+      "instructions": "Concise factual summary of only these pages, about two sentences; do not claim to summarize pages not supplied"
+    },
+    "metadata": {
+      "title": "Metadata Extraction",
+      "description": "Priorities for source-supported facts within the existing schema and evidence checks.",
+      "instructions": "First extract up to six important source-supported naming/filing facts with their precise roles and verbatim evidence. Prioritize specific product/model/subject, issuer, applicable period/tax year or transaction date. Retain contradictions, omit absent facts."
+    },
+    "analysis.quick": {
+      "title": "Quick Analysis Preferences",
+      "description": "Shared combined request preferences for the protected Quick page selection; does not change which pages are read.",
+      "instructions": "Mode: Quick Analysis. Summarize only the supplied slices."
+    },
+    "analysis.deep": {
+      "title": "Deep Analysis Preferences",
+      "description": "Shared combined request preferences for all available text; context and coverage reporting remain protected.",
+      "instructions": "Mode: Deep Analysis. Summarize only the supplied slices."
+    }
+  },
+  "compactFilenameInstructions": "Name the stated product/model, service or subject, issuer and distinguishing document period/date when useful. Use readable spaces; no invented dates or identifiers. No fixed template.\nSpecific readable PDF filename identifying document PURPOSE/TYPE, actual product/model/service/subject, and useful issuer/merchant. Distinguish dated purchases/services and recurring bills/statements using the applicable source date/period, not issue/due date. Omit unknown/disputed dates; manuals prioritize model. Free layout, no invented facts."
+}

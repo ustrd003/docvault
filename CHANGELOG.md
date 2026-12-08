@@ -1,5 +1,11 @@
 # Changelog
 
+## V0.2 Increment 3 — in validation
+
+- Add native eight-capability AI Configuration editing, private versioned JSON/immutable revisions, atomic publication and explicit default restoration.
+- Keep accepted factory naming; separate custom advisory composition from protected schemas/evidence/budgets/integrity/approval. Pin configuration provenance and conservatively reject incompatible checkpoints.
+- Add deterministic persistence/integration tests and five-fixture on-device comparison harness. Existing native regressions passed; the new Settings end-to-end check and dark/error/restore captures remain incomplete after automation problems. Further retries stopped under Bill’s cost constraint; see docs/V02Increment3.md.
+
 ## V0.2 Increment 2 — Basic Notebook Management
 
 - Added versioned portable notebook records/catalog with stable UUIDs, timestamps, revision ancestry and notebook history; conservative atomic legacy-manifest migration preserves source metadata and unresolved references.

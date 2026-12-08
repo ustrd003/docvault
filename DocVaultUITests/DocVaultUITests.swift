@@ -1,9 +1,67 @@
 import XCTest
+import AppKit
 import CoreGraphics
 import CoreText
 import PDFKit
 
 final class DocVaultUITests: XCTestCase {
+    @MainActor
+    func testAIConfigurationEditingPersistenceAndDefaults() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES", "--demonstration", "--ui-reset-preferences"]
+        app.launchEnvironment["DOCVAULT_UI_TEST_LIBRARY"] = UUID().uuidString
+        app.launch(); app.activate()
+        XCTAssertTrue(app.staticTexts["Northstar Energy electricity statement November 2026.pdf"].firstMatch.waitForExistence(timeout: 30))
+        app.typeKey(",", modifierFlags: .command)
+        app.staticTexts["AI Configuration"].firstMatch.click()
+        let editor = app.textViews["aiInstructionEditor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        XCTAssertTrue((editor.value as? String ?? "").contains("FILENAME QUALITY"))
+        let settings = app.windows.containing(.textView, identifier: "aiInstructionEditor").firstMatch
+        snapshot(app, "AI-01-factory-filename-light", window: settings)
+        editor.click(); app.typeKey("a", modifierFlags: .command)
+        editor.typeText("Use concise source-supported sentence-case PDF filenames. No mandatory template.")
+        XCTAssertTrue(app.staticTexts["aiUnsaved"].exists)
+        snapshot(app, "AI-02-custom-unsaved", window: settings)
+        app.typeKey("s", modifierFlags: .command)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'Saved. Applies'")).firstMatch.waitForExistence(timeout: 30))
+        snapshot(app, "AI-03-custom-saved", window: settings)
+        let savedText = editor.value as? String
+        editor.click(); app.typeKey("a", modifierFlags: .command); editor.typeText("Discard this fictional draft")
+        app.buttons["aiRevert"].click()
+        expectation(for: NSPredicate(format: "value == %@", savedText ?? ""), evaluatedWith: editor)
+        waitForExpectations(timeout: 10)
+        XCTAssertEqual(editor.value as? String, savedText)
+        let capability = app.popUpButtons["aiCapability"]
+        capability.click(); app.menuItems["Document Summaries"].click()
+        XCTAssertTrue((editor.value as? String ?? "").count > 0)
+        snapshot(app, "AI-04-summary-editor", window: settings)
+        editor.click(); app.typeKey("a", modifierFlags: .command)
+        pasteText(String(repeating: "instruction ", count: 1500), into: app)
+        app.buttons["aiSave"].click()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'Instructions are too long'")).firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["aiUnsaved"].exists)
+        snapshot(app, "AI-05-validation-error", window: settings)
+        app.buttons["aiRevert"].click()
+        app.buttons["aiRestoreAll"].click()
+        snapshot(app, "AI-06-restore-confirmation", window: settings)
+        app.buttons["Restore All Defaults"].click()
+        XCTAssertTrue(app.staticTexts["aiUnsaved"].exists)
+        app.buttons["aiSave"].click()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'Saved. Applies'")).firstMatch.waitForExistence(timeout: 30))
+        app.staticTexts["Appearance"].firstMatch.click(); app.radioButtons["Dark"].click()
+        app.staticTexts["AI Configuration"].firstMatch.click()
+        expectation(for: NSPredicate(format: "value CONTAINS 'FILENAME QUALITY'"), evaluatedWith: editor)
+        waitForExpectations(timeout: 10)
+        snapshot(app, "AI-07-factory-dark", window: settings)
+        app.terminate(); app.launch(); app.activate(); app.typeKey(",", modifierFlags: .command)
+        app.staticTexts["AI Configuration"].firstMatch.click()
+        XCTAssertTrue(app.textViews["aiInstructionEditor"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["aiUnsaved"].exists)
+        XCTAssertTrue((app.textViews["aiInstructionEditor"].value as? String ?? "").contains("FILENAME QUALITY"))
+    }
+
     @MainActor
     func testDiagnosticLaunchesWithoutRequiringAI() throws {
         continueAfterFailure = false
@@ -633,6 +691,24 @@ final class DocVaultUITests: XCTestCase {
         geometry.name = name + "-geometry"; geometry.lifetime = .keepAlways; add(geometry)
         let attachment = XCTAttachment(screenshot: target.screenshot())
         attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
+    }
+
+    @MainActor private func pasteText(_ text: String, into app: XCUIApplication) {
+        let clipboard = NSPasteboard.general
+        let original = (clipboard.pasteboardItems ?? []).map { item in
+            item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
+        }
+        defer {
+            clipboard.clearContents()
+            let items = original.map { values in
+                let item = NSPasteboardItem()
+                for (type, data) in values { item.setData(data, forType: type) }
+                return item
+            }
+            clipboard.writeObjects(items)
+        }
+        clipboard.clearContents(); clipboard.setString(text, forType: .string)
+        app.typeKey("v", modifierFlags: .command)
     }
 
     private func makeSyntheticPDF() throws -> URL {

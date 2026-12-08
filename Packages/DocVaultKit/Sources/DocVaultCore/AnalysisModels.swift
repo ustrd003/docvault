@@ -122,6 +122,7 @@ public struct AnalysisRun: Codable, Equatable, Identifiable, Sendable {
     public var filenameAssessment: FilenameAssessment?
     public var filenameReview: FilenameReview?
     public var filenameExpansionPages: [Int]?
+    public var aiInstructions: AIInstructionProvenance?
     public var notebookCatalog: [NotebookChoice]?
     public var notebookCatalogRevision: UUID?
     public var comprehensiveSummary: String = ""

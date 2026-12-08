@@ -1,6 +1,6 @@
 # User-configurable AI instructions — permanent product requirement
 
-Status: accepted product requirement, December 7, 2026. Design for V0.2; **not implemented**. Approved application baseline: 367cc1d. The accepted built-in naming behavior is frozen for V0.1; this work does not retune it.
+Status: Increment 3 implementation in validation, December 7, 2026, authorized against 69a48f0 / cc18411. Factory naming remains the accepted 367cc1d behavior. Basic editing/default restoration is implemented; testing/comparison, history/rollback UI and import/export remain deferred. The design sections below retain future requirements; the implementation section distinguishes current behavior.
 
 ## Native Settings experience
 
@@ -72,4 +72,16 @@ A controlled comparison should use the same source slices that fit both budgets.
 3. History and portability: browse revisions, rollback as a new revision, import/export previews and failure recovery.
 4. Optional future: per-notebook overrides, explicit precedence, personal terminology/preferences and additional profile/library scopes.
 
-Every implementation increment requires approval and its own validation. This document authorizes a product requirement/design, not application source changes.
+Every implementation increment requires approval and its own validation. The later explicit Increment 3 approval authorizes basic editing/default restoration; future gates remain unapproved.
+
+## Increment 3 implementation
+
+Native Settings → AI Configuration offers a capability picker, multiline plain text, actual relevant factory guidance, descriptions, factory/custom and unsaved status, saved revision, Save, Revert, Restore Capability Default and confirmed Restore All Defaults. Restore edits the draft; Save publishes it. All eight capabilities are independently saved. Quick/Deep preferences influence output emphasis; protected selection/coverage does not become editable. Refinement preferences apply only to the existing optional retry. Source cues are derived context, not invented factory placeholders. Shared schema/evidence/date/coverage rules remain protected. No fixed filename template is introduced.
+
+The factory resource accepted-367cc1d-factory-v1 contains actual accepted naming text, fixed refinement guidance, relevant schema advisory descriptions, and actual mode guidance. Factory-only prompt/system/schema construction uses the original literal branch unchanged. Any override selects protected custom composition with neutral schema advisory descriptions and resolved capability JSON in the existing combined request. This necessary composition change can change otherwise unmodified outputs; see the measured fictional examples in V02Increment3.md. A custom filename preference avoids factory editorial selection/refinement when grounded, but source grounding, conflicting-date omission, safe PDF normalization and explicit approval remain. Factory naming is not retuned.
+
+The portable schema and private revision layout are documented in DataModel.md. Missing override means factory; exact empty text means no optional advice for that capability. Revert reloads all saved capabilities, discarding unsaved changes. Each Settings view retains drafts while switching capabilities; closing the AI destination discards its unsaved editor session. Save failure retains the open draft. Unsupported existing files are not silently replaced: explicit Restore All Defaults plus Save preserves their original bytes before recovery. History copies support provenance only; no history UI is included.
+
+Saving checks structural limits and the real model tokenizer/current library catalog/source reserve. Execution rechecks the actual source against factory-planned slices, retaining source coverage and rejecting an over-budget composition. A short instruction can therefore save yet fail for a larger document or catalog. No instructions or source are silently truncated. When model validation is unavailable custom Save fails visibly; factory restoration and manual filing remain possible. macOS 26.0–26.3 uses conservative byte accounting; runtime validation on those releases is still unperformed.
+
+Library and selected-PDF analyses use the saved pinned snapshot. The fixed synthetic diagnostic remains a factory baseline (labelled by tooltip), and developer CLI tools default to factory unless explicitly running the fictional instruction experiment. Settings changes never trigger reanalysis, apply suggestions or change approved files. Profile text/history remains on this device, independently of the selected library; no synchronization or automatic import/export is implemented.

@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current state: V0.2 Increment 2 — Basic Notebook Management implemented and automatically validated after acceptance of `719c077`; engineering commit `69a48f0`, awaiting Bill’s review. Implement portable UUID catalog/create/rename/navigation/review assignment/explicit single approved moves and actual-catalog AI/checkpoint integration; preserve workspace, original bytes, filenames, drafts and all accessibility findings. Validate complete suites, targeted tests and actual 5,000-document/100-notebook measurements/captures; commit locally without push and stop before Increment 3. Evidence: [V02Increment2.md](V02Increment2.md). Future remote-access planning stays unchanged.
+Current state: Increment 2 accepted at `69a48f0` / `cc18411`. Increment 3 — Editable AI Instructions is authorized and implemented in validation. Eight native editors, private versioned atomic configuration, protected composition, budgeting and pinned provenance/checkpoint compatibility are in scope. Existing native regressions passed; the new Settings check and remaining screenshots are incomplete. Further retries stopped under Bill’s cost constraint. See the report before engineering closeout. Increment 4 is not authorized. See [V02Increment3.md](V02Increment3.md).
 
 | Priority | Item | Status / gate |
 |---|---|---|
@@ -31,7 +31,7 @@ See V01Closeout.md. Record accepted naming and existing automated evidence witho
 4. Non-destructive on-device selected-document testing and current/modified side-by-side comparison.
 5. History/rollback and import/export previews; later optional per-notebook instructions and personal terminology/naming preferences.
 
-The user accepted Increment 1 engineering at 719c077 and authorized Increment 2 basic notebook management only. Increment 3 (editable AI instructions) remains separately gated. Detailed requirements: AIConfiguration.md; design/wireframes/approval decisions: V02DesignPlan.md. Keep flexible AI naming without mandatory templates. Settings edits never automatically rename approved files, overwrite manual drafts or trigger bulk reanalysis. Personal prompt configurations/history stay outside Git.
+The user accepted Increment 2 engineering at 69a48f0 / cc18411 and authorized Increment 3 basic AI instruction editing. Increment 4 prompt testing/comparison remains separately gated. Detailed requirements: AIConfiguration.md; design/wireframes/approval decisions: V02DesignPlan.md. Keep flexible AI naming without mandatory templates. Settings edits never automatically rename approved files, overwrite manual drafts or trigger bulk reanalysis. Personal prompt configurations/history stay outside Git.
 
 Production iCloud/sharing, ENEX migration, scanners/watch folders, full-text/vector search, searchable derivatives, full organization/rich notes and mobile remain outside this scope. Retain early sharing/migration risk experiments as separately authorized backlog work. Signing/distribution and production backup/layout decisions remain open.
 

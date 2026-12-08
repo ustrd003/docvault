@@ -10,7 +10,7 @@ let package = Package(
         .executable(name: "docvault-ai-diagnostic", targets: ["DocVaultAIDiagnostic"])
     ],
     targets: [
-        .target(name: "DocVaultCore"),
+        .target(name: "DocVaultCore", resources: [.process("Resources")]),
         .target(name: "DocVaultServices", dependencies: ["DocVaultCore"]),
         .executableTarget(name: "DocVaultAIDiagnostic", dependencies: ["DocVaultCore", "DocVaultServices"]),
         .testTarget(name: "DocVaultCoreTests", dependencies: ["DocVaultCore"]),

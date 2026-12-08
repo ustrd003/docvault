@@ -23,6 +23,9 @@ extension LongDocumentAnalyzer {
             finishNamingReview(&run,pages: submitted)
             return
         }
+        if run.aiInstructions?.isCustom(.filenameGeneration) == true && assessment.isGrounded {
+            finishNamingReview(&run, pages: submitted); return
+        }
         guard assessment.needsRefinement else { finishNamingReview(&run,pages: submitted); return }
         // One additional request maximum per execution, using only one previously analyzed source chunk.
         let candidates = run.chunks.filter { $0.status == .completed && $0.result?.filename != nil }
@@ -57,7 +60,7 @@ extension LongDocumentAnalyzer {
                 run.filenameReview?.proposedFilename = proposed; run.filenameReview?.finalAssessment = after
                 run.filenameReview?.evidence = result.findings; run.filenameReview?.status = .completed
                 let supportedEvidence = !result.findings.isEmpty && result.findings.allSatisfy { $0.validation?.isSourceMatched == true && $0.disposition == .explicit }
-                if !proposed.isEmpty && after.isGrounded && after.penalty < assessment.penalty && supportedEvidence {
+                if !proposed.isEmpty && after.isGrounded && (run.aiInstructions?.isCustom(.filenameRefinement) == true || after.penalty < assessment.penalty) && supportedEvidence {
                     run.filenameReview?.acceptedFilename = proposed; run.filenameAssessment = after; run.filing?.filename = proposed
                 } else { run.warnings.append("Filename refinement did not provide a better source-matched proposal; review the retained name manually.") }
             } catch {

@@ -10,6 +10,11 @@ struct DiagnosticCommand {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         let args = CommandLine.arguments.dropFirst()
+        if args.first == "--instruction-evaluation" {
+            guard let path = args.dropFirst().first else { throw LibraryError.unsuitableRoot }
+            try await InstructionEvaluation.run(output: URL(fileURLWithPath: path))
+            return
+        }
         if args.first == "--naming-replay" {
             guard let path = args.dropFirst().first else { throw LibraryError.unsuitableRoot }
             try await NamingEvaluation.replay(url: URL(fileURLWithPath: path))

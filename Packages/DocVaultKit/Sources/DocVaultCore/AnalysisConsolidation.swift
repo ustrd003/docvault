@@ -52,11 +52,12 @@ public enum AnalysisConsolidation {
                 return .init(number: slice.page, text: text)
             }
         }
-        let proposal = results.filter { $0.filename?.isEmpty == false }.enumerated().min { a,b in
+        let factoryProposal = results.filter { $0.filename?.isEmpty == false }.enumerated().min { a,b in
             let left = FilenameQuality.assess(FilenameQuality.readableAIProposal(a.element.filename!), pages: submittedPages).penalty
             let right = FilenameQuality.assess(FilenameQuality.readableAIProposal(b.element.filename!), pages: submittedPages).penalty
             return left == right ? a.offset < b.offset : left < right
         }?.element
+        let proposal = run.aiInstructions?.isCustom(.filenameGeneration) == true ? results.first { $0.filename?.isEmpty == false } : factoryProposal
         if let proposal, let filename = proposal.filename, !filename.isEmpty {
             let types = Set(results.compactMap(\.documentType).filter { !$0.isEmpty }.map(key))
             let notebooks = Set(results.compactMap(\.notebook).filter { !$0.isEmpty })

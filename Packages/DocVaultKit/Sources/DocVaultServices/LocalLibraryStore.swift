@@ -425,6 +425,7 @@ public actor LocalLibraryStore {
         if let filing = report.filing {
             record.suggested = filing; record.aiExtractionSHA256 = record.extractedTextSHA256
             if let run = try analysisRun(id) {
+                record.aiInstructions = run.aiInstructions
                 record.evidence = (run.chunks.flatMap { $0.result?.findings ?? [] } + (run.filenameReview?.evidence ?? [])).map {
                     var item = SupportingEvidence(field: $0.field, excerpt: $0.excerpt, claimedPage: $0.page, disposition: $0.disposition, pages: extraction?.pages ?? [])
                     if let validation = $0.validation { item.validation = validation }

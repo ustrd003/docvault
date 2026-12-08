@@ -176,7 +176,7 @@ final class LibraryViewModel: ObservableObject {
             Task { @MainActor in if self?.processingID == id { self?.analysisProgress = value } }
         }
         let task = Task {
-            try await InboxProcessor(store: store, provider: provider).process(id, configuration: configuration,
+            try await InboxProcessor(store: store, provider: provider, configurationStore: .shared).process(id, configuration: configuration,
                 extractOnly: extractOnly, allowPartialAnalysis: allowPartialAnalysis, analysisMode: mode,
                 analysisProgress: onAnalysisProgress, cancellation: cancellation, progress: onProgress)
         }
@@ -253,7 +253,8 @@ final class LibraryViewModel: ObservableObject {
         return false
     }
     private func show(_ error: Error) {
-        if let error = error as? NotebookError { errorMessage = error.localizedDescription }
+        if let error = error as? AIConfigurationError { errorMessage = error.localizedDescription }
+        else if let error = error as? NotebookError { errorMessage = error.localizedDescription }
         else if let error = error as? LibraryError { errorMessage = error.localizedDescription }
         else if let error = error as? PDFExtractionError { errorMessage = error.localizedDescription }
         else if error is MetadataCodingError { errorMessage = "Metadata could not be safely decoded. Files have been preserved." }

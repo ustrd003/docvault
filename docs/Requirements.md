@@ -147,7 +147,7 @@ Status update, December 7, 2026: the user accepts the naming milestone and 367cc
 
 ## Permanent user-configurable AI instructions
 
-All following requirements are **accepted/planned, not implemented**. Design in V0.2 native Settings; begin with basic editing/default restore, then testing/comparison, history/rollback/import/export and later advanced preferences. See AIConfiguration.md for the full contract.
+Basic editing/default restore, protected composition, persistence, capacity and provenance are implemented under Increment 3 authorization and in validation. FR-AICFG-005 has retained immutable data but no history/rollback UI; 006/007/012 remain future work. Testing/comparison, history/rollback/import/export and advanced preferences remain separately gated. See AIConfiguration.md and V02Increment3.md for actual evidence and unverified checks.
 
 | ID | Requirement | Planned verification |
 |---|---|---|
@@ -166,12 +166,12 @@ All following requirements are **accepted/planned, not implemented**. Design in 
 
 ## V0.2 selected discovery direction
 
-User selected PDF preview with a collapsible metadata inspector and basic notebook creation/renaming. Preserve UUID references on rename, original/approved filenames and drafts. Use a real library catalog consistently in UI and AI context; do not promote DemoNotebooks or unknown migration hierarchy into user configuration. Stacks, full notebook management, production storage and sharing remain separately scoped. The proposed staged plan is V02DesignPlan.md; no application implementation is authorized yet.
+User selected PDF preview with a collapsible metadata inspector and basic notebook creation/renaming. Preserve UUID references on rename, original/approved filenames and drafts. Use a real library catalog consistently in UI and AI context; do not promote DemoNotebooks or unknown migration hierarchy into user configuration. Stacks, full notebook management, production storage and sharing remain separately scoped. The staged plan is V02DesignPlan.md; current authorized/implemented increments are recorded below.
 
 
 ## V0.2 Increment 1 authorization and implementation
 
-The user approved only the workspace increment against 367cc1d/7c4c9fb. FR-UI-001/002 now include native three-column navigation, filename-first metadata filtering/sorting, lazy first-page thumbnails, PDF viewing controls, resizable/collapsible inspector, native Settings and preserved secondary diagnostics. FR-DEMO-001/002 include explicit creation of a separate five-document fictional library; destructive reset is intentionally absent. FR-ORG-001 remains deferred: existing notebooks are read-only. All FR-AICFG requirements remain planned for Increment 3. No production storage, full-text indexing, scanner or migration work is included. Actual test evidence, screenshots and remaining acceptance checks are recorded in V02Increment1.md.
+The user approved only the workspace increment against 367cc1d/7c4c9fb. FR-UI-001/002 now include native three-column navigation, filename-first metadata filtering/sorting, lazy first-page thumbnails, PDF viewing controls, resizable/collapsible inspector, native Settings and preserved secondary diagnostics. FR-DEMO-001/002 include explicit creation of a separate five-document fictional library; destructive reset is intentionally absent. At Increment 1, FR-ORG-001 and FR-AICFG were deferred; the later Increment 2 and 3 sections supersede that historical status. No production storage, full-text indexing, scanner or migration work is included. Actual test evidence, screenshots and remaining acceptance checks are recorded in V02Increment1.md.
 
 
 ## Permanent future remote-access requirements
@@ -210,3 +210,7 @@ Authorized after engineering acceptance of `719c077`. Preserve the Increment 1 w
 | FR-NB-007 | Future architecture compatibility without implementation | Stable library/notebook IDs, portable records/history and optional-schema evolution support future stacks/ENEX/shared roots/NAS/API/iOS/web; no dependencies/services/configuration added |
 
 No notebook deletion, nesting/stacks, ordering, archiving, annual rollover, bulk moves, tag catalog, editable prompts, migration, production iCloud/sharing/NAS/network/search/scanning is authorized or implemented by this increment.
+
+## V0.2 Increment 3 implementation status
+
+Increment 2 is accepted at 69a48f0 / cc18411; Increment 3 basic AI instruction editing is authorized and in validation. FR-AICFG basic capabilities are now implemented: eight native editors, actual factory defaults, explicit draft Save/Revert/restores, private portable versioned persistence, protected composition, length/context checks, pinned provenance and conservative checkpoint invalidation. Settings edits never auto-rename/reanalyze/apply/overwrite. Flexible AI filenames remain; factory naming is frozen at accepted behavior. History/rollback UI, testing/comparison UI, import/export, per-notebook instructions and terminology management remain future requirements. Full acceptance evidence and unperformed checks are in V02Increment3.md; implementation does not imply user or accessibility signoff.

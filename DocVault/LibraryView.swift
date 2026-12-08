@@ -303,6 +303,7 @@ struct LibraryView: View {
                         Text("Original: \(record.originalFilename)\nSHA-256: \(record.sha256)").font(.caption).textSelection(.enabled)
                         if let run = model.analysisRun {
                             Text("Provider: \(run.provider)\nExtraction: \(run.extractionArtifact)\nSubmitted pages: \(run.coverage.submittedPages.map(String.init).joined(separator: ", "))\nOmitted: \(run.coverage.omittedPages.map(String.init).joined(separator: ", "))\nUnsuccessful: \(run.coverage.unsuccessfulAnalysisPages.map(String.init).joined(separator: ", "))").font(.caption).textSelection(.enabled)
+                            if let instructions = run.aiInstructions { Text("AI configuration revision: \(instructions.revisionID.uuidString)\nEffective SHA-256: \(instructions.effectiveFingerprint)").font(.caption).textSelection(.enabled) }
                             if let naming = run.filenameReview { Text("Filename review (\(naming.status.rawValue)): \(naming.initialFilename) → \(naming.acceptedFilename ?? "manual review")").font(.caption).textSelection(.enabled) }
                             if let assessment = run.filenameAssessment { Text(String(describing: assessment)).font(.caption).textSelection(.enabled) }
                             Text(run.comprehensiveSummary).font(.caption).textSelection(.enabled)

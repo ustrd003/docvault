@@ -1,4 +1,6 @@
 import SwiftUI
+import DocVaultCore
+import DocVaultServices
 
 struct WorkspaceAppearance: ViewModifier {
     @AppStorage("workspace.appearance", store: WorkspacePreferences.store) private var appearance = "system"
@@ -22,7 +24,9 @@ struct WorkspaceSettings: View {
                 Text(title).tag(title)
             }.navigationSplitViewColumnWidth(180)
         } detail: {
-            Form {
+            if selection == "AI Configuration" {
+                AIConfigurationSettings(notebooks: model.notebooks)
+            } else { Form {
                 switch selection {
                 case "General":
                     Section("Workspace") {
@@ -51,7 +55,98 @@ struct WorkspaceSettings: View {
                     Text(selection == "AI Configuration" ? "Eight independent instruction editors, defaults and protected safeguards are planned for Increment 3. Current instructions remain unchanged." : "This settings area is reserved for a future approved increment.").foregroundStyle(.primary)
                     if selection == "OCR and Scanning" { Text("Existing OCR mode, language and resolution controls remain available under Extraction & Analysis in the document inspector. Scanner integration is deferred.").foregroundStyle(.primary) }
                 }
-            }.formStyle(.grouped).navigationTitle(selection)
+            }.formStyle(.grouped).navigationTitle(selection) }
         }.frame(minWidth: 620, minHeight: 390).modifier(WorkspaceAppearance())
+    }
+}
+
+@MainActor
+private final class AISettingsModel: ObservableObject {
+    @Published var saved: AIInstructionSnapshot?
+    @Published var draft: AIInstructionConfiguration?
+    @Published var message: String?
+    @Published var busy = false
+    @Published var recovering = false
+    var dirty: Bool { recovering || draft?.customInstructions != saved?.configuration.customInstructions }
+    func load() async {
+        busy = true; defer { busy = false }
+        do {
+            let value = try await AIConfigurationStore.shared.snapshot()
+            saved = value; draft = value.configuration; message = nil; recovering = false
+        } catch {
+            saved = nil; draft = try? AIInstructionIdentity.factorySnapshot().configuration
+            message = error.localizedDescription; recovering = false
+        }
+    }
+    func text(_ capability: AIInstructionCapability) -> String {
+        guard let draft, let factory = try? AIFactoryInstructions.load() else { return "" }
+        return draft.customInstructions[capability.rawValue] ?? factory.text(capability)
+    }
+    func edit(_ value: String, capability: AIInstructionCapability) { draft?.customInstructions[capability.rawValue] = value }
+    func restore(_ capability: AIInstructionCapability) { draft?.customInstructions.removeValue(forKey: capability.rawValue) }
+    func restoreAll() { draft?.customInstructions = [:]; recovering = saved == nil }
+    func save(notebooks: [NotebookChoice]) async {
+        guard let draft else { return }
+        message = nil
+        busy = true; defer { busy = false }
+        do {
+            let factory = try AIFactoryInstructions.load()
+            let snapshot = try AIInstructionIdentity.snapshot(draft, factory: factory)
+            try await AIInstructionCapacity.validate(snapshot, notebooks: notebooks)
+            let value = try await AIConfigurationStore.shared.save(draft, expectedRevision: saved?.configuration.revisionID ?? draft.revisionID, recoverInvalid: recovering)
+            saved = value; self.draft = value.configuration; recovering = false; message = "Saved. Applies to newly started analysis only."
+        } catch { message = error.localizedDescription }
+    }
+}
+
+private struct AIConfigurationSettings: View {
+    let notebooks: [NotebookChoice]
+    @StateObject private var state = AISettingsModel()
+    @State private var selected: AIInstructionCapability = .filenameGeneration
+    @State private var confirmRestore = false
+    private let factory = try? AIFactoryInstructions.load()
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ScrollView { VStack(alignment: .leading, spacing: 12) {
+            Text("AI Configuration").font(.title2.bold())
+            Text("Instructions stay on this device. Changes apply to new analysis; existing documents and review drafts remain untouched.")
+            Picker("Capability", selection: $selected) {
+                ForEach(AIInstructionCapability.allCases) { capability in
+                    Text(factory?.capabilities[capability.rawValue]?.title ?? capability.rawValue).tag(capability)
+                }
+            }.accessibilityIdentifier("aiCapability")
+            Text(factory?.capabilities[selected.rawValue]?.description ?? "").fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text(state.draft?.customInstructions[selected.rawValue] == nil ? "Factory instructions" : "Custom instructions").font(.headline).accessibilityIdentifier("aiInstructionStatus")
+                Spacer()
+                if state.dirty { Text("Unsaved changes").font(.headline).accessibilityIdentifier("aiUnsaved") }
+            }
+            TextEditor(text: Binding(get: { state.text(selected) }, set: { state.edit($0, capability: selected) }))
+                .font(.body.monospaced()).scrollContentBackground(.visible)
+                .border(Color.primary.opacity(0.35)).frame(minHeight: 150)
+                .accessibilityLabel("Instructions").accessibilityIdentifier("aiInstructionEditor")
+            Text("Restore changes the draft; Save applies all capabilities. Empty custom text removes optional guidance. Protected shared schemas and evidence rules still apply.").font(.callout)
+            }.frame(maxWidth: .infinity, alignment: .leading) }
+            if state.busy { ProgressView("Validating instructions…").controlSize(.small) }
+            if let message = state.message { Text(message).textSelection(.enabled).accessibilityIdentifier("aiConfigurationMessage") }
+            HStack {
+                Button("Restore Capability Default") { state.restore(selected) }.accessibilityIdentifier("aiRestoreCapability")
+                Button("Restore All Defaults…") { confirmRestore = true }.accessibilityIdentifier("aiRestoreAll")
+                Spacer()
+                Button("Revert") { Task { await state.load() } }.disabled(!state.dirty).help("Reload all saved capabilities and discard unsaved changes.").accessibilityIdentifier("aiRevert")
+                Button("Save") { Task { await state.save(notebooks: notebooks) } }
+                    .keyboardShortcut("s", modifiers: .command).disabled(!state.dirty || (state.saved == nil && !state.recovering)).accessibilityIdentifier("aiSave")
+            }
+            if let saved = state.saved {
+                Text(saved.configuration.modifiedAt.timeIntervalSince1970 == 0 ? "Factory configuration · No custom revision saved" : "Saved revision \(saved.configuration.revisionID.uuidString.prefix(8)) · \(saved.configuration.modifiedAt.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption).textSelection(.enabled).accessibilityIdentifier("aiRevision")
+            }
+            Text("On-device processing, source evidence, context limits, safe filenames and manual approval are always enforced.").font(.caption)
+        }.padding(20).frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity).disabled(state.busy)
+            .task { await state.load() }
+            .confirmationDialog("Restore all eight capabilities to factory instructions?", isPresented: $confirmRestore, titleVisibility: .visible) {
+                Button("Restore All Defaults") { state.restoreAll() }
+                Button("Cancel", role: .cancel) { }
+            } message: { Text("This changes the draft only. Choose Save to apply it. Existing documents are not reanalyzed.") }
     }
 }

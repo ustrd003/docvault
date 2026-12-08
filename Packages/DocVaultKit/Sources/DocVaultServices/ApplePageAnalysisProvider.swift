@@ -9,6 +9,13 @@ public protocol PageAnalysisProvider: LocalAIProvider {
     func analyzeChunk(slices: [AnalysisSlice], pages: [SourceTextPage], mode: AnalysisMode) async throws -> ChunkFindings
 }
 
+public protocol InstructionConfigurablePageProvider: PageAnalysisProvider {
+    func configured(notebooks: [NotebookChoice], instructions: AIInstructionSnapshot) -> any PageAnalysisProvider
+}
+extension AppleLocalAIProvider: InstructionConfigurablePageProvider {
+    public func configured(notebooks: [NotebookChoice], instructions: AIInstructionSnapshot) -> any PageAnalysisProvider { AppleLocalAIProvider(notebooks: notebooks, instructions: instructions) }
+}
+
 @Generable
 struct GeneratedSourceFinding {
     @Guide(description: "Exact filing keys: billingPeriod, documentDate, merchant, amount, currency. Naming roles: subject, product, model, issuer, statementPeriod, taxYear, purchaseDate, travelDate, specimenDate, serviceDate, effectiveDate, coveragePeriod. Preserve roles and conflicts; omit account identifiers.") var field: String
@@ -56,16 +63,16 @@ extension AppleLocalAIProvider: PageAnalysisProvider {
         let model = SystemLanguageModel.default
         if #available(macOS 26.4, *) {
             return .init(contextTokens: model.contextSize,
-                instructionTokens: try await model.tokenCount(for: Instructions(Self.pageInstructions)),
-                schemaTokens: try await model.tokenCount(for: GeneratedPageAnalysis.generationSchema),
+                instructionTokens: try await model.tokenCount(for: Instructions(effectiveSystemInstructions)),
+                schemaTokens: try await (hasCustomInstructions ? model.tokenCount(for: ConfiguredPageAnalysis.generationSchema) : model.tokenCount(for: GeneratedPageAnalysis.generationSchema)),
                 outputTokens: 1400, marginTokens: 384, countingMethod: "SystemLanguageModel tokenCount (macOS 26.4+)")
         }
         // Older deployment baseline lacks a public tokenizer. Conservative byte accounting and extra margin.
-        return .init(contextTokens: model.contextSize, instructionTokens: Self.pageInstructions.utf8.count,
+        return .init(contextTokens: model.contextSize, instructionTokens: effectiveSystemInstructions.utf8.count,
             schemaTokens: 1400, outputTokens: 700, marginTokens: 384, countingMethod: "conservative UTF-8 byte estimate; no exact tokenizer on macOS 26.0–26.3")
     }
     public func countAnalysisPrompt(slices: [AnalysisSlice], pages: [SourceTextPage], mode: AnalysisMode) async throws -> Int {
-        let prompt = try Self.pagePrompt(slices: slices, pages: pages, mode: mode, notebooks: notebookChoices)
+        let prompt = try configuredPrompt(slices: slices, pages: pages, mode: mode)
         if #available(macOS 26.4, *) { return try await SystemLanguageModel.default.tokenCount(for: prompt) }
         return prompt.utf8.count
     }
@@ -75,8 +82,15 @@ extension AppleLocalAIProvider: PageAnalysisProvider {
         let count = try await countAnalysisPrompt(slices: slices, pages: pages, mode: mode)
         guard count <= budget.maximumPromptTokens else { throw AnalysisError.budgetTooSmall }
         // A fresh session has no growing conversation history; schema, instructions and output were reserved.
-        let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: Self.pageInstructions)
-        let response = try await session.respond(to: Self.pagePrompt(slices: slices, pages: pages, mode: mode, notebooks: notebookChoices),
+        let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: effectiveSystemInstructions)
+        if hasCustomInstructions {
+            let response = try await session.respond(to: configuredPrompt(slices: slices, pages: pages, mode: mode), generating: ConfiguredPageAnalysis.self, options: .init(temperature: 0, maximumResponseTokens: budget.outputTokens))
+            let v = response.content
+            guard v.findings.count <= 12, v.sections.count <= 6, v.tags.count <= 20, v.summary.count <= 2500 else { throw AnalysisError.invalidOutput }
+            return .init(identified: v.identified, filename: v.filename, title: v.title, documentType: v.documentType, notebook: v.notebook, tags: v.tags, summary: v.summary,
+                findings: v.findings.map { .init(field: $0.field, value: $0.value, page: $0.page, excerpt: $0.excerpt, disposition: EvidenceDisposition(rawValue: $0.disposition) ?? .ambiguous) }, sections: v.sections.map { .init(title: $0.title, page: $0.page, excerpt: $0.excerpt) })
+        }
+        let response = try await session.respond(to: configuredPrompt(slices: slices, pages: pages, mode: mode),
             generating: GeneratedPageAnalysis.self, options: .init(temperature: 0, maximumResponseTokens: budget.outputTokens))
         try Task.checkCancellation()
         let value = response.content
