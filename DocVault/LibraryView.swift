@@ -36,11 +36,11 @@ struct LibraryView: View {
         case "review": [.awaitingReview, .failed].contains(record.status)
         case "saved": record.status == .approved
         case "cancelled": record.status == .cancelled
-        default: record.status != .cancelled && fields(record).notebookID?.uuidString == destination
+        default: record.status != .cancelled && (model.groupNotebookIDs(destination).map { ids in fields(record).notebookID.map { ids.contains($0) } ?? false } ?? (fields(record).notebookID?.uuidString == destination))
         }
     }
     private func fields(_ record: DocumentMetadata) -> FilingMetadata { record.approved ?? record.editableFields }
-    private var destinationTitle: String { destinations.first { $0.0 == destination }?.1 ?? model.notebooks.first { $0.id.uuidString == destination }.map { model.notebookLabel($0) } ?? "Documents" }
+    private var destinationTitle: String { destinations.first { $0.0 == destination }?.1 ?? model.notebooks.first { $0.id.uuidString == destination }.map { model.notebookLabel($0) } ?? model.notebookCatalog.groups.first { "group:" + $0.id.uuidString == destination }?.name ?? "Documents" }
     var body: some View {
         NavigationSplitView(columnVisibility: $visibility) {
             List(selection: $destination) {
@@ -50,16 +50,7 @@ struct LibraryView: View {
                             .tag(item.0).help(item.0 == "cancelled" ? "Cancelled documents are preserved and can be restored to Inbox." : item.1).accessibilityIdentifier("sidebar-\(item.0)")
                     }
                 } header: { Text("Library").foregroundStyle(Color(nsColor: .labelColor)) }
-                Section {
-                    ForEach(model.notebooks) { notebook in
-                        Label {
-                            HStack { Text(model.notebookLabel(notebook)); Spacer(); Text(model.notebookCount(notebook.id), format: .number).monospacedDigit() }
-                        } icon: { Image(systemName: "book.closed") }
-                            .tag(notebook.id.uuidString).accessibilityIdentifier("notebook-" + notebook.id.uuidString)
-                            .help("Includes saved documents and pending review assignments; cancelled imports are excluded.")
-                            .contextMenu { Button("Rename…") { notebookAction = .rename(notebook) }.disabled(model.busy) }
-                    }
-                } header: { Text("Notebooks").foregroundStyle(Color(nsColor: .labelColor)) }
+                NotebookHierarchySidebar(model: model, destination: $destination)
                 Button { notebookAction = .create(assign: false) } label: { Label("New Notebook…", systemImage: "plus") }
                     .buttonStyle(.plain).disabled(!model.isOpen || model.busy).accessibilityIdentifier("newNotebookSidebar")
             }
@@ -173,7 +164,10 @@ struct LibraryView: View {
         .onChange(of: model.libraryID) {
             guard let id = model.libraryID else { return }
             let stored = WorkspacePreferences.store.string(forKey: "workspace.destination." + id.uuidString) ?? "all"
-            destination = destinations.contains { $0.0 == stored } || model.notebooks.contains { $0.id.uuidString == stored } ? stored : "all"
+            destination = destinations.contains { $0.0 == stored } || model.notebooks.contains { $0.id.uuidString == stored } || model.notebookCatalog.groups.contains { "group:" + $0.id.uuidString == stored } ? stored : "all"
+        }
+        .onChange(of: model.snapshotVersion) {
+            if destination.hasPrefix("group:"), !model.notebookCatalog.groups.contains(where: { "group:" + $0.id.uuidString == destination }) { destination = "all" }
         }
         .onChange(of: destination) {
             if let id = model.libraryID { WorkspacePreferences.store.set(destination, forKey: "workspace.destination." + id.uuidString) }
@@ -185,8 +179,9 @@ struct LibraryView: View {
         .task(id: DocumentListQuery(version: model.snapshotVersion, destination: destination, filter: query, sort: sort)) {
             let snapshot = model.documents
             let destination = self.destination, query = self.query, sort = self.sort
+            let groupIDs = model.groupNotebookIDs(destination)
             let worker = Task.detached(priority: .userInitiated) {
-                DocumentListProjection.records(snapshot, destination: destination, query: query, sort: sort)
+                DocumentListProjection.records(snapshot, destination: destination, query: query, sort: sort, groupNotebookIDs: groupIDs)
             }
             let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
             guard !Task.isCancelled else { return }
@@ -194,6 +189,8 @@ struct LibraryView: View {
             if displayedDestination != destination {
                 displayedDestination = destination
                 if !result.contains(where: { $0.id == model.selectedID }) { await model.select(result.first?.id) }
+            } else if groupIDs != nil, let id = model.selectedID, !result.contains(where: { $0.id == id }) {
+                await model.select(nil)
             }
         }
         .fileImporter(isPresented: $pickingPDF, allowedContentTypes: [.pdf]) { result in

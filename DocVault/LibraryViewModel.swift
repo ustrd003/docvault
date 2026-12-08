@@ -6,6 +6,8 @@ import DocVaultServices
 @MainActor
 final class LibraryViewModel: ObservableObject {
     @Published var notebooks: [NotebookChoice] = []
+    @Published var notebookCatalog = NotebookCatalog()
+    @Published var groupCounts: [UUID: Int] = [:]
     @Published var snapshotVersion = 0
     @Published var libraryID: UUID?
     @Published private(set) var notebookLabels: [UUID: String] = [:]
@@ -89,11 +91,10 @@ final class LibraryViewModel: ObservableObject {
     private func refresh() async throws {
         guard let store else { return }
         let snapshot = try await store.snapshot()
+        notebookCatalog = snapshot.notebookCatalog
+        groupCounts = notebookCatalog.groupCounts(notebookCounts: NotebookCatalog.documentCounts(snapshot.documents))
         libraryID = snapshot.libraryID; documents = snapshot.documents; notebookCounts = NotebookCatalog.documentCounts(snapshot.documents); libraryWarnings = snapshot.warnings; notebooks = snapshot.notebooks
-        let groups = Dictionary(grouping: notebooks, by: { NotebookCatalog.nameKey($0.name) })
-        notebookLabels = Dictionary(uniqueKeysWithValues: notebooks.map { notebook in
-            (notebook.id, (groups[NotebookCatalog.nameKey(notebook.name)]?.count ?? 0) > 1 ? notebook.name + " · " + notebook.id.uuidString : notebook.name)
-        })
+        notebookLabels = Dictionary(uniqueKeysWithValues: notebooks.map { ($0.id, $0.classificationName) })
         snapshotVersion += 1
     }
     func select(_ id: UUID?) async {
@@ -218,11 +219,21 @@ final class LibraryViewModel: ObservableObject {
     func useLatestSuggestion() {
         if let suggestion = selected?.suggested { draft = suggestion; draftChanged() }
     }
-    func createNotebook(_ name: String) async -> NotebookChoice? {
+    func createNotebook(_ name: String, parentGroupID: UUID? = nil) async -> NotebookChoice? {
         guard let store, !busy else { return nil }
         errorMessage = nil
-        do { let notebook = try await store.createNotebook(name: name); try await refresh(); return notebook }
+        do { let notebook = try await store.createNotebook(name: name, parentGroupID: parentGroupID); try await refresh(); return notebook }
         catch { show(error); return nil }
+    }
+    func organizeNotebooks(_ action: NotebookOrganizationAction) async -> Bool {
+        guard let store, !busy else { return false }
+        errorMessage = nil
+        do { try await store.organizeNotebooks(action); try await refresh(); return true }
+        catch { show(error); return false }
+    }
+    func groupNotebookIDs(_ destination: String) -> Set<UUID>? {
+        guard destination.hasPrefix("group:"), let id = UUID(uuidString: String(destination.dropFirst(6))) else { return nil }
+        return notebookCatalog.descendantNotebookIDs(of: id)
     }
     func renameNotebook(_ id: UUID, name: String) async -> Bool {
         guard let store, !busy else { return false }

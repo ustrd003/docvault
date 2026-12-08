@@ -1,5 +1,12 @@
 # Changelog
 
+## V0.3.1 — Notebook Groups and Hierarchy
+
+- Close accepted V0.2 at fa0db35, retaining prior incomplete UI/accessibility findings.
+- Add nested Notebook Groups, catalog-only moves, drag/drop and context alternatives, counts/filtering, remembered expansion, alphabetical/manual order and safe empty-group deletion.
+- Upgrade the existing catalog conservatively; preserve notebook/document identity and integrity. Supply hierarchy-qualified AI notebook context without changing naming instructions or adding requests.
+- Debug build and four focused tests passed; brief isolated native check and one screenshot recorded in UI-Design.md. No full suites or AI/OCR/audit/benchmark reruns.
+
 ## V0.2 Increment 5 — AI Instruction History and Portability
 
 - Add revision browsing/category comparison, confirmed restoration, native JSON export with optional history, and validated import preview/confirmation.

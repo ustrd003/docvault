@@ -203,7 +203,7 @@ struct DocumentListQuery: Hashable {
 
 /// Metadata projection runs off the main actor; progress updates do not repeatedly sort a large list.
 enum DocumentListProjection {
-    static func records(_ records: [DocumentMetadata], destination: String, query: String, sort: String) -> [DocumentMetadata] {
+    static func records(_ records: [DocumentMetadata], destination: String, query: String, sort: String, groupNotebookIDs: Set<UUID>? = nil) -> [DocumentMetadata] {
         func fields(_ record: DocumentMetadata) -> FilingMetadata { record.approved ?? record.editableFields }
         func date(_ record: DocumentMetadata) -> String { fields(record).billingPeriod ?? fields(record).documentDate?.value ?? "" }
         let filtered = records.filter { record in
@@ -215,7 +215,7 @@ enum DocumentListProjection {
             case "review": matches = [.awaitingReview, .failed].contains(record.status)
             case "saved": matches = record.status == .approved
             case "cancelled": matches = record.status == .cancelled
-            default: matches = record.status != .cancelled && fields(record).notebookID?.uuidString == destination
+            default: matches = record.status != .cancelled && (groupNotebookIDs.map { ids in fields(record).notebookID.map { ids.contains($0) } ?? false } ?? (fields(record).notebookID?.uuidString == destination))
             }
             return matches && (query.isEmpty || fields(record).filename.localizedStandardContains(query) || (fields(record).title ?? "").localizedStandardContains(query))
         }

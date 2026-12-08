@@ -62,7 +62,7 @@ public enum AnalysisConsolidation {
             let types = Set(results.compactMap(\.documentType).filter { !$0.isEmpty }.map(key))
             let notebooks = Set(results.compactMap(\.notebook).filter { !$0.isEmpty })
             if types.count > 1 { warnings.append("Multiple document-type suggestions; choose a type during review.") }
-            if let name = notebooks.first, notebooks.count == 1, NotebookCatalog(legacy: run.notebookCatalog ?? []).resolve(name) == nil { warnings.append("AI notebook suggestion is unavailable or ambiguous; choose an existing notebook manually.") }
+            if let name = notebooks.first, notebooks.count == 1, NotebookCatalog.resolve(name, in: run.notebookCatalog ?? []) == nil { warnings.append("AI notebook suggestion is unavailable or ambiguous; choose an existing notebook manually.") }
             if notebooks.count > 1 { warnings.append("Multiple notebook suggestions; choose a notebook during review.") }
             var tags: [String] = []
             for tag in results.flatMap(\.tags) where !tags.contains(where: { key($0) == key(tag) }) { tags.append(tag) }
@@ -99,7 +99,7 @@ public enum AnalysisConsolidation {
                 documentType: types.count <= 1 ? proposal.documentType : nil,
                 documentDate: date.flatMap { DocumentDate(value: $0, precision: .day).isValid ? .init(value: $0, precision: .day) : nil },
                 billingPeriod: period.flatMap { DocumentDate(value: $0, precision: .month).isValid ? $0 : nil },
-                notebookID: notebooks.count == 1 ? NotebookCatalog(legacy: run.notebookCatalog ?? []).resolve(notebooks.first!) : nil,
+                notebookID: notebooks.count == 1 ? NotebookCatalog.resolve(notebooks.first!, in: run.notebookCatalog ?? []) : nil,
                 tags: tags, merchant: singleExplicit("merchant"), summary: proposal.summary + "\n" + run.coverage.label + (run.coverage.coversAllAvailableText ? "; all available text pages covered, not a factual-completeness guarantee." : "; selected-page coverage only."))
             if let amount = singleExplicit("amount") {
                 let money = MonetaryAmount(value: amount, currency: singleExplicit("currency"))

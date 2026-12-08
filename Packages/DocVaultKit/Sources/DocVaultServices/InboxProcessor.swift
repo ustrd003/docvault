@@ -66,7 +66,7 @@ public struct InboxProcessor: Sendable {
                 try await store.finishProcessing(id, report: report, token: writer.token)
                 return
             }
-            let report = await effectiveProvider.analyze(.init(text: text.text, allowedNotebooks: catalog.notebooks.map(\.name)))
+            let report = await effectiveProvider.analyze(.init(text: text.text, allowedNotebooks: catalog.notebooks.map(\.classificationName)))
             if cancellation.isCancelled { try await store.finishExtractionOnly(id, token: writer.token); return }
             try await store.finishProcessing(id, report: report, token: writer.token)
         } catch {

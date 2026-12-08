@@ -82,7 +82,9 @@ public struct FilingMetadata: Codable, Equatable, Sendable {
 public struct NotebookChoice: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
     public let name: String
-    public init(id: UUID, name: String) { self.id = id; self.name = name }
+    public let path: String?
+    public var classificationName: String { path ?? name }
+    public init(id: UUID, name: String, path: String? = nil) { self.id = id; self.name = name; self.path = path }
 }
 
 /// Explicitly a test-library vocabulary, never the user's migration hierarchy.

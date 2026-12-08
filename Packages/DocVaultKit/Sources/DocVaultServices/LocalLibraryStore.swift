@@ -14,6 +14,7 @@ public struct LibrarySnapshot: Sendable {
     public let warnings: [String]
     public let notebooks: [NotebookChoice]
     public let libraryID: UUID
+    public let notebookCatalog: NotebookCatalog
     public let notebookCatalogRevision: UUID
 }
 
@@ -166,14 +167,16 @@ public actor LocalLibraryStore {
 
     public func snapshot() throws -> LibrarySnapshot {
         try checkOpen()
-        return .init(documents: records.values.sorted { $0.importedAt > $1.importedAt }, warnings: warnings, notebooks: notebookCatalog.choices, libraryID: libraryID, notebookCatalogRevision: notebookCatalog.revision.id)
+        return .init(documents: records.values.sorted { $0.importedAt > $1.importedAt }, warnings: warnings, notebooks: notebookCatalog.choices, libraryID: libraryID, notebookCatalog: notebookCatalog, notebookCatalogRevision: notebookCatalog.revision.id)
     }
     private func loadNotebookCatalog() throws {
         let url = try safeURL("notebooks.json")
         if FileManager.default.fileExists(atPath: url.path) {
             let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
             let catalog = try decoder.decode(NotebookCatalog.self, from: Data(contentsOf: url))
-            try catalog.validate(); notebookCatalog = catalog
+            try catalog.validate()
+            if catalog.schemaVersion == 1 { try publishNotebookCatalog(catalog.upgraded()) }
+            else { notebookCatalog = catalog }
         } else {
             // One atomic publication, retaining the original manifest as the migration source.
             // Missing/unresolved document references are left untouched, never guessed from names.
@@ -188,14 +191,18 @@ public actor LocalLibraryStore {
         try data.write(to: safeURL("notebooks.json"), options: [.atomic])
         notebookCatalog = catalog
     }
-    @discardableResult public func createNotebook(name: String, id: UUID = UUID()) throws -> NotebookChoice {
+    @discardableResult public func createNotebook(name: String, id: UUID = UUID(), parentGroupID: UUID? = nil) throws -> NotebookChoice {
         try checkOpen(); var updated = notebookCatalog
-        let notebook = try updated.create(name: name, id: id)
+        let notebook = try updated.create(name: name, id: id, parentGroupID: parentGroupID)
         try publishNotebookCatalog(updated); return notebook.choice
     }
     public func renameNotebook(_ id: UUID, name: String) throws {
         try checkOpen(); var updated = notebookCatalog
         try updated.rename(id: id, name: name); try publishNotebookCatalog(updated)
+    }
+    public func organizeNotebooks(_ action: NotebookOrganizationAction) throws {
+        try checkOpen(); var updated = notebookCatalog
+        try updated.apply(action); try publishNotebookCatalog(updated)
     }
     public func moveApprovedDocument(_ id: UUID, to notebookID: UUID?, expectedRevision: UUID) throws {
         var record = try document(id)
