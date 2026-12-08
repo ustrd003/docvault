@@ -12,6 +12,8 @@ struct WorkspaceSettings: View {
     @Environment(\.openWindow) private var openWindow
     @AppStorage("workspace.appearance", store: WorkspacePreferences.store) private var appearance = "system"
     @AppStorage("workspace.inspector", store: WorkspacePreferences.store) private var inspector = true
+    @AppStorage("workspace.listDisplay", store: WorkspacePreferences.store) private var display = "detailed"
+    @AppStorage("workspace.hidePDFExtension", store: WorkspacePreferences.store) private var hideExtension = false
     @State private var selection = "General"
     private let sections = ["General", "Appearance", "Library", "AI Configuration", "OCR and Scanning", "Import and Export", "Backup and Recovery", "Advanced"]
     var body: some View {
@@ -25,6 +27,9 @@ struct WorkspaceSettings: View {
                 case "General":
                     Section("Workspace") {
                         Toggle("Show metadata inspector", isOn: $inspector)
+                        Picker("Document list", selection: $display) { Text("Detailed").tag("detailed"); Text("Compact").tag("compact") }
+                        Toggle("Hide PDF extensions in the document list", isOn: $hideExtension)
+                            .help("Display only. Stored filenames and the review filename stay unchanged.")
                         Text("Review and approval remain manual. Document analysis uses on-device Apple Intelligence when available.").foregroundStyle(.primary)
                     }
                 case "Appearance":

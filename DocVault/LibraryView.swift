@@ -5,6 +5,9 @@ import DocVaultCore
 struct LibraryView: View {
     @ObservedObject var model: LibraryViewModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.locale) private var locale
+    @AppStorage("workspace.listDisplay", store: WorkspacePreferences.store) private var listDisplay = "detailed"
+    @AppStorage("workspace.hidePDFExtension", store: WorkspacePreferences.store) private var hideExtension = false
     @State private var destination = "all"
     @State private var visibility: NavigationSplitViewVisibility = .all
     @State private var query = ""
@@ -23,7 +26,7 @@ struct LibraryView: View {
     private var destinations: [(String, String, String)] {
         [("inbox", "Inbox", "tray"), ("all", "All Documents", "doc.on.doc"),
          ("review", "Needs Review", "checkmark.bubble"), ("saved", "Saved", "checkmark.seal"),
-         ("cancelled", "Cancelled — Retained", "archivebox")]
+         ("cancelled", "Cancelled", "archivebox")]
     }
     private func matches(_ record: DocumentMetadata, destination: String) -> Bool {
         switch destination {
@@ -40,17 +43,17 @@ struct LibraryView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $visibility) {
             List(selection: $destination) {
-                Section("Library") {
+                Section {
                     ForEach(destinations, id: \.0) { item in
                         Label { HStack { Text(item.1).lineLimit(2).fixedSize(horizontal: false, vertical: true); Spacer(); Text(model.documents.count { matches($0, destination: item.0) }, format: .number).foregroundStyle(.primary).monospacedDigit() } } icon: { Image(systemName: item.2) }
-                            .tag(item.0).accessibilityIdentifier("sidebar-\(item.0)")
+                            .tag(item.0).help(item.0 == "cancelled" ? "Cancelled documents are preserved and can be restored to Inbox." : item.1).accessibilityIdentifier("sidebar-\(item.0)")
                     }
-                }
-                Section("Notebooks") {
+                } header: { Text("Library").foregroundStyle(Color(nsColor: .labelColor)) }
+                Section {
                     ForEach(model.notebooks) { notebook in
                         Label(notebook.name, systemImage: "book.closed").tag(notebook.id.uuidString)
                     }
-                }
+                } header: { Text("Notebooks").foregroundStyle(Color(nsColor: .labelColor)) }
             }
             .listStyle(.sidebar).navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
             .safeAreaInset(edge: .bottom) {
@@ -62,6 +65,11 @@ struct LibraryView: View {
                 HStack {
                     Text(destinationTitle).font(.headline)
                     Spacer()
+                    Menu {
+                        Picker("List display", selection: $listDisplay) { Text("Detailed").tag("detailed"); Text("Compact").tag("compact") }
+                        Toggle("Hide PDF extensions", isOn: $hideExtension)
+                    } label: { Image(systemName: "list.bullet") }
+                        .menuStyle(.borderlessButton).fixedSize().help("Document list display options").accessibilityLabel("List display options").accessibilityIdentifier("listDisplayMenu")
                     Menu { Picker("Sort documents", selection: $sort) {
                         Text("Import date · Newest first").tag("import")
                         Text("Document date · Newest first").tag("date")
@@ -116,14 +124,14 @@ struct LibraryView: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { pickingPDF = true } label: { Label("Import PDF", systemImage: "square.and.arrow.down") }
+                Button { pickingPDF = true } label: { Label("Import PDF", systemImage: "square.and.arrow.down").labelStyle(.titleAndIcon) }
                     .help("Import a PDF into the local test library").accessibilityIdentifier("importInboxPDF").disabled(model.busy || !model.isOpen)
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button("Quick Analysis") { model.analysisMode = .quick; analyze() }
                     Button("Deep Analysis") { model.analysisMode = .deep; analyze() }
-                } label: { Label("Analyze", systemImage: "sparkles") }.help("Analyze the selected PDF on-device").accessibilityIdentifier("analyzeDocumentMenu")
+                } label: { Label("Analyze", systemImage: "sparkles").labelStyle(.titleAndIcon) }.help("Analyze the selected PDF on-device").accessibilityIdentifier("analyzeDocumentMenu")
                     .disabled(model.busy || model.selected == nil || model.isSaved || model.selected?.status == .cancelled)
             }
             if model.processingID != nil {
@@ -134,9 +142,9 @@ struct LibraryView: View {
                 }
             }
             ToolbarItem(placement: .primaryAction) {
-                Button { toggleInspector() } label: { Label("Metadata Inspector", systemImage: "sidebar.right") }
+                Button { toggleInspector() } label: { Label("Inspector", systemImage: "sidebar.right").labelStyle(.titleAndIcon) }
                     .help("Show or hide metadata inspector (⌥⌘I)")
-                    .accessibilityIdentifier("toggleInspector").disabled(model.selected == nil)
+                    .accessibilityLabel("Metadata Inspector").accessibilityIdentifier("toggleInspector").disabled(model.selected == nil)
             }
             ToolbarItem(placement: .secondaryAction) {
                 Menu {
@@ -226,19 +234,46 @@ struct LibraryView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    processingDetails(record)
-                    if model.isSaved { savedMetadata(record.approved ?? record.editableFields) }
-                    else { reviewForm.disabled(!model.canReview) }
-                    if model.savingDraft { Text("Saving draft…").font(.caption).foregroundStyle(.primary) }
-                    if model.canReview { Text("Will save as: \(model.sanitizedFilename)").font(.caption).foregroundStyle(.primary).textSelection(.enabled) }
-                    if !record.reviewWarnings.isEmpty || record.failureCode != nil {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label("Warnings", systemImage: "exclamationmark.triangle").font(.headline)
-                            ForEach(record.reviewWarnings, id: \.self) { Text($0).font(.caption).foregroundStyle(.orange).textSelection(.enabled) }
-                            if let failure = record.failureCode { Text("\(failure). Retry or file manually.").font(.caption).foregroundStyle(.orange) }
-                        }
+                    if model.isSaved { savedPrimary(record.approved ?? record.editableFields) }
+                    else { primaryReview.disabled(!model.canReview).id(record.id) }
+                    if model.savingDraft { Text("Saving draft…").font(.caption) }
+                    if model.canReview && model.sanitizedFilename != model.draft.filename {
+                        Text("Will save as: \(model.sanitizedFilename)").font(.caption).textSelection(.enabled)
                     }
-                    if !record.evidence.isEmpty { InspectorSection("Supporting Evidence") { evidence(record) } }
+                    InspectorSection("Document Information") {
+                        if model.isSaved { savedInformation(record.approved ?? record.editableFields) }
+                        else { documentInformation.disabled(!model.canReview) }
+                    }
+                    InspectorSection("Additional Metadata") {
+                        if model.isSaved {
+                            let fields = record.approved ?? record.editableFields
+                            if let title = fields.title { LabeledContent("Title", value: title) }
+                            if let date = fields.documentDate { LabeledContent("Date precision", value: date.precision.rawValue.capitalized) }
+                            if let currency = fields.amount?.currency { LabeledContent("Currency code", value: currency) }
+                        } else { additionalMetadata.disabled(!model.canReview) }
+                    }
+                    InspectorSection("AI Suggestions") {
+                        if let suggestion = record.suggested {
+                            Text(suggestion.filename).font(.callout).textSelection(.enabled)
+                            if let summary = suggestion.summary { Text(summary).font(.callout).textSelection(.enabled) }
+                            if !model.isSaved && record.status != .cancelled {
+                                Button("Use Latest AI Suggestions") { model.useLatestSuggestion() }.disabled(model.busy)
+                            }
+                            if model.isSaved { Text("Saved metadata reflects manual approval.").font(.caption) }
+                        } else { Text("No AI suggestions recorded. You can review and file manually.").font(.callout) }
+                    }
+                    InspectorSection("Evidence & Warnings") {
+                        if record.reviewWarnings.isEmpty && record.failureCode == nil && record.evidence.isEmpty {
+                            Text("No recorded evidence or warnings.").font(.callout)
+                        }
+                        ForEach(record.reviewWarnings, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").font(.callout).textSelection(.enabled) }
+                        if let failure = record.failureCode { Text("\(failure). Retry or file manually.").font(.callout) }
+                        evidence(record)
+                    }
+                    if !record.reviewWarnings.isEmpty || record.failureCode != nil {
+                        Label("Review recorded warnings before approving.", systemImage: "exclamationmark.triangle").font(.caption)
+                    }
+                    processingDetails(record)
                     InspectorSection("Provenance & Diagnostics") {
                         Text("Original: \(record.originalFilename)\nSHA-256: \(record.sha256)").font(.caption).textSelection(.enabled)
                         if let run = model.analysisRun {
@@ -263,7 +298,6 @@ struct LibraryView: View {
                 Button("Restore to Inbox") { Task { await model.restoreSelected() } }.disabled(model.busy).padding(14)
             } else if !model.isSaved {
                 VStack(spacing: 10) {
-                    if record.suggested != nil { Button("Use Latest AI Suggestions") { model.useLatestSuggestion() }.disabled(model.busy) }
                     HStack {
                         Button("Cancel Import…") { confirmingCancellation = true }.accessibilityIdentifier("cancelInboxImport")
                         Spacer(minLength: 4)
@@ -275,82 +309,83 @@ struct LibraryView: View {
         }.background(.background)
     }
     private func processingDetails(_ record: DocumentMetadata) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let coverage = record.analysisCoverage { Text(coverage.label).font(.caption.bold()).accessibilityIdentifier("analysisCoverage") }
-            if let extraction = model.extraction { ExtractionResultView(result: extraction, isActive: model.processingID == record.id, showDiagnostics: false) }
-            InspectorSection("Extraction & Analysis", isExpanded: $extractionControlsExpanded) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Picker("Analysis", selection: $model.analysisMode) { ForEach(AnalysisMode.allCases, id: \.self) { Text($0.label).tag($0) } }
-                        .accessibilityIdentifier("analysisMode")
-                    ExtractionOptionsView(configuration: $model.extractionConfiguration, vertical: true).fixedSize(horizontal: false, vertical: true)
-                    HStack {
-                        Button("Extract / Re-extract") { Task { await model.extract() } }.accessibilityIdentifier("extractInboxDocument")
-                        if !model.isSaved { Button("Analyze / Reanalyze") { analyze() }.accessibilityIdentifier("analyzeInboxDocument") }
-                    }
-                    if let coverage = record.analysisCoverage { Text("\(coverage.status.rawValue) · \(coverage.requestCount) requests · \(coverage.durationSeconds, specifier: "%.1f")s. Coverage does not guarantee factual completeness.").font(.caption).foregroundStyle(.primary) }
-                }.disabled(model.busy || record.status == .cancelled)
-            }
+        InspectorSection("Extraction & Analysis", isExpanded: $extractionControlsExpanded) {
+            VStack(alignment: .leading, spacing: 10) {
+                if let coverage = record.analysisCoverage { Text(coverage.label).font(.caption.bold()).accessibilityIdentifier("analysisCoverage") }
+                if let extraction = model.extraction { ExtractionResultView(result: extraction, isActive: model.processingID == record.id, showDiagnostics: false) }
+                Picker("Analysis", selection: $model.analysisMode) { ForEach(AnalysisMode.allCases, id: \.self) { Text($0.label).tag($0) } }.accessibilityIdentifier("analysisMode")
+                ExtractionOptionsView(configuration: $model.extractionConfiguration, vertical: true).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("Extract / Re-extract") { Task { await model.extract() } }.accessibilityIdentifier("extractInboxDocument")
+                    if !model.isSaved { Button("Analyze / Reanalyze") { analyze() }.accessibilityIdentifier("analyzeInboxDocument") }
+                }
+                if let coverage = record.analysisCoverage { Text("\(coverage.status.rawValue) · \(coverage.requestCount) requests · \(coverage.durationSeconds, specifier: "%.1f")s. Coverage does not guarantee factual completeness.").font(.caption) }
+            }.disabled(model.busy || record.status == .cancelled)
         }
     }
-    private func savedMetadata(_ fields: FilingMetadata) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(fields.filename).font(.title3.weight(.semibold)).textSelection(.enabled).accessibilityIdentifier("savedFilename")
-            if let title = fields.title, title.localizedStandardCompare((fields.filename as NSString).deletingPathExtension) != .orderedSame { Text(title).foregroundStyle(.primary).textSelection(.enabled) }
-            if let name = model.notebooks.first(where: { $0.id == fields.notebookID })?.name { Label(name, systemImage: "book.closed").font(.callout) }
-            else if let id = fields.notebookID { Label("Unresolved notebook (\(id.uuidString.prefix(8)))", systemImage: "book.closed").font(.callout) }
-            if !fields.tags.isEmpty { tagChips(fields.tags) }
-            if let type = fields.documentType { LabeledContent("Type", value: type) }
-            if let date = fields.documentDate { LabeledContent("Document date", value: date.value) }
-            if let period = fields.billingPeriod { LabeledContent("Billing period", value: period) }
-            if let merchant = fields.merchant { LabeledContent("Organization", value: merchant) }
-            if let amount = fields.amount { LabeledContent("Amount", value: "\(amount.value) \(amount.currency ?? "")") }
-            if let summary = fields.summary { Text("Summary").font(.headline); Text(summary).font(.callout).textSelection(.enabled) }
-        }.font(.callout)
-    }
-    private func tagChips(_ tags: [String]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), alignment: .leading)], alignment: .leading, spacing: 6) {
-            ForEach(Array(tags.enumerated()), id: \.offset) { _, tag in
-                Text(tag).font(.caption).lineLimit(2).padding(.horizontal, 9).padding(.vertical, 5).background(.quaternary, in: Capsule())
-            }
-        }.accessibilityElement(children: .combine).accessibilityLabel("Tags: " + tags.joined(separator: ", "))
-    }
-    private var reviewForm: some View {
+    private var primaryReview: some View {
         VStack(alignment: .leading, spacing: 14) {
-            metadataField("Filename", text: $model.draft.filename, multiline: true).accessibilityIdentifier("reviewFilename")
-            metadataField("Title", text: optionalString(\.title)).accessibilityIdentifier("reviewTitle")
-            metadataField("Document type", text: optionalString(\.documentType))
-            metadataField("Document date", text: Binding(get: { model.draft.documentDate?.value ?? "" }, set: { value in
-                model.draft.documentDate = value.isEmpty ? nil : .init(value: value, precision: model.draft.documentDate?.precision ?? .day)
-            }))
-            Picker("Date precision", selection: Binding(get: { model.draft.documentDate?.precision ?? .day }, set: { value in
-                if let date = model.draft.documentDate { model.draft.documentDate = .init(value: date.value, precision: value) }
-            })) { ForEach(DocumentDate.Precision.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) } }.disabled(model.draft.documentDate == nil)
-            metadataField("Billing month (YYYY-MM, optional)", text: optionalString(\.billingPeriod))
+            metadataField("Descriptive filename", text: $model.draft.filename, multiline: true).accessibilityIdentifier("reviewFilename")
             Picker("Notebook", selection: $model.draft.notebookID) {
                 Text("Unassigned").tag(UUID?.none)
                 ForEach(model.notebooks) { Text($0.name).tag(Optional($0.id)) }
-                if let id = model.draft.notebookID, !model.notebooks.contains(where: { $0.id == id }) {
-                    Text("Unresolved notebook (\(id.uuidString.prefix(8)))").tag(Optional(id))
-                }
-            }
-            if !model.draft.tags.isEmpty { tagChips(model.draft.tags.filter { !$0.isEmpty }) }
-            metadataField("Tags (comma separated)", text: Binding(get: { model.draft.tags.joined(separator: ", ") }, set: { model.draft.tags = $0.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }))
-            metadataField("Merchant / organization", text: optionalString(\.merchant))
-            metadataField("Amount (optional decimal)", text: Binding(get: { model.draft.amount?.value ?? "" }, set: { value in
+                if let id = model.draft.notebookID, !model.notebooks.contains(where: { $0.id == id }) { Text("Unresolved notebook (\(id.uuidString.prefix(8)))").tag(Optional(id)) }
+            }.accessibilityIdentifier("reviewNotebook")
+            TagChipControl(tags: $model.draft.tags)
+            metadataField("Summary", text: optionalString(\.summary), multiline: true).accessibilityIdentifier("reviewSummary")
+            ForEach(Array(model.draft.validationIssues.enumerated()), id: \.offset) { _, issue in Label(issue, systemImage: "exclamationmark.triangle").font(.caption) }
+        }
+    }
+    private func savedPrimary(_ fields: FilingMetadata) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(fields.filename).font(.title3.weight(.semibold)).textSelection(.enabled).accessibilityIdentifier("savedFilename")
+            if let name = model.notebooks.first(where: { $0.id == fields.notebookID })?.name { Label(name, systemImage: "book.closed") }
+            else { Text(fields.notebookID == nil ? "Unassigned notebook" : "Unresolved notebook") }
+            TagChipControl(tags: .constant(fields.tags), editable: false)
+            Text("Summary").font(.caption.weight(.medium))
+            Text(fields.summary ?? "No summary recorded.").font(.callout).textSelection(.enabled)
+        }
+    }
+    private func savedInformation(_ fields: FilingMetadata) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let type = fields.documentType { LabeledContent("Type", value: type) }
+            if let date = fields.documentDate { LabeledContent("Document date", value: WorkspacePresentation.date(date, locale: locale)) }
+            if let period = fields.billingPeriod { LabeledContent("Billing period", value: WorkspacePresentation.date(.init(value: period, precision: .month), locale: locale)) }
+            if let merchant = fields.merchant { LabeledContent("Organization", value: merchant) }
+            if let amount = fields.amount { LabeledContent("Amount", value: "\(amount.value) \(amount.currency ?? "")") }
+        }.font(.callout).textSelection(.enabled)
+    }
+    private var documentInformation: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            metadataField("Document type", text: optionalString(\.documentType))
+            metadataField("Organization", text: optionalString(\.merchant))
+            metadataField("Document date (\(dateInputFormat))", text: Binding(get: { model.draft.documentDate?.value ?? "" }, set: { value in
+                model.draft.documentDate = value.isEmpty ? nil : .init(value: value, precision: model.draft.documentDate?.precision ?? .day)
+            })).help("Use the displayed ISO format. Change date precision under Additional Metadata for a month or year only.").accessibilityIdentifier("reviewDocumentDate")
+            metadataField("Billing period (YYYY-MM)", text: optionalString(\.billingPeriod))
+            metadataField("Amount (decimal)", text: Binding(get: { model.draft.amount?.value ?? "" }, set: { value in
                 model.draft.amount = value.isEmpty ? nil : .init(value: value, currency: model.draft.amount?.currency)
             }))
-            metadataField("Currency (optional)", text: Binding(get: { model.draft.amount?.currency ?? "" }, set: { value in
+        }
+    }
+    private var dateInputFormat: String {
+        switch model.draft.documentDate?.precision ?? .day { case .year: "YYYY"; case .month: "YYYY-MM"; case .day: "YYYY-MM-DD" }
+    }
+    private var additionalMetadata: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            metadataField("Title", text: optionalString(\.title)).accessibilityIdentifier("reviewTitle")
+            Picker("Date precision", selection: Binding(get: { model.draft.documentDate?.precision ?? .day }, set: { value in
+                if let date = model.draft.documentDate { model.draft.documentDate = .init(value: date.value, precision: value) }
+            })) { ForEach(DocumentDate.Precision.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) } }.disabled(model.draft.documentDate == nil)
+            metadataField("Currency code", text: Binding(get: { model.draft.amount?.currency ?? "" }, set: { value in
                 if let amount = model.draft.amount { model.draft.amount = .init(value: amount.value, currency: value.isEmpty ? nil : value.uppercased()) }
-            }))
-            .disabled(model.draft.amount == nil)
-            metadataField("Summary", text: optionalString(\.summary), multiline: true)
-            ForEach(Array(model.draft.validationIssues.enumerated()), id: \.offset) { _, issue in Text(issue).foregroundStyle(.orange).font(.caption) }
+            })).disabled(model.draft.amount == nil)
         }
     }
     private func metadataField(_ title: String, text: Binding<String>, multiline: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.caption).foregroundStyle(.primary)
-            TextField(title, text: text, axis: multiline ? .vertical : .horizontal).accessibilityLabel(title)
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(Color(nsColor: .labelColor))
+            TextField(title, text: text, axis: multiline ? .vertical : .horizontal).lineLimit(multiline ? 3...5 : 1...1).accessibilityLabel(title)
         }
     }
     private func optionalString(_ path: WritableKeyPath<FilingMetadata, String?>) -> Binding<String> {

@@ -8,27 +8,31 @@ struct DocumentRow: View {
     let processing: Bool
     @ObservedObject var model: LibraryViewModel
     @State private var thumbnail: NSImage?
+    @Environment(\.locale) private var locale
+    @AppStorage("workspace.listDisplay", store: WorkspacePreferences.store) private var display = "detailed"
+    @AppStorage("workspace.hidePDFExtension", store: WorkspacePreferences.store) private var hideExtension = false
     private var fields: FilingMetadata { record.approved ?? record.editableFields }
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Group {
                 if let thumbnail { Image(nsImage: thumbnail).resizable().scaledToFit() }
                 else { Image(systemName: "doc.richtext").font(.title).foregroundStyle(.tertiary) }
-            }.frame(width: 42, height: 56).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(fields.filename).font(.system(.body, weight: .medium)).lineLimit(3).help(fields.filename)
-                if let title = fields.title, title.localizedStandardCompare((fields.filename as NSString).deletingPathExtension) != .orderedSame,
-                   title.localizedStandardCompare(fields.filename) != .orderedSame {
-                    Text(title).font(.caption).foregroundStyle(.primary).lineLimit(1)
+            }.frame(width: display == "compact" ? 24 : 42, height: display == "compact" ? 32 : 56).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: display == "compact" ? 3 : 5) {
+                Text(WorkspacePresentation.filename(fields.filename, hidePDFExtension: hideExtension)).font(.system(.body, weight: .medium))
+                    .lineLimit(display == "compact" ? 2 : 3).help(fields.filename)
+                if display != "compact", let title = WorkspacePresentation.secondaryTitle(fields.title, filename: fields.filename) {
+                    Text(title).font(.caption).lineLimit(1)
                 }
-                if let date = fields.billingPeriod ?? fields.documentDate?.value { Text(date).font(.caption).foregroundStyle(.primary) }
-                if let notebook { Label(notebook, systemImage: "book.closed").font(.caption).foregroundStyle(.primary).lineLimit(1) }
-                if processing || record.status != .approved {
+                if let date = WorkspacePresentation.date(for: fields, locale: locale) { Text(date).font(.caption) }
+                if display != "compact", let notebook { Label(notebook, systemImage: "book.closed").font(.caption).lineLimit(1) }
+                if processing || (display != "compact" && record.status != .approved) {
                     Label(processing ? "Processing…" : record.status.label, systemImage: processing ? "hourglass" : "circle.dotted")
-                        .font(.caption).foregroundStyle(.primary)
+                        .font(.caption)
                 }
             }
-        }.padding(.vertical, 8)
+        }.padding(.vertical, display == "compact" ? 3 : 8)
+
         .task(id: "\(record.id)-\(record.storedFilePath)") {
             guard thumbnail == nil, !Task.isCancelled else { return }
             if let cached = await PDFThumbnailCache.shared.cached(key: record.sha256) { thumbnail = NSImage(data: cached); return }

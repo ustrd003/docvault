@@ -1,8 +1,12 @@
 # UI design
 
+## V0.2 Increment 1 focused refinement
+
+Accepted engineering baseline: `f7c3bd4` / documentation `414b195`. Keep the existing workspace. Review priority is descriptive filename, notebook, one editable tag-chip control and summary. Secondary disclosures are Document Information, Additional Metadata, AI Suggestions, Evidence & Warnings, Extraction & Analysis and Provenance & Diagnostics. Keep approval/cancellation fixed and saved metadata read-only. ISO edit fields retain precision; read-only dates use locale-aware partial-date presentation. General Settings and the list display menu offer persisted Detailed/Compact and display-only hiding of PDF extensions. Cancelled retains recovery help. No notebook or AI instruction editing is included. See [refinement evidence and the visual review gate](V02Increment1Refinement.md).
+
 ## V0.2 Increment 1 implementation
 
-The current interface supersedes the historical prototype descriptions below. Native NavigationSplitView provides sidebar, document list and PDF detail; a native resizable inspector sits beside the PDF. Functional destinations are Inbox, All Documents, Needs Review, Saved, Cancelled—Retained and existing notebooks. Counts, metadata-only filename/title filtering and import/document-date/name sorting are implemented. Filenames lead the rows; matching titles are suppressed. First-page thumbnails are requested by visible List rows and rendered serially with a bounded disposable cache.
+The current interface supersedes the historical prototype descriptions below. Native NavigationSplitView provides sidebar, document list and PDF detail; a native resizable inspector sits beside the PDF. Functional destinations are Inbox, All Documents, Needs Review, Saved, Cancelled (preserved/recoverable) and existing notebooks. Counts, metadata-only filename/title filtering and import/document-date/name sorting are implemented. Filenames lead the rows; matching titles are suppressed. First-page thumbnails are requested by visible List rows and rendered serially with a bounded disposable cache.
 
 PDFKit provides read-only preview, page navigation/count, zoom, fit width/page and external opening. Inspector metadata scrolls independently; approval/cancel/restore actions stay at its foot. Saved items use readable metadata instead of disabled approval forms. Extraction controls, coverage, evidence, warnings, provenance and cleanup preview remain available; standalone PDF Diagnostic is a secondary window. Toolbar actions and native menus carry labels/tooltips; Option-Command-I toggles the inspector. Native window restoration, split autosave and inspector preferences retain layout where supported.
 

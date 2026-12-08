@@ -78,6 +78,7 @@ final class DocVaultUITests: XCTestCase {
         XCTAssertTrue(filename.waitForExistence(timeout: 5))
         filename.click(); app.typeKey("a", modifierFlags: .command)
         filename.typeText("A descriptive household statement.pdf")
+        app.buttons["section-Additional Metadata"].click()
         let title = app.textFields["reviewTitle"]
         title.click(); app.typeKey("a", modifierFlags: .command)
         title.typeText("Fictional household statement")
@@ -132,6 +133,7 @@ final class DocVaultUITests: XCTestCase {
         filename.click(); app.typeKey("a", modifierFlags: .command); filename.typeText("Human review name.pdf")
         app.buttons["extractionControls"].firstMatch.click()
         XCTAssertTrue(app.descendants(matching: .any)["analysisMode"].firstMatch.waitForExistence(timeout: 5))
+        revealInspectorElement(app.buttons["extractInboxDocument"], app: app)
         app.buttons["extractInboxDocument"].click()
         let summary = app.staticTexts["extractionSummary"]
         expectation(for: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "OCR 1", "OCR 1"), evaluatedWith: summary)
@@ -146,8 +148,11 @@ final class DocVaultUITests: XCTestCase {
         expectation(for: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Deep Analysis", "Deep Analysis"), evaluatedWith: coverage)
         waitForExpectations(timeout: 10)
         XCTAssertEqual(app.textFields["reviewFilename"].value as? String, "Human review name.pdf")
+        revealInspectorElement(app.descendants(matching: .any)["extractionMode"].firstMatch, app: app)
         app.descendants(matching: .any)["extractionMode"].firstMatch.click()
         app.menuItems["Existing text only"].click()
+        XCTAssertEqual(app.popUpButtons["extractionMode"].value as? String, "Existing text only")
+        revealInspectorElement(app.buttons["extractInboxDocument"], app: app)
         app.buttons["extractInboxDocument"].click()
         expectation(for: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Failed/skipped 1", "Failed/skipped 1"), evaluatedWith: summary)
         waitForExpectations(timeout: 15)
@@ -237,6 +242,8 @@ final class DocVaultUITests: XCTestCase {
         app.menuBars.menuBarItems["UI Test Window"].click(); app.menuItems["Compact Workspace"].click()
         XCTAssertLessThan(window.frame.width, originalSize.width - 200)
         XCTAssertLessThan(window.frame.height, originalSize.height - 100)
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.staticTexts["savedFilename"])
+        waitForExpectations(timeout: 10)
         snapshot(app, "06-narrow-workspace")
         app.typeKey("i", modifierFlags: [.command, .option])
         XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
@@ -322,10 +329,13 @@ final class DocVaultUITests: XCTestCase {
         XCTAssertTrue(filename.waitForExistence(timeout: 15))
         filename.click(); app.typeKey("a", modifierFlags: .command); filename.typeText("Retained OCR cancellation draft.pdf")
         app.buttons["extractionControls"].click()
+        revealInspectorElement(app.descendants(matching: .any)["extractionMode"].firstMatch, app: app)
         app.descendants(matching: .any)["extractionMode"].firstMatch.click(); app.menuItems["Force OCR"].click()
+        revealInspectorElement(app.buttons["extractInboxDocument"], app: app)
         app.buttons["extractInboxDocument"].click()
         let cancel = app.buttons["cancelProcessingToolbar"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.textFields["newTagEntry"].isEnabled)
         snapshot(app, "08-extraction-progress")
         app.staticTexts["Northstar Energy electricity statement November 2026.pdf"].firstMatch.click()
         expectation(for: NSPredicate(format: "value == %@", "Northstar Energy electricity statement November 2026.pdf"), evaluatedWith: filename)
@@ -373,28 +383,124 @@ final class DocVaultUITests: XCTestCase {
         let utility = app.staticTexts["Northstar Energy electricity statement November 2026.pdf"].firstMatch
         XCTAssertTrue(utility.waitForExistence(timeout: 30)); utility.click()
         XCTAssertTrue(app.textFields["reviewFilename"].waitForExistence(timeout: 10))
-        var issues: [String] = []
-        var excluded: [String] = []
-        let previewFrame = app.descendants(matching: .any)["documentPDFPreview"].firstMatch.frame
-        try app.performAccessibilityAudit(for: [.contrast, .sufficientElementDescription]) { issue in
-            let element = issue.element
-            let summary = "\(issue.compactDescription): \(element?.elementType.rawValue ?? 0), \(element?.identifier ?? ""), \(element?.label ?? ""), \(String(describing: element?.value))"
-            // Authored PDF content is preserved, and generated noninteractive framework containers
-            // are not application controls. Record these findings separately instead of hiding them.
-            if let element, previewFrame.contains(element.frame) {
-                excluded.append("PDF source: " + summary); return true
+        for appearance in ["Light", "Dark"] {
+            app.typeKey(",", modifierFlags: .command)
+            let settings = app.windows.matching(NSPredicate(format: "title CONTAINS 'Settings' OR title == 'General' OR title == 'Appearance'")).firstMatch
+            XCTAssertTrue(settings.waitForExistence(timeout: 10))
+            app.staticTexts["Appearance"].firstMatch.click()
+            app.radioButtons[appearance].click()
+            settings.buttons[XCUIIdentifierCloseWindow].click()
+            for state in ["primary", "information", "secondary"] {
+                let disclosure = state == "information" ? "section-Document Information" : "section-Additional Metadata"
+                if state != "primary" {
+                    revealInspectorElement(app.buttons[disclosure], app: app)
+                    app.buttons[disclosure].click()
+                    let field = state == "information" ? app.textFields["Amount (decimal)"] : app.textFields["Currency code"]
+                    revealInspectorElement(field, app: app)
+                }
+                var observations: [String] = []
+                let previewFrame = app.descendants(matching: .any)["documentPDFPreview"].firstMatch.frame
+                try app.performAccessibilityAudit(for: [.contrast, .sufficientElementDescription]) { issue in
+                    let element = issue.element
+                    let category: String
+                    if let element, !element.frame.isEmpty, previewFrame.contains(element.frame) {
+                        category = "PDF area (source content or PDFKit; inspect individually)"
+                    } else if let element, !element.isEnabled, [.group, .splitGroup, .scrollView].contains(element.elementType) {
+                        category = "Framework structural container"
+                    } else { category = "Application / requires investigation" }
+                    observations.append("\(category): \(issue.compactDescription); type=\(element?.elementType.rawValue ?? 0); id=\(element?.identifier ?? ""); label=\(element?.label ?? ""); value=\(String(describing: element?.value)); enabled=\(element?.isEnabled ?? false); frame=\(String(describing: element?.frame))")
+                    return true // Observational audit: every finding is retained, never asserted as passing.
+                }
+                let stateName = "\(appearance)-\(state)"
+                let audit = XCTAttachment(string: "Raw findings: \(observations.count)\n" + observations.joined(separator: "\n"))
+                audit.name = "Refinement accessibility \(stateName)"; audit.lifetime = .keepAlways; add(audit)
+                snapshot(app, "audit-\(stateName)")
+                if state != "primary" {
+                    revealInspectorElement(app.buttons[disclosure], app: app)
+                    app.buttons[disclosure].click()
+                }
+                revealInspectorElement(app.textFields["reviewFilename"], app: app)
             }
-            if let element, !element.isEnabled {
-                excluded.append("Noninteractive/disabled framework element: " + summary); return true
-            }
-            issues.append(summary)
-            return true
         }
-        let audit = XCTAttachment(string: "Application-control issues: \(issues.count)\n" + issues.joined(separator: "\n") + "\nRecorded exclusions (\(excluded.count)):\n" + excluded.joined(separator: "\n"))
-        audit.name = "Workspace accessibility audit"; audit.lifetime = .keepAlways; add(audit)
-        snapshot(app, "09-accessibility-audit-observations")
-        // This records audit findings; it is not a claim that the application is fully accessible.
         app.terminate()
+    }
+
+    @MainActor
+    func testReviewTagsDisplayPreferencesAndDates() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES", "--demonstration", "--ui-reset-preferences", "--ui-window-validation", "-AppleLocale", "en_US"]
+        app.launchEnvironment["DOCVAULT_UI_TEST_LIBRARY"] = UUID().uuidString
+        app.launch(); app.activate()
+        if !app.windows.firstMatch.waitForExistence(timeout: 5) { app.typeKey("n", modifierFlags: .command) }
+        let original = "Northstar Energy electricity statement November 2026.pdf"
+        XCTAssertTrue(app.staticTexts[original].firstMatch.waitForExistence(timeout: 30))
+        app.menuBars.menuBarItems["UI Test Window"].click(); app.menuItems["Standard Workspace"].click()
+        app.staticTexts[original].firstMatch.click()
+        XCTAssertTrue(app.textFields["reviewFilename"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.textFields["reviewTitle"].exists)
+        XCTAssertTrue(app.textFields["reviewSummary"].exists)
+        let entry = app.textFields["newTagEntry"]
+        entry.click(); entry.typeText("Keyboard tag"); app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.buttons["Remove tag Keyboard tag"].exists)
+        entry.click(); entry.typeText("Mouse tagx"); app.typeKey(.delete, modifierFlags: []); app.buttons["addTag"].click()
+        XCTAssertTrue(app.buttons["Remove tag Mouse tag"].exists)
+        entry.click(); app.typeKey(.delete, modifierFlags: [])
+        XCTAssertFalse(app.buttons["Remove tag Mouse tag"].exists)
+        app.buttons["Remove tag Keyboard tag"].click()
+        XCTAssertFalse(app.buttons["Remove tag Keyboard tag"].exists)
+        entry.click(); entry.typeText("Keep my tag"); app.typeKey(.return, modifierFlags: [])
+        app.staticTexts["Cedar Mutual home insurance coverage 2026–2027.pdf"].firstMatch.click()
+        app.staticTexts[original].firstMatch.click()
+        XCTAssertTrue(app.buttons["Remove tag Keep my tag"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Remove tag demonstration"].exists)
+        app.buttons["section-Additional Metadata"].click()
+        XCTAssertTrue(app.textFields["reviewTitle"].exists)
+        app.buttons["section-Additional Metadata"].click()
+        XCTAssertTrue(app.outlines["persistentDocuments"].staticTexts["November 2026"].firstMatch.exists)
+        snapshot(app, "refinement-detailed-review")
+        app.descendants(matching: .any)["listDisplayMenu"].firstMatch.click(); app.menuItems["Compact"].click()
+        app.descendants(matching: .any)["listDisplayMenu"].firstMatch.click(); app.menuItems["Hide PDF extensions"].click()
+        let list = app.outlines["persistentDocuments"]
+        XCTAssertTrue(list.staticTexts["Northstar Energy electricity statement November 2026"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(list.staticTexts[original].exists)
+        XCTAssertEqual(app.textFields["reviewFilename"].value as? String, original)
+        snapshot(app, "refinement-compact-review")
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "--ui-reset-preferences" }
+        app.launch(); app.activate()
+        if !app.windows.firstMatch.waitForExistence(timeout: 5) { app.typeKey("n", modifierFlags: .command) }
+        XCTAssertTrue(list.staticTexts["Northstar Energy electricity statement November 2026"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertFalse(list.staticTexts["Awaiting review"].exists, "Compact display must persist after relaunch")
+        list.staticTexts["Northstar Energy electricity statement November 2026"].firstMatch.click()
+        XCTAssertTrue(app.buttons["Remove tag Keep my tag"].waitForExistence(timeout: 10))
+        app.buttons["approveInboxDocument"].click()
+        XCTAssertTrue(app.staticTexts["savedFilename"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["savedFilename"].value as? String, original)
+        XCTAssertTrue(app.staticTexts["Keep my tag"].exists)
+        XCTAssertFalse(app.textFields["newTagEntry"].exists)
+        app.buttons["section-Document Information"].click()
+        XCTAssertTrue(app.scrollViews["metadataInspector"].staticTexts["November 2026"].firstMatch.exists)
+        snapshot(app, "refinement-saved-information")
+        app.terminate()
+    }
+
+    // macOS XCTest may synthesize a click for an offscreen SwiftUI child without scrolling it.
+    // Scroll the actual inspector and verify geometry before interacting with newly expanded content.
+    @MainActor private func revealInspectorElement(_ element: XCUIElement, app: XCUIApplication) {
+        let scroll = app.scrollViews["metadataInspector"]
+        XCTAssertTrue(element.waitForExistence(timeout: 5))
+        for _ in 0..<12 {
+            let window = app.windows.firstMatch.frame
+            let footer = app.buttons["approveInboxDocument"]
+            let bottom = footer.exists ? footer.frame.minY - 18 : window.maxY - 60
+            let viewport = CGRect(x: window.minX, y: window.minY + 110, width: window.width, height: bottom - window.minY - 110)
+            let bounds = scroll.frame.intersection(viewport).insetBy(dx: 0, dy: 12)
+            let frame = element.frame
+            if frame.minY >= bounds.minY && frame.maxY <= bounds.maxY { return }
+            scroll.scroll(byDeltaX: 0, deltaY: frame.maxY > bounds.maxY ? -180 : 180)
+        }
+        XCTFail("Inspector element did not enter visible scroll area: \(element.identifier)")
     }
 
     @MainActor private func snapshot(_ app: XCUIApplication, _ name: String, window: XCUIElement? = nil) {

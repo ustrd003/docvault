@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current authorized work: V0.2 Increment 1 workspace only, against application baseline 367cc1d/documentation baseline 7c4c9fb. Implemented for visual review with build/regression evidence and actual screenshots in V02Increment1.md. Stop after local completion commit for visual review. Notebook creation/rename and all remaining increments require separate approval. Built-in naming remains frozen; permanent AI Configuration is retained for Increment 3.
+Current state: V0.2 Increment 1 visual/usability refinement implemented and automatically validated, awaiting Bill’s visual review after acceptance of engineering `f7c3bd4` and documentation `414b195`. Preserve later remote-access planning. Refine inspector, tags, list/date presentation and native accessibility without processing/storage/architecture changes. Actual validation and screenshots: [V02Increment1Refinement.md](V02Increment1Refinement.md). Commit locally without push and stop for visual review before Increment 2. Notebook creation/rename and AI instruction editing remain out of scope. Built-in naming remains frozen; permanent AI Configuration is retained for Increment 3.
 
 | Priority | Item | Status / gate |
 |---|---|---|

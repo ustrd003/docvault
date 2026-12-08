@@ -1,5 +1,13 @@
 # Changelog
 
+## V0.2 Increment 1 — focused visual/usability refinement
+
+- Prioritized review fields and grouped secondary inspector information into six disclosures; retained fixed approval/cancellation and read-only saved presentation.
+- Added editable wrapping tags with keyboard/mouse actions, persisted Detailed/Compact display and display-only extension visibility.
+- Added locale-aware partial-date presentation, descriptive toolbar labels and Cancelled recovery help; strengthened semantic heading/caption colors.
+- Added targeted presentation/native regression coverage and expanded raw light/dark accessibility observations. Validation: 101 package tests, 9 native UI methods (including six-state audit recording), 13 presentation checks and two targeted visual/preferences follow-ups passed. Actual screenshots, unresolved contrast observations and unverified accessibility checks: docs/V02Increment1Refinement.md.
+- Preserved processing/storage/approval architecture, built-in AI instructions and future remote-access planning. No Increment 2 work or push.
+
 ## Documentation — permanent future remote-access architecture
 
 - Recorded future native Mac/iPhone/iPad and read-only web clients, separate authorized users/Apple IDs and secure off-home-network access.
