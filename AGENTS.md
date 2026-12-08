@@ -1,8 +1,8 @@
 # DocVault development instructions
 
-Authoritative record: docs/Requirements.md, docs/ArchitectureDecisions.md and docs/Roadmap.md. Read these before changing scope. Update documentation and CHANGELOG.md with implementation milestones.
+Authoritative product record: docs/Requirements.md, docs/ArchitectureDecisions.md and docs/Roadmap.md. Consult relevant sections before changing scope; do not repeatedly read unrelated sources. The efficiency guidelines below supersede previous extensive testing, documentation and validation requirements, including the Increment 3 prompt. Apply them immediately to the current increment and all future work. Preserve completed implementation and valid evidence; do not restart completed work.
 
-Current state: V0.2 Increment 2 accepted at 69a48f0 / cc18411. User authorized Increment 3 — Editable AI Instructions only. Implemented eight native Settings editors, factory defaults, protected safeguards, private versioned configuration/revisions, atomic saves, capacity validation and pinned provenance/checkpoints. Package/existing native regressions and on-device comparison are complete; the new Settings end-to-end check and remaining captures are incomplete after automation failures. Further retries stopped under Bill’s testing-cost constraint; do not claim milestone acceptance. Preserve factory naming at 367cc1d and combined requests. Validate full package/native/presentation suites and actual on-device fictional experiments; capture actual Settings screenshots and document timings/request counts and all limitations. No personal library migration/configuration commits, cloud/dependencies, prompt testing/comparison/history/import/export UI, per-notebook preferences or Increment 4. Commit validated changes locally without push, then stop for review.
+Current state: V0.2 Increment 2 accepted at 69a48f0 / cc18411. User authorized Increment 3 — Editable AI Instructions only. Implemented eight native Settings editors, factory defaults, protected safeguards, private versioned configuration/revisions, atomic saves, capacity validation and pinned provenance/checkpoints. Package/existing native regressions and on-device comparison are complete; the new Settings end-to-end check and remaining captures are incomplete after automation failures. Further retries stopped under Bill’s testing-cost constraint; do not claim milestone acceptance. Preserve factory naming at 367cc1d and combined requests. No personal library migration/configuration commits, cloud/dependencies, prompt testing/comparison/history/import/export UI, per-notebook preferences or Increment 4. Commit validated changes locally without push, then stop for review.
 
 Permanent future remote access is documentation/planning only: see docs/RemoteAccess.md, Requirements FR-REMOTE-001–012 and ADRs 044–049. Preserve planned iCloud-primary portable authority, independent/offline Mac operation and future authenticated/authorized NAS/web/iOS compatibility. No remote implementation, speculative abstractions/dependencies, NAS/Docker/iCloud configuration or internet exposure is authorized in V0.2. Existing development/visual-review approval gates remain unchanged.
 
@@ -12,8 +12,36 @@ Approved: SwiftUI/AppKit, one Xcode project, one local Swift package (DocVaultCo
 
 Obtain approval before major architecture changes, software/dependency installation, production storage/scanner changes, destructive production operations or remote pushes. Do not install Ollama. Never submit personal or sensitive documents to external development services. Use synthetic/redacted fixtures only; supplied documents may still contain visible personal information, so keep actual content and derived results local and uncommitted. No production content, credentials, local libraries or caches in Git.
 
-Inspect before editing; preserve unrelated changes. Build/test meaningful changes, report actual results, update the backlog, and create meaningful local commits at validated milestones. No remote push is authorized. AI unavailability must not prevent navigation or manual workflows. Never silently discard/overwrite documents. Preserve original bytes and filenames in provenance.
+Inspect relevant code before editing and preserve unrelated changes. Use the focused implementation, validation and reporting approach below. No remote push is authorized. AI unavailability must not prevent navigation or manual workflows. Never silently discard/overwrite documents. Preserve original bytes and filenames in provenance.
 
 Production filesystem layout, rich-note format and shared iCloud architecture remain provisional. Notebook hierarchy is a fixture, never application configuration. Unknown stack contents are not empty stacks.
 
-Testing cost preference (Bill, December 7, 2026): use targeted checks during development. Run a full regression suite once at milestone closeout when required, then rerun only affected failures. Do not repeat full suites, inference comparisons or observational audits without a concrete unresolved reason. Reuse valid evidence and report unverified checks honestly.
+## Development efficiency and credit conservation
+
+- Focus on the requested functionality. Reuse existing components and tests wherever practical.
+- Avoid unnecessary refactoring, abstractions, exploratory work and repeated inspection of unrelated source or documentation.
+- Keep reasoning, progress updates and completion reports concise.
+
+## Focused testing
+
+- Perform one successful Debug build after implementation; documentation-only edits do not require an application build.
+- Run only tests relevant to modified functionality. Add focused tests for important new behavior and reuse existing coverage instead of duplicating it.
+- Use targeted native UI tests only when necessary. Do not automatically run complete package or native UI regression suites.
+- Do not repeat successful tests unless subsequent changes affect their results.
+- Run performance benchmarks only when changes materially affect performance. Do not repeat accessibility audits for every increment.
+- For AI changes, prefer deterministic tests and limit actual model validation to one or two representative documents. Avoid repeated expensive AI and OCR operations.
+- Reserve comprehensive regression testing for major release milestones, significant architectural changes or high-risk functionality.
+- Migration, synchronization, security, backup and recovery changes still require appropriate targeted safety validation.
+- If unusually extensive testing or investigation appears necessary, explain why and request approval before proceeding.
+- Reuse completed evidence. Never claim that unperformed tests passed; retain known limitations and incomplete checks honestly.
+
+## Documentation and completion
+
+- Update only documentation directly affected by the implementation; avoid duplicating information across documents.
+- Capture no more than one to three representative screenshots for significant UI changes. Do not create extensive galleries or separate validation reports unless requested.
+- Routine increments need no separate extensive completion report. Summarize functionality implemented, tests/results, known issues or limitations, important architectural decisions (if any), and the Git commit identifier.
+- Use a single local Git commit for implementation and documentation when practical. Do not push.
+
+## Essential safeguards
+
+Continue protecting original documents, approved metadata, user privacy and existing library contents. Preserve original integrity, manual approval, draft retention, on-device processing and manual workflows when AI is unavailable. These efficiency guidelines do not relax product scope or authorize Increment 4, migration, synchronization or remote implementation.
