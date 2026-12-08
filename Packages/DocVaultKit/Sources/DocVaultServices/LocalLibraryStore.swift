@@ -15,6 +15,7 @@ public struct DuplicateMatch: Identifiable, Equatable, Sendable {
 }
 
 public struct LibrarySnapshot: Sendable {
+    public let kind: LibraryStorageKind
     public let documents: [DocumentMetadata]
     public let warnings: [String]
     public let notebooks: [NotebookChoice]
@@ -46,19 +47,18 @@ public enum LibraryError: Error, LocalizedError, Equatable, Sendable {
     }
 }
 
-private struct LibraryManifest: Codable {
-    let schemaVersion: Int
-    let id: UUID
-    let purpose: String
-    let notebooks: [NotebookChoice]?
-}
+private typealias LibraryManifest = LibraryDescriptor
 
 enum SaveCheckpoint: Sendable { case beforePublication, afterPublication }
 
 /// Single-writer, local-test-only repository. JSON and original bytes are authoritative.
 public actor LocalLibraryStore {
     public nonisolated let root: URL
-    private var lockDescriptor: Int32
+    private var lockDescriptor: Int32 = -1
+    private var storageKind: LibraryStorageKind = .test
+    private var productionFiles: ProductionLibraryFiles?
+    private var localStateRoot: URL?
+    private var syncFingerprint = ""
     private var closed = false
     private var searchIndex: LocalSearchIndex?
     private var records: [UUID: DocumentMetadata] = [:]
@@ -78,13 +78,13 @@ public actor LocalLibraryStore {
     public static func open(at url: URL) async throws -> LocalLibraryStore {
         try await open(at: url, fault: nil)
     }
-    static func open(at url: URL, fault: (@Sendable (SaveCheckpoint) throws -> Void)?, notebookFault: (@Sendable () throws -> Void)? = nil, tagFault: (@Sendable (Int) throws -> Void)? = nil) async throws -> LocalLibraryStore {
-        let store = try LocalLibraryStore(root: url, fault: fault, notebookFault: notebookFault, tagFault: tagFault)
-        do { try await store.recover(); try await store.loadNotebookCatalog(); try await store.loadTagCatalog(); return store }
+    static func open(at url: URL, fault: (@Sendable (SaveCheckpoint) throws -> Void)?, notebookFault: (@Sendable () throws -> Void)? = nil, tagFault: (@Sendable (Int) throws -> Void)? = nil, localState: URL? = nil) async throws -> LocalLibraryStore {
+        let store = try LocalLibraryStore(root: url, fault: fault, notebookFault: notebookFault, tagFault: tagFault, localState:localState)
+        do { try await store.loadForOpen(); return store }
         catch { await store.close(); throw error }
     }
 
-    private init(root url: URL, fault: (@Sendable (SaveCheckpoint) throws -> Void)?, notebookFault: (@Sendable () throws -> Void)?, tagFault: (@Sendable (Int) throws -> Void)?) throws {
+    private init(root url: URL, fault: (@Sendable (SaveCheckpoint) throws -> Void)?, notebookFault: (@Sendable () throws -> Void)?, tagFault: (@Sendable (Int) throws -> Void)?, localState:URL? = nil) throws {
         let fm = FileManager.default
         if let attributes = try? fm.attributesOfItem(atPath: url.path), attributes[.type] as? FileAttributeType == .typeSymbolicLink {
             throw LibraryError.unsafePath
@@ -96,7 +96,17 @@ public actor LocalLibraryStore {
             guard names.isEmpty || names.contains("library.json") else { throw LibraryError.unsuitableRoot }
         }
         try fm.createDirectory(at: canonical, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let lockURL = canonical.appendingPathComponent(".writer.lock")
+        if fm.fileExists(atPath:canonical.appendingPathComponent("library.json").path) {
+            let descriptor = try LibraryStorageService.descriptor(at:canonical)
+            storageKind = descriptor.kind ?? .test
+            if storageKind.isProduction {
+                libraryID = descriptor.id
+                let fallback = fm.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("DocVault/LibraryDevices/\(descriptor.id)/\(ProductionLibraryFiles.hash(Data(ProductionLibraryFiles.canonicalPath(canonical).utf8)))")
+                let state = localState ?? fallback
+                productionFiles = try ProductionLibraryFiles(root:canonical,localState:state); localStateRoot = state
+            }
+        }
+        let lockURL = (localStateRoot ?? canonical).appendingPathComponent(".writer.lock")
         let descriptor = Darwin.open(lockURL.path, O_RDWR | O_CREAT | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw LibraryError.unsafePath }
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { Darwin.close(descriptor); throw LibraryError.alreadyOpen }
@@ -107,7 +117,7 @@ public actor LocalLibraryStore {
                 let values = try marker.resourceValues(forKeys: [.isSymbolicLinkKey])
                 guard values.isSymbolicLink != true else { throw LibraryError.unsafePath }
                 let manifest = try JSONDecoder().decode(LibraryManifest.self, from: Data(contentsOf: marker))
-                guard [1, 2, 3].contains(manifest.schemaVersion), manifest.purpose == "local-test-library" else { throw LibraryError.unsupportedLibrary }
+                guard ([1, 2, 3].contains(manifest.schemaVersion) && manifest.purpose == "local-test-library") || (manifest.schemaVersion == 4 && manifest.purpose == "production-library" && manifest.kind?.isProduction == true) else { throw LibraryError.unsupportedLibrary }
                 libraryID = manifest.id
                 notebooks = manifest.notebooks ?? []
             } else {
@@ -134,7 +144,13 @@ public actor LocalLibraryStore {
     public func close() {
         if !closed { searchIndex = nil; flock(lockDescriptor, LOCK_UN); Darwin.close(lockDescriptor); lockDescriptor = -1; closed = true }
     }
-    private func checkOpen() throws { if closed { throw LibraryError.closed } }
+    private func checkOpen() throws {
+        if closed { throw LibraryError.closed }
+        if productionFiles != nil {
+            let descriptor = try LibraryStorageService.descriptor(at:root)
+            guard descriptor.id == libraryID, descriptor.kind == storageKind else { throw LibraryStorageError.conflict("Library identity/type changed externally. Reopen the selected library before continuing.") }
+        }
+    }
 
     /// Checks every existing component; metadata cannot escape the root or redirect through symlinks.
     func safeURL(_ relative: String) throws -> URL {
@@ -151,10 +167,11 @@ public actor LocalLibraryStore {
     }
     private func directory(_ id: UUID, saved: Bool) throws -> URL { try safeURL("\(saved ? "documents" : "staging")/\(id.uuidString)") }
     private func base(_ record: DocumentMetadata) throws -> String { "\(record.status == .approved ? "documents" : "staging")/\(record.id.uuidString)" }
-    private func readRecord(_ path: String) throws -> DocumentMetadata { try MetadataCodec.decode(Data(contentsOf: safeURL(path))) }
+    private func readRecord(_ path: String) throws -> DocumentMetadata { try MetadataCodec.decode(readLibraryData(safeURL(path))) }
     private func writeRecord(_ record: DocumentMetadata, at path: String) throws {
         let url = try safeURL(path)
-        try MetadataCodec.encode(record).write(to: url, options: [.atomic])
+        let logical = path.hasPrefix("transactions/") ? "documents/\(record.id.uuidString)/metadata.json" : nil
+        try writeLibraryData(MetadataCodec.encode(record),to:url,logical:logical)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
     private func persistStaged(_ record: DocumentMetadata) throws {
@@ -169,14 +186,16 @@ public actor LocalLibraryStore {
         while let data = try file.read(upToCount: 1_048_576), !data.isEmpty { hash.update(data: data) }
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
-    private func verify(_ record: DocumentMetadata, prefix: String) throws -> URL {
+    private func verify(_ record: DocumentMetadata, prefix: String, includingCompanions:Bool = true) throws -> URL {
         let file = try safeURL("\(prefix)/\(record.storedFilePath)")
+        if productionFiles != nil { try ProductionLibraryFiles.available(file,current:false) }
         let size = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard size.isRegularFile == true, Int64(size.fileSize ?? -1) == record.fileSize,
               try Self.checksum(of: file) == record.sha256 else { throw LibraryError.integrityFailure }
-        if let preparation = record.preparation {
+        if includingCompanions, let preparation = record.preparation {
             guard preparation.schemaVersion == 1, !preparation.pages.isEmpty, !preparation.sources.isEmpty else { throw LibraryError.integrityFailure }
             for source in preparation.sources {
+                if productionFiles != nil { try ProductionLibraryFiles.available(safeURL("\(prefix)/\(source.archivePath)"),current:false) }
                 guard source.archivePath == "preparation-sources/\(source.id.uuidString).bin",
                       try Self.checksum(of:safeURL("\(prefix)/\(source.archivePath)")) == source.sha256 else { throw LibraryError.integrityFailure }
             }
@@ -188,17 +207,18 @@ public actor LocalLibraryStore {
 
     public func snapshot() throws -> LibrarySnapshot {
         try checkOpen()
-        return .init(documents: records.values.sorted { $0.importedAt > $1.importedAt }, warnings: warnings, notebooks: notebookCatalog.choices, libraryID: libraryID, notebookCatalog: notebookCatalog, tagCatalog: tagCatalog, tagRecoveryRequired: tagRecoveryRequired, notebookCatalogRevision: notebookCatalog.revision.id)
+        return .init(kind:storageKind,documents: records.values.sorted { $0.importedAt > $1.importedAt }, warnings: warnings, notebooks: notebookCatalog.choices, libraryID: libraryID, notebookCatalog: notebookCatalog, tagCatalog: tagCatalog, tagRecoveryRequired: tagRecoveryRequired, notebookCatalogRevision: notebookCatalog.revision.id)
     }
     private func loadNotebookCatalog() throws {
         let url = try safeURL("notebooks.json")
         if FileManager.default.fileExists(atPath: url.path) {
             let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
-            let catalog = try decoder.decode(NotebookCatalog.self, from: Data(contentsOf: url))
+            let catalog = try decoder.decode(NotebookCatalog.self, from: readLibraryData(url))
             try catalog.validate()
             if catalog.schemaVersion == 1 { try publishNotebookCatalog(catalog.upgraded()) }
             else { notebookCatalog = catalog }
         } else {
+            if productionFiles != nil { try? FileManager.default.startDownloadingUbiquitousItem(at:url); throw LibraryStorageError.pending("Notebook catalog is not downloaded.") }
             // One atomic publication, retaining the original manifest as the migration source.
             // Missing/unresolved document references are left untouched, never guessed from names.
             try publishNotebookCatalog(NotebookCatalog(legacy: notebooks))
@@ -209,7 +229,7 @@ public actor LocalLibraryStore {
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601; encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(catalog)
         try notebookFault?()
-        try data.write(to: safeURL("notebooks.json"), options: [.atomic])
+        try writeLibraryData(data,to:safeURL("notebooks.json"))
         notebookCatalog = catalog
     }
     @discardableResult public func createNotebook(name: String, id: UUID = UUID(), parentGroupID: UUID? = nil) throws -> NotebookChoice {
@@ -249,8 +269,8 @@ public actor LocalLibraryStore {
     }
     public func documentURL(_ id: UUID) throws -> URL {
         let record = try document(id)
-        try verifyMigrationFiles(record, prefix: base(record))
-        return try verify(record, prefix: base(record))
+        if productionFiles == nil { try verifyMigrationFiles(record, prefix: base(record)) }
+        return try verify(record, prefix: base(record),includingCompanions:productionFiles == nil)
     }
     public func extractedText(_ id: UUID) throws -> ExtractedPDF? {
         let record = try document(id)
@@ -260,6 +280,7 @@ public actor LocalLibraryStore {
     private func readExtraction(_ record: DocumentMetadata, prefix: String) throws -> ExtractedPDF? {
         guard let path = record.extractedTextPath else { return nil }
         let url = try safeURL("\(prefix)/\(path)")
+        if productionFiles != nil { try ProductionLibraryFiles.available(url,current:false) }
         guard let hash = record.extractedTextSHA256, try Self.checksum(of: url) == hash else { throw LibraryError.integrityFailure }
         let extraction = try ExtractionCodec.decode(Data(contentsOf: url))
         if extraction.schemaVersion == 2 {
@@ -346,6 +367,7 @@ public actor LocalLibraryStore {
         guard [.readyForAnalysis, .awaitingReview, .failed].contains(record.status) || saved else { throw LibraryError.invalidState }
         guard records[id]?.migration == nil, record.sourceFormat == "pdf" else { throw LibraryError.invalidState }
         _ = try documentURL(id)
+        record.processingDeviceID = productionFiles?.deviceIdentifier
         if saved { savedExtractionIDs.insert(id) } else { record.status = .processing }
         if let configuration { record.extractionConfiguration = configuration }
         if let summary = record.extractionSummary { record.extractionSummary = summary.replacingStatus(.processing) }
@@ -454,6 +476,7 @@ public actor LocalLibraryStore {
         let record = try document(id)
         guard let path = record.analysisPath, let hash = record.analysisSHA256 else { return nil }
         let url = try safeURL("\(base(record))/\(path)")
+        if productionFiles != nil { try ProductionLibraryFiles.available(url,current:false) }
         guard try Self.checksum(of: url) == hash else { throw LibraryError.integrityFailure }
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
         let run = try decoder.decode(AnalysisRun.self, from: Data(contentsOf: url))
@@ -521,10 +544,11 @@ public actor LocalLibraryStore {
         record.reviewWarnings = [code == "ocr-required" ? "Some pages have no usable extracted text. Retry in Automatic or Force OCR, or file manually." : "Processing failed. Retry or file manually; the staged original is preserved."]
         record.recordRevision(); try persistProcessingRecord(record)
     }
-    public func saveDraft(_ id: UUID, draft: FilingMetadata) throws {
+    public func saveDraft(_ id: UUID, draft: FilingMetadata, expectedRevision:UUID? = nil) throws {
         try requireTagReady()
         var record = try document(id)
         guard ![.approved, .cancelled, .processing].contains(record.status) else { throw LibraryError.invalidState }
+        if let expectedRevision, expectedRevision != record.revision.id { throw LibraryError.staleRevision }
         record.reviewDraft = try bindTagFields(draft, create: false); record.recordRevision(); try persistStaged(record)
     }
     public func cancel(_ id: UUID) throws {
@@ -590,9 +614,14 @@ public actor LocalLibraryStore {
         _ = try verify(record, prefix: transactionPrefix)
         try writeRecord(record, at: "\(transactionPrefix)/metadata.json")
         try fault?(.beforePublication)
-        try FileManager.default.moveItem(at: transaction, to: destination)
+        do { try FileManager.default.moveItem(at:transaction,to:destination) }
+        catch {
+            let published = try? readRecord("documents/\(id.uuidString)/metadata.json")
+            guard published?.revision.id == record.revision.id, published?.sha256 == record.sha256 else { throw error }
+        }
         try fault?(.afterPublication)
         records[id] = record
+        if let productionFiles { _ = try productionFiles.read(destination.appendingPathComponent("metadata.json")) }
         // Keep the staged original as a recoverable copy. Canonical approved metadata lives under documents/.
         var staged = record; staged.storedFilePath = record.sourceFormat == "txt" ? "original.txt" : "original.pdf"
         do { try writeRecord(staged, at: "staging/\(id.uuidString)/metadata.json") }
@@ -693,7 +722,7 @@ extension LocalLibraryStore {
     private func tagDecoder() -> JSONDecoder { let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601; return decoder }
     private func publishTagCatalog(_ catalog: TagCatalog) throws {
         try catalog.validate()
-        try tagEncoder().encode(catalog).write(to: safeURL("tags.json"), options: .atomic)
+        try writeLibraryData(tagEncoder().encode(catalog),to:safeURL("tags.json"))
         tagCatalog = catalog
     }
     private func markTagAwareLibrary() throws {
@@ -710,11 +739,14 @@ extension LocalLibraryStore {
         return value
     }
     private func loadTagCatalog() throws {
+        tagRecoveryRequired = false
         let path = try safeURL("tags.json"), journal = try safeURL("tag-operation.json")
         let exists = FileManager.default.fileExists(atPath: path.path)
-        if exists { tagCatalog = try tagDecoder().decode(TagCatalog.self, from: Data(contentsOf: path)); try tagCatalog.validate() }
+        if !exists, productionFiles != nil { try? FileManager.default.startDownloadingUbiquitousItem(at:path); throw LibraryStorageError.pending("Tag catalog is not downloaded.") }
+        if exists { tagCatalog = try tagDecoder().decode(TagCatalog.self, from: readLibraryData(path)); try tagCatalog.validate() }
         if FileManager.default.fileExists(atPath: journal.path) {
             tagRecoveryRequired = true
+            if productionFiles != nil { warnings.append("An unfinished tag operation is retained. Resume explicitly only after synchronization/conflict review."); return }
             let result = try resumeTagChanges()
             if result.pendingRecovery { warnings.append(result.message); return }
         }
@@ -814,7 +846,7 @@ extension LocalLibraryStore {
     }
     private func startTagChanges(_ plan: TagJournal) throws -> TagMutationReport {
         try plan.before.validate(); try plan.after.validate()
-        try tagEncoder().encode(plan).write(to: safeURL("tag-operation.json"), options: .atomic)
+        try writeLibraryData(tagEncoder().encode(plan),to:safeURL("tag-operation.json"))
         tagRecoveryRequired = true
         do { try tagFault?(0); return try applyTagJournal(plan) }
         catch { return tagProgress(plan) }
@@ -860,7 +892,7 @@ extension LocalLibraryStore {
         try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let archive = try safeURL("tag-history/" + plan.id.uuidString + ".json")
         if !FileManager.default.fileExists(atPath: archive.path) { try tagEncoder().encode(plan).write(to: archive, options: [.withoutOverwriting]) }
-        try FileManager.default.removeItem(at: safeURL("tag-operation.json"))
+        if let productionFiles { try productionFiles.remove(safeURL("tag-operation.json")) } else { try FileManager.default.removeItem(at:safeURL("tag-operation.json")) }
         tagRecoveryRequired = false
         warnings.removeAll { $0.hasPrefix("Tag operation interrupted:") }
         return .init(operationID: plan.id, completed: plan.changes.count, requested: plan.requested, failed: plan.failed, pendingRecovery: false)
@@ -902,11 +934,12 @@ extension LocalLibraryStore {
     }
     private func requireMigrationTestRoot() throws {
         try checkOpen(); try requireTagReady()
+        guard storageKind == .test else { throw LibraryError.unsuitableRoot }
         guard root.deletingLastPathComponent().lastPathComponent == "MigrationTestLibraries", UUID(uuidString: root.lastPathComponent) != nil,
               try JSONDecoder().decode(UUID.self, from: Data(contentsOf: safeURL("migration-test.json"))) == libraryID else { throw LibraryError.unsuitableRoot }
     }
     private func migrationWrite(_ data: Data, to url: URL) throws {
-        try data.write(to: url, options: .atomic)
+        if let productionFiles, url.path.hasPrefix(root.path+"/") { try productionFiles.write(data,to:url) } else { try data.write(to:url,options:.atomic) }
         let file = try FileHandle(forWritingTo: url); defer { try? file.close() }; try file.synchronize()
         try syncMigrationDirectory(url.deletingLastPathComponent())
     }
@@ -1094,6 +1127,7 @@ extension LocalLibraryStore {
         }
         for file in migration.files {
             let url = try safeURL("\(prefix)/\(file.path)")
+            if productionFiles != nil { try ProductionLibraryFiles.available(url,current:false) }
             guard Int64(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1) == file.bytes, try Self.checksum(of: url) == file.sha256 else { throw LibraryError.integrityFailure }
         }
     }
@@ -1238,7 +1272,7 @@ extension LocalLibraryStore {
 extension LocalLibraryStore {
     public func loadFolderCaptureState() throws -> FolderCaptureState {
         try checkOpen()
-        let url = try safeURL("capture/state.json")
+        let url = try localStateRoot?.appendingPathComponent("capture/state.json") ?? safeURL("capture/state.json")
         guard FileManager.default.fileExists(atPath: url.path) else { return .init(libraryID: libraryID) }
         let state = try tagDecoder().decode(FolderCaptureState.self, from: Data(contentsOf: url))
         guard state.schemaVersion == 1, state.revision > 0, state.libraryID == libraryID,
@@ -1250,8 +1284,9 @@ extension LocalLibraryStore {
     public func saveFolderCaptureState(_ state: FolderCaptureState) throws {
         try checkOpen(); guard state.schemaVersion == 1, state.libraryID == libraryID, state.revision > 0 else { throw LibraryError.staleRevision }
         guard state.revision > persistedCaptureRevision else { return }
-        try FileManager.default.createDirectory(at: safeURL("capture"), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try migrationWrite(tagEncoder().encode(state), to: safeURL("capture/state.json")); persistedCaptureRevision = state.revision
+        let directory = try localStateRoot?.appendingPathComponent("capture") ?? safeURL("capture")
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        try migrationWrite(tagEncoder().encode(state), to:directory.appendingPathComponent("state.json")); persistedCaptureRevision = state.revision
     }
     /// Verify/synchronize a copy before capture history can acknowledge it or move its source.
     public func verifyCapturedDocument(_ id: UUID, expectedSHA256: String) throws -> DocumentMetadata {
@@ -1314,6 +1349,7 @@ public extension LocalLibraryStore {
         if record.note != nil { return .init(runs:[.init(try readNoteBody(record,prefix:prefix).text)]) }
         guard let source = record.migration?.files.first(where:{ $0.path == "content.enml" }) else { throw LibraryError.invalidState }
         let url = try safeURL("\(prefix)/content.enml")
+        if productionFiles != nil { try ProductionLibraryFiles.available(url,current:false) }
         guard try Self.checksum(of:url) == source.sha256 else { throw LibraryError.integrityFailure }
         return SafeNoteReader.readENML(try String(contentsOf:url,encoding:.utf8))
     }
@@ -1344,6 +1380,7 @@ public extension LocalLibraryStore {
         let record = try document(id)
         guard let resources = record.migration?.resources, resources.indices.contains(index), let file = resources[index].file else { throw LibraryError.missingDocument }
         let url = try safeURL("\(base(record))/\(file.path)")
+        if productionFiles != nil { try ProductionLibraryFiles.available(url,current:false) }
         guard try Self.checksum(of:url) == file.sha256, Int64(try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? -1) == file.bytes else { throw LibraryError.integrityFailure }
         return url
     }
@@ -1360,8 +1397,9 @@ public extension LocalLibraryStore {
     }
     func synchronizeSearchIndex(rebuild:Bool = false) throws {
         try checkOpen()
-        try FileManager.default.createDirectory(at:safeURL("cache"),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-        let url = try safeURL("cache/search.sqlite")
+        let cache = try localStateRoot?.appendingPathComponent("cache") ?? safeURL("cache")
+        try FileManager.default.createDirectory(at:cache,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        let url = cache.appendingPathComponent("search.sqlite")
         if rebuild { searchIndex = nil; if FileManager.default.fileExists(atPath:url.path) { try FileManager.default.removeItem(at:url) } }
         if searchIndex == nil { searchIndex = try LocalSearchIndex(url:url) }
         guard let index = searchIndex else { throw LibraryError.invalidState }
@@ -1405,6 +1443,7 @@ private extension LocalLibraryStore {
     func readNoteBody(_ record:DocumentMetadata,prefix:String) throws -> NoteBodyFile {
         guard let reference = record.note, reference.schemaVersion == 1, reference.path == "notes/\(reference.id.uuidString).json" else { throw LibraryError.invalidState }
         let url = try safeURL("\(prefix)/\(reference.path)")
+        if productionFiles != nil { try ProductionLibraryFiles.available(url,current:false) }
         guard try Self.checksum(of:url) == reference.sha256 else { throw LibraryError.integrityFailure }
         let body = try tagDecoder().decode(NoteBodyFile.self,from:Data(contentsOf:url))
         guard body.schemaVersion == 1, body.id == reference.id, body.parentID == reference.parentID else { throw LibraryError.integrityFailure }; return body
@@ -1416,5 +1455,114 @@ private extension LocalLibraryStore {
         try data.write(to:url,options:.withoutOverwriting)
         let handle = try FileHandle(forWritingTo:url); try handle.synchronize(); try handle.close()
         return .init(id:id,parentID:parent,path:path,sha256:try Self.checksum(of:url))
+    }
+}
+
+public extension LocalLibraryStore {
+    static func openProduction(at root:URL,localState:URL? = nil) async throws -> LocalLibraryStore {
+        guard try LibraryStorageService.descriptor(at:root).kind?.isProduction == true else { throw LibraryStorageError.invalid("Choose a production DocVault library. Test and demonstration libraries remain separate.") }
+        return try await open(at:root,fault:nil,localState:localState)
+    }
+    /// Read-only rescan: never marks another Mac’s active jobs failed or resolves a synchronized conflict.
+    func reloadSynchronizedChanges(adoptForWriting:Bool = false) throws -> Bool {
+        guard let productionFiles else { return false }
+        try checkOpen()
+        try productionFiles.checkConflicts()
+        let fingerprint = try productionFiles.fingerprint()
+        guard fingerprint != syncFingerprint || adoptForWriting else { return false }
+        if adoptForWriting { try productionFiles.seed() }; verifiedMigrationArchives = []
+        try loadProductionRecords(); try loadNotebookCatalog(); try loadTagCatalog()
+        syncFingerprint = try productionFiles.fingerprint(); return true
+    }
+    func backup(to destination:URL,progress:@Sendable(String)->Void = { _ in }) throws -> URL {
+        try checkOpen()
+        guard !records.values.contains(where:{ $0.status == .processing || $0.status == .pendingImport }), !tagRecoveryRequired else { throw LibraryStorageError.pending("Finish active processing or recover interrupted operations before backup.") }
+        try productionFiles?.checkConflicts()
+        for record in records.values { _ = try documentURL(record.id) }
+        return try LibraryBackupService.create(source:root,destination:destination,progress:progress)
+    }
+    func copyTestLibrary(toNewProduction target:URL,kind:LibraryStorageKind) throws -> URL {
+        guard storageKind == .test else { throw LibraryStorageError.invalid("Only an explicitly selected test library can be transferred by this action.") }
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("DocVault-Transfer-\(UUID())")
+        try FileManager.default.createDirectory(at:temporary,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        defer { try? FileManager.default.removeItem(at:temporary) }
+        let snapshot = try backup(to:temporary)
+        return try LibraryBackupService.restore(snapshot,toNewLibrary:target,kind:kind,newIdentity:true)
+    }
+    func localDeviceStateURL() -> URL? { localStateRoot }
+}
+private extension LocalLibraryStore {
+    func readLibraryData(_ url:URL) throws -> Data { if let productionFiles { return try productionFiles.read(url) }; return try Data(contentsOf:url) }
+    func writeLibraryData(_ data:Data,to url:URL,logical:String? = nil) throws {
+        if let productionFiles { try productionFiles.write(data,to:url,logicalPath:logical) } else { try data.write(to:url,options:.atomic) }
+    }
+    func loadForOpen() throws {
+        if let productionFiles {
+            try productionFiles.seed()
+            let recovery = try recoverProductionPublications()
+            try loadProductionRecords(recoverOwnedJobs:true); try loadNotebookCatalog(); try loadTagCatalog(); warnings += recovery
+            syncFingerprint = try productionFiles.fingerprint()
+            do { try productionFiles.checkConflicts() } catch { warnings.append(error.localizedDescription) }
+        } else { try recover(); try loadNotebookCatalog(); try loadTagCatalog() }
+    }
+    func loadProductionRecords(recoverOwnedJobs:Bool = false) throws {
+        var loaded = records, notices:[String] = []
+        for directory in ["documents","staging"] {
+            for name in try entries(directory) {
+                guard let id = UUID(uuidString:name) else { notices.append("Unknown library directory retained."); continue }
+                let prefix = "\(directory)/\(name)"
+                if directory == "staging", loaded[id]?.status == .approved { continue }
+                do {
+                    var record = try readRecord("\(prefix)/metadata.json")
+                    guard record.id == id else { throw LibraryError.integrityFailure }
+                    _ = try verify(record,prefix:prefix,includingCompanions:false)
+                    if recoverOwnedJobs, record.processingDeviceID == productionFiles?.deviceIdentifier,
+                       record.status == .processing || record.extractionSummary?.status == .processing {
+                        var recovered = record
+                        if recovered.status == .processing { recovered.status = .readyForAnalysis }
+                        recovered.extractionSummary = recovered.extractionSummary?.replacingStatus(.partial)
+                        recovered.processingDeviceID = nil; recovered.reviewWarnings.append("Interrupted processing on this Mac was retained. Reanalyze explicitly; no automatic model request was repeated.")
+                        recovered.recordRevision()
+                        do { try writeRecord(recovered,at:"\(prefix)/metadata.json"); record = recovered } catch { notices.append(error.localizedDescription) }
+                    }
+                    loaded[id] = record
+                } catch { notices.append("\(id.uuidString.prefix(8)): waiting for coherent downloaded files or integrity/conflict review. Last verified state, if available, is retained. \(error.localizedDescription)") }
+            }
+        }
+        if !(try entries("transactions")).isEmpty { notices.append("Unpublished save transactions are retained. Do not remove them; back up before recovery. Another Mac may still be publishing.") }
+        records = loaded; warnings = notices
+    }
+}
+
+private extension LocalLibraryStore {
+    /// A fully verified publication already carries explicit approval. Completing that identical
+    /// transaction is idempotent; stale or incomplete approvals remain untouched for recovery.
+    func recoverProductionPublications() throws -> [String] {
+        var result:[String] = []
+        for name in try entries("transactions") {
+            guard UUID(uuidString:name) != nil else { continue }
+            let prefix = "transactions/\(name)"
+            do {
+                try productionFiles?.checkConflicts()
+                let record = try readRecord("\(prefix)/metadata.json")
+                guard record.status == .approved, record.approved?.filename == record.storedFilePath else { throw LibraryError.invalidState }
+                _ = try verify(record,prefix:prefix)
+                let stagedURL = try safeURL("staging/\(record.id)/metadata.json")
+                try ProductionLibraryFiles.available(stagedURL,current:true)
+                let staged = try readRecord("staging/\(record.id)/metadata.json")
+                guard staged.sha256 == record.sha256, staged.revision.id == record.revision.parentID else { throw LibraryError.staleRevision }
+                let target = try directory(record.id,saved:true)
+                guard !FileManager.default.fileExists(atPath:target.path) else { continue }
+                var coordination:NSError?, failure:Error?
+                NSFileCoordinator().coordinate(writingItemAt:root,options:.forMerging,error:&coordination) { _ in
+                    do { guard !FileManager.default.fileExists(atPath:target.path) else { throw LibraryError.destinationExists }; try FileManager.default.moveItem(at:self.root.appendingPathComponent(prefix),to:target) }
+                    catch { failure = error }
+                }
+                if let coordination { throw coordination }; if let failure { throw failure }
+                if let productionFiles { _ = try productionFiles.read(target.appendingPathComponent("metadata.json")) }
+                result.append("Completed a verified interrupted approval for \(record.id.uuidString.prefix(8)); original bytes were preserved.")
+            } catch { result.append("Unpublished transaction retained: \(error.localizedDescription)") }
+        }
+        return result
     }
 }

@@ -1,0 +1,154 @@
+import Foundation
+import CryptoKit
+import Darwin
+import DocVaultCore
+
+struct LibraryRevisionCopy: Codable {
+    var schemaVersion = 1
+    let id:UUID, device:UUID, path:String, parent:String, sha256:String, data:Data
+}
+/// Synchronous file-coordination callbacks; each instance is confined to one library actor/operation.
+final class ProductionLibraryFiles {
+    let root:URL, localState:URL
+    private let device:UUID
+    var deviceIdentifier:UUID { device }
+    private var known:[String:String] = [:]
+    private var journalCache:[String:LibraryRevisionCopy] = [:]
+    init(root:URL,localState:URL) throws {
+        self.root = root; self.localState = localState
+        guard !Self.canonicalPath(localState).hasPrefix(Self.canonicalPath(root)+"/"), Self.canonicalPath(localState) != Self.canonicalPath(root) else { throw LibraryStorageError.invalid("Device state must remain outside the shared library.") }
+        try FileManager.default.createDirectory(at:localState,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        let marker = localState.appendingPathComponent("device.json")
+        if FileManager.default.fileExists(atPath:marker.path) { device = try JSONDecoder().decode(UUID.self,from:Data(contentsOf:marker)) }
+        else { let id = UUID(); try JSONEncoder().encode(id).write(to:marker,options:.withoutOverwriting); device = id }
+    }
+    static func canonicalPath(_ url:URL) -> String {
+        var existing = url.standardizedFileURL, tail:[String] = []
+        while true {
+            if let pointer = realpath(existing.path,nil) {
+                let path = String(cString:pointer); free(pointer)
+                return tail.reduce(path) { ($0 as NSString).appendingPathComponent($1) }
+            }
+            if existing.path == "/" { return url.standardizedFileURL.path }
+            tail.insert(existing.lastPathComponent,at:0); existing.deleteLastPathComponent()
+        }
+    }
+    static func relativePath(_ url:URL,under root:URL) throws -> String {
+        let base = canonicalPath(root), path = canonicalPath(url)
+        guard path.hasPrefix(base+"/") else { throw LibraryError.unsafePath }
+        return String(path.dropFirst(base.count+1))
+    }
+    static func safe(_ relative:String,under root:URL) throws -> URL {
+        let parts = relative.split(separator:"/",omittingEmptySubsequences:false)
+        guard !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\\") && !$0.contains(":") && !$0.contains("\0") }) else { throw LibraryError.unsafePath }
+        var url = root
+        for part in parts { url.appendPathComponent(String(part)); if (try? url.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink) == true { throw LibraryError.unsafePath } }
+        return url
+    }
+    static func hash(_ data:Data) -> String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }
+    static func available(_ url:URL,current:Bool) throws {
+        var fresh = url; fresh.removeAllCachedResourceValues()
+        let values = try fresh.resourceValues(forKeys:[.isUbiquitousItemKey,.ubiquitousItemDownloadingStatusKey,.ubiquitousItemIsDownloadingKey,.ubiquitousItemIsUploadingKey,.ubiquitousItemHasUnresolvedConflictsKey])
+        if values.ubiquitousItemHasUnresolvedConflicts == true || !(NSFileVersion.unresolvedConflictVersionsOfItem(at:url) ?? []).isEmpty { throw LibraryStorageError.conflict(url.lastPathComponent) }
+        if values.isUbiquitousItem == true {
+            let local = values.ubiquitousItemDownloadingStatus == .current || (!current && values.ubiquitousItemDownloadingStatus == .downloaded)
+            guard local, values.ubiquitousItemIsDownloading != true else {
+                try? FileManager.default.startDownloadingUbiquitousItem(at:url)
+                throw LibraryStorageError.pending("\(url.lastPathComponent) is not yet a complete \(current ? "current" : "downloaded") local file. Retry when iCloud is available.")
+            }
+        }
+    }
+    static func coordinatedRead(_ url:URL) throws -> Data {
+        try available(url,current:false)
+        var coordination:NSError?, result:Result<Data,Error>?
+        NSFileCoordinator().coordinate(readingItemAt:url,options:.withoutChanges,error:&coordination) { coordinated in result = Result { try Data(contentsOf:coordinated) } }
+        if let coordination { throw coordination }; guard let result else { throw LibraryError.invalidState }; return try result.get()
+    }
+    func read(_ url:URL) throws -> Data {
+        let data = try Self.coordinatedRead(url), path = try relative(url)
+        if known[path] == nil { known[path] = Self.hash(data) }; return data
+    }
+    func seed() throws {
+        known = [:]
+        for url in try metadataFiles() { _ = try? read(url) }
+    }
+    private func relative(_ url:URL) throws -> String { try Self.relativePath(url,under:root) }
+    private func metadataFiles() throws -> [URL] {
+        let all = try LibraryBackupService.files(in:root,requireCurrent:false)
+        return try all.filter { url in let path = try relative(url); return url.lastPathComponent == "metadata.json" || ["library.json","notebooks.json","tags.json","tag-operation.json"].contains(path) }
+    }
+    func fingerprint() throws -> String {
+        let urls = try LibraryBackupService.files(in:root,requireCurrent:false)
+        let values = try urls.sorted(by:{ $0.path < $1.path }).map { url -> String in
+            let a = try url.resourceValues(forKeys:[.contentModificationDateKey,.fileSizeKey,.ubiquitousItemDownloadingStatusKey,.ubiquitousItemIsDownloadingKey,.ubiquitousItemIsUploadingKey,.ubiquitousItemHasUnresolvedConflictsKey])
+            return try relative(url)+":\(a.fileSize ?? -1):\(a.contentModificationDate?.timeIntervalSince1970 ?? 0):\(String(describing:a.ubiquitousItemDownloadingStatus)):\(a.ubiquitousItemIsDownloading ?? false):\(a.ubiquitousItemIsUploading ?? false):\(a.ubiquitousItemHasUnresolvedConflicts ?? false)"
+        }
+        return Self.hash(Data(values.joined(separator:"\n").utf8))
+    }
+    private func journalFiles() throws -> [URL] {
+        let folder = root.appendingPathComponent("revisions")
+        guard FileManager.default.fileExists(atPath:folder.path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil).filter { $0.pathExtension == "json" }
+    }
+    func checkConflicts() throws {
+        var heads:[String:String] = [:]
+        for url in try journalFiles() {
+            try Self.available(url,current:false)
+            let entry:LibraryRevisionCopy
+            if let cached = journalCache[url.lastPathComponent] { entry = cached }
+            else {
+                entry = try JSONDecoder().decode(LibraryRevisionCopy.self,from:Self.coordinatedRead(url))
+                guard entry.schemaVersion == 1, Self.hash(entry.data) == entry.sha256 else { throw LibraryError.integrityFailure }
+                _ = try Self.safe(entry.path,under:root); journalCache[url.lastPathComponent] = entry
+            }
+            // Operational plan lifecycles may legitimately delete/recreate this one path.
+            // Its snapshots stay retained; authoritative document/catalog branches are checked normally.
+            if entry.path == "tag-operation.json" { continue }
+            let parent = entry.path+":"+entry.parent
+            if let prior = heads[parent], prior != entry.sha256 { throw LibraryStorageError.conflict("Divergent revisions for \(entry.path). Both versions remain in revisions; resolve with verified copies before further editing.") }
+            heads[parent] = entry.sha256
+        }
+    }
+    func remove(_ url:URL) throws {
+        try checkConflicts()
+        let path = try relative(url), expected = known[path] ?? "missing"
+        var coordination:NSError?, failure:Error?
+        NSFileCoordinator().coordinate(writingItemAt:url,options:.forDeleting,error:&coordination) { target in
+            do {
+                let exists = FileManager.default.fileExists(atPath:target.path)
+                if exists { try Self.available(target,current:true) }
+                let actual = exists ? Self.hash(try Data(contentsOf:target)) : "missing"
+                guard actual == expected else { throw LibraryStorageError.conflict("A newer operation plan was retained; deletion refused.") }
+                if exists { try FileManager.default.removeItem(at:target) }; known[path] = nil
+            } catch { failure = error }
+        }
+        if let coordination { throw coordination }; if let failure { throw failure }
+    }
+    func write(_ data:Data,to url:URL,logicalPath:String? = nil) throws {
+        try checkConflicts()
+        let path = try relative(url), expected = known[path] ?? "missing", hash = Self.hash(data)
+        var coordination:NSError?, failure:Error?
+        NSFileCoordinator().coordinate(writingItemAt:url,options:.forReplacing,error:&coordination) { target in
+            do {
+                let exists = FileManager.default.fileExists(atPath:target.path)
+                if exists { try Self.available(target,current:true) }
+                let actual = exists ? try Self.hash(Data(contentsOf:target)) : "missing"
+                guard actual == expected else {
+                    let retained = localState.appendingPathComponent("conflicts",isDirectory:true)
+                    try FileManager.default.createDirectory(at:retained,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+                    try data.write(to:retained.appendingPathComponent("\(UUID()).json"),options:.withoutOverwriting)
+                    throw LibraryStorageError.conflict("\(path) changed since it was loaded. Your attempted revision is retained in this Mac’s private conflict folder.")
+                }
+                if actual == hash { return }
+                let revision = LibraryRevisionCopy(id:UUID(),device:device,path:logicalPath ?? path,parent:logicalPath.map { known[$0] ?? "missing" } ?? actual,sha256:hash,data:data)
+                let folder = try Self.safe("revisions",under:root)
+                try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+                try JSONEncoder().encode(revision).write(to:folder.appendingPathComponent("\(revision.id).json"),options:.withoutOverwriting)
+                try data.write(to:target,options:.atomic)
+                let handle = try FileHandle(forWritingTo:target); try handle.synchronize(); try handle.close()
+                known[path] = hash
+            } catch { failure = error }
+        }
+        if let coordination { throw coordination }; if let failure { throw failure }
+    }
+}

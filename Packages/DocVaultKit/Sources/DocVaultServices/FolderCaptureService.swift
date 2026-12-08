@@ -9,6 +9,7 @@ public actor FolderCaptureService {
     private var observations: [UUID:Date] = [:]
     private var downloadAttempts: [URL:Date] = [:]
     private let availability: any CaptureAvailabilityChecking
+    private var stopped = false
     private var scanning = false, saved: Data?
     private var processingTask: Task<Void,Never>?
     private let stableInterval: TimeInterval
@@ -132,7 +133,7 @@ public actor FolderCaptureService {
     }
     private func folderActive(_ id:UUID) -> Bool { state.folders.contains { $0.id == id && $0.enabled && !$0.paused } }
     @discardableResult public func scan(now:Date = Date(),forceVerification:Bool = false) async throws -> Bool {
-        guard !scanning else { return false }; scanning = true; defer { scanning = false }
+        guard !stopped, !scanning else { return false }; scanning = true; defer { scanning = false }
         var imported = false
         for folder in state.folders where folder.enabled && !folder.paused {
             do {
@@ -286,10 +287,12 @@ public actor FolderCaptureService {
     private func runAutomaticProcessing() async {
         defer { processingTask = nil }
         for index in state.history.indices where state.history[index].state == "captured" && state.history[index].processing == "pending" && folderActive(state.history[index].folderID) {
+            guard !stopped else { break }
             do { try await processCaptured(index:index,now:Date()) }
             catch { state.history[index].processing = "failed"; state.history[index].message = "Capture retained; optional processing could not finish. Use Inbox manually."; try? await save(); changed() }
         }
     }
+    public func shutdown() async { stopped = true; await processingTask?.value }
     func waitForAutomaticProcessing() async { await processingTask?.value }
 
 }

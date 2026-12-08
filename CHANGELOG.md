@@ -1,5 +1,11 @@
 # Changelog
 
+## Accelerated Version 1 — Package 2
+
+- Add explicit private/shared production library selection, persistent scoped access, device-local indexes/capture state, coordinated revisions and conflict warnings.
+- Add verified versioned backups, separate-library restore and explicit whole-test-library transfer. Preserve originals and recover interrupted local work.
+- Focused synthetic storage tests and Debug build; actual iCloud, separate Apple IDs, NAS and Settings interaction remain manual. See docs/ProductionStorage.md.
+
 ## Accelerated Version 1 — Package 1
 
 - Add local incremental/rebuildable SQLite FTS5 search across filenames, titles, tags, metadata, extracted/native PDF text and note content.

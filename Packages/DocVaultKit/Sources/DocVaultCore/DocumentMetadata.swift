@@ -148,6 +148,7 @@ public struct DocumentMetadata: Identifiable, Codable, Equatable, Sendable {
     public var failureCode: String?
     public var aiTagCatalogRevision: UUID?
     public var aiInstructions: AIInstructionProvenance?
+    public var processingDeviceID: UUID?
     public var processingDiagnostic: ProcessingDiagnostic?
     public var note: NoteContentReference?
     public var preparation: PDFPreparationProvenance?

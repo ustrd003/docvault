@@ -168,3 +168,9 @@ These decisions clarify future architectural compatibility only; they do not aut
 | ADR | Status | Decision and trade-off |
 |---|---|---|
 | 072 | Implemented for review | Use system SQLite FTS5 as a rebuildable local derived index, reconciled from portable records/text; no new external dependency or storage authority. Render ENML through an XML-to-native-formatting allowlist, never a web view. Basic edits append verified plain-text revisions while immutable ENML/originals/attachments and approved metadata stay intact. Attachment views/opens use verified copies. Rich editing and UI polish defer to Version 2; production storage/sync/backup and migration/release remain Package 2/3 gates. |
+
+## Accelerated Version 1 — Package 2
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 073 | Implemented for review | Schema-4 library descriptors distinguish test/private/shared authority. Keep device state and FTS outside production roots; use file coordination, optimistic checksum baselines and immutable revision receipts. Detect replicated branches without automatic merging; OS/Finder grants sharing, labels do not. Backups copy verified portable authority into independent immutable versions; restore publishes only a new library. See ProductionStorage.md for limitations and recovery semantics. |

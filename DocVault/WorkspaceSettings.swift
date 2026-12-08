@@ -44,11 +44,10 @@ struct WorkspaceSettings: View {
                     }.pickerStyle(.segmented).accessibilityIdentifier("appearanceSetting")
                     Text("Applies to DocVault windows. PDF page colors remain as authored.").foregroundStyle(.primary)
                 case "Library":
-                    LabeledContent("Storage", value: "Local Test Library")
-                    Text(model.rootPath).font(.caption).textSelection(.enabled).accessibilityIdentifier("testLibraryPath")
-                    Text("Isolated local storage outside Git and iCloud. Originals are copied and never rewritten.").foregroundStyle(.primary)
-                    Button("Show in Finder") { model.revealLibrary() }.disabled(!model.isOpen)
-                    Button("Open Fictional Demonstration Library") { openWindow(id: "demonstration") }
+                    LibraryStorageSettings(model:model)
+                    Button("Open Fictional Demonstration Library") { openWindow(id:"demonstration") }
+                case "Backup and Recovery":
+                    LibraryBackupSettings(model:model)
                 case "Advanced":
                     Button("Open PDF Diagnostic") { openWindow(id: "diagnostics") }
                     Text("Extraction diagnostics, AI provenance and filename assessment are available in each document inspector. Cleanup Preview is in Library Tools; it never deletes files.").foregroundStyle(.primary)

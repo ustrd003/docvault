@@ -49,3 +49,7 @@ Production iCloud/sharing, ENEX migration, scanners/watch folders, full-text/vec
 | Later client capabilities | iOS scanning/Share Sheet import; only subsequently consider remote editing and end-user uploads | Separate approval after synchronization, conflicts, authorization and recovery validation |
 
 All feasibility tests remain planned/unperformed. This track adds compatibility constraints to the provisional sharing/mobile/search roadmap, not a new commitment to a release date or acceleration into V0.2. Keep the current milestone review stop and later-increment approval gates unchanged. No source refactor, speculative abstraction, new package, remote service, deployment, iCloud configuration or internet exposure is authorized by this record.
+
+## Accelerated Version 1 — Package 2 review
+
+Package 1 is accepted for development. Package 2 implements production library selection, coordinated portable storage, local rebuildable indexes, independent verified backups and separate-library restore. See [ProductionStorage.md](ProductionStorage.md) for behavior and manual acceptance limits. Stop before Package 3; no personal-library migration, installation or release is authorized. Nonessential scheduling, NAS APIs, remote access and UI improvements defer to Version 2.

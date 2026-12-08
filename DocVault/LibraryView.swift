@@ -73,7 +73,7 @@ struct LibraryView: View {
             }
             .listStyle(.sidebar).navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
             .safeAreaInset(edge: .bottom) {
-                Label(model.demonstration ? "Fictional Demonstration" : "Local Test Library", systemImage: "externaldrive")
+                Label(model.libraryLabel, systemImage: "externaldrive")
                     .font(.caption).foregroundStyle(.primary).padding(12).frame(maxWidth: .infinity, alignment: .leading)
             }
         } content: {
@@ -112,6 +112,7 @@ struct LibraryView: View {
             }.navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 420)
         } detail: {
             VStack(spacing: 0) {
+                if model.libraryKind.isProduction, let status = model.storageMessage { Text(status).font(.caption).textSelection(.enabled).padding(8) }
                 if let error = model.errorMessage { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.callout).padding(10).textSelection(.enabled) }
                 if !model.libraryWarnings.isEmpty {
                     DisclosureGroup("Library warnings (\(model.libraryWarnings.count))") { ForEach(model.libraryWarnings, id: \.self) { Text($0).font(.caption).textSelection(.enabled) } }.padding(10)
@@ -129,7 +130,7 @@ struct LibraryView: View {
                     ContentUnavailableView("Select a document", systemImage: "doc.text.viewfinder", description: Text("Import a PDF, analyze it on-device, and review before saving."))
                 }
             }
-            .navigationTitle(model.demonstration ? "DocVault · Demonstration" : "DocVault · Local Test Library")
+            .navigationTitle("DocVault · " + model.libraryLabel)
         }
     }
     private var configuredWorkspace: some View {
@@ -141,7 +142,7 @@ struct LibraryView: View {
         .focusedSceneValue(\.newNotebook, { notebookAction = .create(assign: false) })
         .focusedSceneValue(\.toggleMetadataInspector, { toggleInspector() })
         .navigationTitle("DocVault")
-        .navigationSubtitle(model.demonstration ? "Fictional Demonstration · Local Test Library" : "Local Test Library")
+        .navigationSubtitle(model.libraryLabel)
         .background(SplitPersistence(name: "DocVault.workspace"))
         .background(WindowSizeObserver(width: $workspaceWidth, preferenceKey: model.demonstration ? "workspace.demoWindowSize" : "workspace.windowSize"))
         .sheet(item: Binding(get: { compactInspector ? nil : notebookAction }, set: { notebookAction = $0 })) { action in
@@ -159,7 +160,7 @@ struct LibraryView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { pickingPDF = true } label: { Label("Import PDF", systemImage: "square.and.arrow.down").labelStyle(.titleAndIcon) }
-                    .help("Import a PDF into the local test library").accessibilityIdentifier("importInboxPDF").disabled(model.busy || !model.isOpen)
+                    .help("Import a PDF into the selected library").accessibilityIdentifier("importInboxPDF").disabled(model.busy || !model.isOpen)
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {

@@ -13,6 +13,13 @@ final class LibraryViewModel: ObservableObject {
     @Published var tagStatus: String?
     @Published var groupCounts: [UUID: Int] = [:]
     @Published var snapshotVersion = 0
+    @Published var libraryKind: LibraryStorageKind = .test
+    @Published var storageMessage: String?
+    @Published var backupMessage = "No backup has been created in this session."
+    @Published var storageBusy = false
+    private var libraryAccessURL: URL?
+    private var backupOperation = UUID()
+    private var loadedRecordRevision: UUID?
     @Published var libraryID: UUID?
     @Published private(set) var notebookLabels: [UUID: String] = [:]
     @Published private(set) var notebookCounts: [UUID: Int] = [:]
@@ -65,6 +72,7 @@ final class LibraryViewModel: ObservableObject {
         #endif
     }
 
+    var libraryLabel: String { demonstration ? LibraryStorageKind.demonstration.label : libraryKind.label }
     var isOpen: Bool { store != nil }
     var selected: DocumentMetadata? { documents.first { $0.id == selectedID } }
     var isSaved: Bool { selected?.status == .approved }
@@ -89,6 +97,15 @@ final class LibraryViewModel: ObservableObject {
             } else {
                 root.appendPathComponent(demonstration ? "DemonstrationLibrary-v1" : "LocalTestLibrary", isDirectory: true)
             }
+            if !demonstration, ProcessInfo.processInfo.environment["DOCVAULT_UI_TEST_LIBRARY"] == nil,
+               let data = WorkspacePreferences.store.data(forKey:"storage.library.bookmark") {
+                var stale = false
+                root = try URL(resolvingBookmarkData:data,options:[.withSecurityScope,.withoutUI],relativeTo:nil,bookmarkDataIsStale:&stale)
+                _ = root.startAccessingSecurityScopedResource(); libraryAccessURL = root
+                libraryKind = .privateProduction; rootPath = root.path
+                libraryKind = try LibraryStorageService.descriptor(at:root).kind ?? .test
+                if stale { WorkspacePreferences.store.set(try root.bookmarkData(options:.withSecurityScope,includingResourceValuesForKeys:nil,relativeTo:nil),forKey:"storage.library.bookmark") }
+            }
             let isNewDemo = demonstration && !FileManager.default.fileExists(atPath: root.appendingPathComponent("library.json").path)
             store = try await LocalLibraryStore.open(at: root)
             if isNewDemo, let store { try await DemonstrationLibrary.seed(store) }
@@ -111,7 +128,7 @@ final class LibraryViewModel: ObservableObject {
         tagCatalog = snapshot.tagCatalog; tagCounts = tagCatalog.counts(snapshot.documents); tagRecoveryRequired = snapshot.tagRecoveryRequired
         notebookCatalog = snapshot.notebookCatalog
         groupCounts = notebookCatalog.groupCounts(notebookCounts: NotebookCatalog.documentCounts(snapshot.documents))
-        libraryID = snapshot.libraryID; documents = snapshot.documents; notebookCounts = NotebookCatalog.documentCounts(snapshot.documents); libraryWarnings = snapshot.warnings; notebooks = snapshot.notebooks
+        libraryKind = snapshot.kind; libraryID = snapshot.libraryID; documents = snapshot.documents; notebookCounts = NotebookCatalog.documentCounts(snapshot.documents); libraryWarnings = snapshot.warnings; notebooks = snapshot.notebooks
         notebookLabels = Dictionary(uniqueKeysWithValues: notebooks.map { ($0.id, $0.classificationName) })
         do { try await store.synchronizeSearchIndex(); searchMessage = nil } catch { searchMessage = "Full-text index unavailable; filename/title filtering remains available. Rebuild from Library Tools." }
         snapshotVersion += 1
@@ -128,11 +145,15 @@ final class LibraryViewModel: ObservableObject {
         do {
             let record = try await store.document(id)
             let url = try await store.documentURL(id)
-            let run = try await store.analysisRun(id)
-            let text = try await store.extractedText(id)
+            let run:AnalysisRun?
+            let text:ExtractedPDF?
+            if libraryKind.isProduction {
+                do { run = try await store.analysisRun(id) } catch { run = nil; errorMessage = "Verified original is available; analysis is still synchronizing or needs integrity review. " + error.localizedDescription }
+                do { text = try await store.extractedText(id) } catch { text = nil; errorMessage = "Verified original is available; extracted text is still synchronizing or needs integrity review. " + error.localizedDescription }
+            } else { run = try await store.analysisRun(id); text = try await store.extractedText(id) }
             guard selectionGeneration == generation, selectedID == id else { return }
             draft = record.status == .approved ? (record.approved ?? record.editableFields) : record.editableFields
-            loadedID = id; previewURL = url; analysisRun = run; extraction = text
+            loadedID = id; loadedRecordRevision = record.revision.id; previewURL = url; analysisRun = run; extraction = text
             extractionConfiguration = record.extractionConfiguration ?? text?.configuration ?? .init()
         } catch { if selectionGeneration == generation { show(error) } }
     }
@@ -158,7 +179,8 @@ final class LibraryViewModel: ObservableObject {
                     throw CocoaError(.fileWriteNoPermission)
                 }
                 #endif
-                try await store.saveDraft(id, draft: value)
+                try await store.saveDraft(id, draft: value, expectedRevision:libraryKind.isProduction ? loadedRecordRevision : nil)
+                if loadedID == id { loadedRecordRevision = try await store.document(id).revision.id }
                 if failedDraftID == id { failedDraftID = nil }
                 try await refresh()
             } catch { failedDraftID = id; show(error) }
@@ -330,9 +352,19 @@ extension LibraryViewModel {
         guard captureTask == nil else { return }
         captureTask = Task { [weak self] in
             while !Task.isCancelled {
-                guard let service = self?.captureService else { return }
-                do { _ = try await service.scan() } catch { self?.captureMessage = error.localizedDescription }
-                self?.captureSnapshot = await service.snapshot()
+                guard let self else { return }
+                do {
+                    let beforeDraft = self.draft
+                    let dirty = self.savingDraft || (self.selected != nil && self.draft != self.selected?.editableFields)
+                    if try await self.store?.reloadSynchronizedChanges() == true {
+                        try await self.refresh()
+                        if !dirty, !self.savingDraft, self.draft == beforeDraft, let id = self.selectedID { self.loadedID = nil; await self.select(id) }
+                        self.storageMessage = "Synchronized changes loaded. Local drafts are retained; explicitly Reload in Library Settings before editing changed records."
+                    }
+                } catch { self.storageMessage = error.localizedDescription }
+                guard let service = self.captureService else { return }
+                do { _ = try await service.scan() } catch { self.captureMessage = error.localizedDescription }
+                self.captureSnapshot = await service.snapshot()
                 do { try await Task.sleep(for:.seconds(3)) } catch { return }
             }
         }
@@ -397,5 +429,81 @@ extension LibraryViewModel {
     func noteAttachment(_ id:UUID,index:Int,export:Bool = false) async throws -> URL {
         guard let store else { throw LibraryError.closed }
         if export { return try await store.exportAttachment(id,index:index) }; return try await store.attachmentURL(id,index:index)
+    }
+}
+
+extension LibraryViewModel {
+    func useProductionLibrary(_ url:URL,allowTest:Bool = false) async throws {
+        guard !busy, processingID == nil, !storageBusy else { throw LibraryStorageError.pending("Finish active operations before switching libraries.") }
+        draftChanged(); await draftWrite?.value
+        guard ensureDraftSaved(selectedID) else { throw LibraryError.staleRevision }
+        if store?.root.standardizedFileURL == url.standardizedFileURL { return }
+        let bookmark = try url.bookmarkData(options:.withSecurityScope,includingResourceValuesForKeys:nil,relativeTo:nil)
+        var stale = false
+        let resolved = try URL(resolvingBookmarkData:bookmark,options:[.withSecurityScope,.withoutUI],relativeTo:nil,bookmarkDataIsStale:&stale)
+        _ = resolved.startAccessingSecurityScopedResource()
+        let replacement:LocalLibraryStore
+        do { replacement = allowTest ? try await LocalLibraryStore.open(at:resolved) : try await LocalLibraryStore.openProduction(at:resolved) }
+        catch { resolved.stopAccessingSecurityScopedResource(); throw error }
+        storageBusy = true; defer { storageBusy = false }
+        captureTask?.cancel(); await captureTask?.value; captureTask = nil
+        await captureService?.shutdown(); captureService = nil; await store?.close()
+        libraryAccessURL?.stopAccessingSecurityScopedResource(); libraryAccessURL = resolved
+        store = replacement; selectedID = nil; loadedID = nil; previewURL = nil; extraction = nil; analysisRun = nil; draft = .init(filename:"")
+        rootPath = resolved.path; captureSnapshot = nil
+        if allowTest { WorkspacePreferences.store.removeObject(forKey:"storage.library.bookmark") } else { WorkspacePreferences.store.set(bookmark,forKey:"storage.library.bookmark") }
+        backupMessage = "No backup has been created for this library in this session."
+        try await refresh()
+        captureService = try await FolderCaptureService.open(store:replacement,changed:{ [weak self] in Task { @MainActor in try? await self?.refresh() } })
+        captureSnapshot = await captureService?.snapshot(); startCaptureMonitoring()
+        storageMessage = "Opened \(libraryLabel). Folder sharing and access permissions are managed in Finder/iCloud."
+    }
+    func reloadProductionLibrary() async {
+        guard let store, !savingDraft, draft == selected?.editableFields || selected == nil else { storageMessage = "Save or preserve your review draft before reloading. It was not discarded."; return }
+        do { _ = try await store.reloadSynchronizedChanges(adoptForWriting:true); try await refresh(); if let id = selectedID { loadedID = nil; await select(id) }; storageMessage = "Downloaded revisions adopted for editing. Conflicting branches remain blocked." }
+        catch { storageMessage = error.localizedDescription }
+    }
+    func createProductionLibrary(at url:URL,kind:LibraryStorageKind) async {
+        do { try LibraryStorageService.create(at:url,kind:kind); try await useProductionLibrary(url) }
+        catch { storageMessage = error.localizedDescription }
+    }
+    func transferTestLibrary(to url:URL,kind:LibraryStorageKind) async {
+        guard let store, !storageBusy, !busy else { return }
+        storageBusy = true; defer { storageBusy = false }
+        draftChanged(); await draftWrite?.value
+        guard ensureDraftSaved(selectedID) else { storageMessage = "Draft must be saved before a production copy."; return }
+        do { let copied = try await store.copyTestLibrary(toNewProduction:url,kind:kind); storageMessage = "Verified production copy created at \(copied.path). Source unchanged; open the copy explicitly." }
+        catch { storageMessage = error.localizedDescription }
+    }
+    func createBackup(in destination:URL) async {
+        guard let store, !storageBusy else { return }; storageBusy = true; defer { backupOperation = UUID(); storageBusy = false }
+        draftChanged(); await draftWrite?.value
+        guard ensureDraftSaved(selectedID) else { backupMessage = "Draft must be saved before backup."; return }
+        let operation = UUID(); backupOperation = operation
+        backupMessage = "Checking downloads and backup integrity…"
+        do { let url = try await store.backup(to:destination,progress:{ [weak self] value in Task { @MainActor in if self?.backupOperation == operation && self?.storageBusy == true { self?.backupMessage = value } } }); backupMessage = "Complete — verified versioned backup: \(url.path)" }
+        catch { backupMessage = "Backup NOT complete: \(error.localizedDescription). Partial copies are retained; retry after synchronization/access is restored." }
+    }
+    func verifyBackup(_ url:URL) async {
+        guard !storageBusy else { return }; storageBusy = true; defer { storageBusy = false }
+        do { let manifest = try await Task.detached { try LibraryBackupService.verify(url) }.value; backupMessage = "Verified \(manifest.files.count) files in backup \(manifest.id)." }
+        catch { backupMessage = "Verification failed: \(error.localizedDescription)" }
+    }
+    func restoreBackup(_ backup:URL,to target:URL,kind:LibraryStorageKind) async {
+        guard !storageBusy else { return }; storageBusy = true; defer { storageBusy = false }
+        do { let result = try await Task.detached { try LibraryBackupService.restore(backup,toNewLibrary:target,kind:kind) }.value; backupMessage = "Restored verified files into a separate library: \(result.path). Active library unchanged; open the restored library explicitly." }
+        catch { backupMessage = "Restore failed; active library unchanged: \(error.localizedDescription)" }
+    }
+}
+
+extension LibraryViewModel {
+    func useLocalTestLibrary() async {
+        do {
+            var root = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("DocVault")
+            if let id = ProcessInfo.processInfo.environment["DOCVAULT_UI_TEST_LIBRARY"], UUID(uuidString:id) != nil { root.appendPathComponent("UITestLibraries/"+id) }
+            else { root.appendPathComponent("LocalTestLibrary") }
+            try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+            try await useProductionLibrary(root,allowTest:true)
+        } catch { storageMessage = error.localizedDescription }
     }
 }
