@@ -156,3 +156,9 @@ These decisions clarify future architectural compatibility only; they do not aut
 |---|---|---|
 | 069 | Implemented for review | ImageCaptureCore discovery remains unselected until explicit user choice; use Apple’s native scanner view for supported controls and private reusable profiles. Assemble received files through PDF preparation into the existing Inbox. Monitored folders remain the universal fallback; no driver/daemon. Hardware acquisition is unverified. |
 | 070 | Implemented for review | PDF edits create new Inbox UUIDs with verified source-byte archives and output-page provenance. Existing originals/manual metadata/checkpoints are immutable; new identities have fresh analysis state. Verify archives during import/approval/reopen. Temporary plans are session-only; split retries skip acknowledged outputs within the session. Details and limits: NativeCapturePreparation.md. |
+
+## V0.5.3 — mobile capture inputs
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 071 | Implemented for review | Keep iCloud capture in the existing folder/history authority. Wait for current local cloud state, request downloads, reset stability on unavailability and preserve verified copy/duplicate recovery; do not synchronize the library. Native AppKit service-pasteboard capture preserves multipage payloads and reuses PDF preparation/Inbox approval. Files fallback stays available; actual iPhone/shared-account/live-cloud checks remain manual. Details: FolderCapture.md. |

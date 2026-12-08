@@ -146,3 +146,7 @@ Capture schema 1 adds optional folder/intent `ocrDPI` (absent means 200). Source
 ### V0.5.2 preparation provenance and scan profiles
 
 Optional `DocumentMetadata.preparation` schema 1 records session UUID/time/kind, stable source UUIDs/optional original-document UUIDs, source filenames/SHA-256/relative archive paths, and ordered output-page references with rotation. Source archives travel with the derivative during approval and are verified on reopening. New output UUIDs have no inherited extraction/AI state. Private scan-profile JSON has schema 1 with profile UUID/name/unit/resolution/pixel type/duplex; no document contents or production catalog authority. Detailed behavior/limits: [NativeCapturePreparation.md](NativeCapturePreparation.md).
+
+### V0.5.3 capture availability
+
+Capture-state schema 1 adds optional history `synchronization` text; older entries remain valid. Unavailable inputs use existing waiting UUID intents with an unknown signature until local bytes exist. Legacy iCloud placeholder names and downloaded logical PDF names share history identity. Per-path download throttling is ephemeral and safely restarts; no second database. Continuity uses temporary validated payloads and existing preparation provenance/Inbox records, not a new schema or iCloud library authority. Behavior and evidence: [FolderCapture.md](FolderCapture.md).

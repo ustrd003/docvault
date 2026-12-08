@@ -22,6 +22,7 @@ struct LibraryView: View {
     @AppStorage("workspace.inspector", store: WorkspacePreferences.store) private var inspectorVisible = true
     @State private var pickingPDF = false
     @State private var nativeScanning = false
+    @State private var phoneCapture = false
     @State private var preparingPDF = false
     @State private var confirmingPartialAnalysis = false
     @State private var confirmingCancellation = false
@@ -131,6 +132,7 @@ struct LibraryView: View {
     }
     private var configuredWorkspace: some View {
         workspace
+        .focusedSceneValue(\.phoneCapture, { phoneCapture = true })
         .focusedSceneValue(\.nativeScan, { nativeScanning = true })
         .focusedSceneValue(\.preparePDF, { preparingPDF = true })
         .focusedSceneValue(\.newNotebook, { notebookAction = .create(assign: false) })
@@ -177,6 +179,7 @@ struct LibraryView: View {
             }
             ToolbarItem(placement: .secondaryAction) {
                 Menu {
+                    Button("iPhone / iPad Capture…") { phoneCapture = true }.disabled(!model.isOpen)
                     Button("Scan from Scanner…") { nativeScanning = true }.disabled(!model.isOpen)
                     Button("Prepare / Merge PDFs…") { preparingPDF = true }.disabled(model.busy || !model.isOpen || model.selected?.migration != nil)
                     Button("New Notebook…") { notebookAction = .create(assign: false) }.disabled(model.busy || !model.isOpen)
@@ -192,6 +195,7 @@ struct LibraryView: View {
         .task { await model.open() }
         .onChange(of: model.draft) { model.draftChanged() }
         .onChange(of: model.libraryID) { restoreDestination() }
+        .sheet(isPresented:$phoneCapture) { IPhoneCaptureWorkspace(library:model) }
         .sheet(isPresented:$nativeScanning) { NativeScannerWorkspace(library:model) }
         .sheet(isPresented:$preparingPDF) { PDFPreparationWorkspace(library:model,initialURLs:model.previewURL.map { [$0] } ?? [],initialDocumentID:model.selectedID,knownBlankPages:Set((model.extraction?.pages ?? []).filter { $0.status == .blank }.map(\.number))) }
         .sheet(isPresented: $managingTags) { ManageTagsWorkspace(model: model, selectedDocuments: selectedDocuments) }

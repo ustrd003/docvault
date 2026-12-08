@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current state: V0.5.2 baseline `07b3ff9`; user’s actual ScanSnap capture/OCR/blank handling/AI/filing path is accepted. Remaining native scanning and PDF preparation are implemented for review: [NativeCapturePreparation.md](NativeCapturePreparation.md). Hardware acquisition and prior incomplete UI/accessibility findings remain unverified as documented. Stop before V0.5.3; no drivers, daemon, mobile or production iCloud authorized.
+Current state: Accelerated Version 1. V0.5.3 is complete and capture/OCR/AI/review/filing/camera paths are manually accepted. Implement Package 1 only: local rebuildable FTS5 search, safe migrated-note viewing, basic note editing/creation and original attachment access. Files/iCloud capture is already implemented. Stop for Package 1 review. Package 2: production iCloud/shared storage, safe sync/conflicts/placeholders and independent backup/restore. Package 3: production Evernote migration, Applications installation, essential setup/migration instructions and 1.0.0 release. Do not begin Packages 2/3 or modify/migrate Bill’s personal library without explicit approval. Nonessential features and UI refinements defer to Version 2. Strictly reuse accepted evidence; essential new-functionality tests and consolidated build only, no routine UI validation/screenshots or broad suites.
 
 | Priority | Item | Status / gate |
 |---|---|---|

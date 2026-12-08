@@ -18,6 +18,7 @@ public struct FolderCaptureEntry: Codable, Sendable, Identifiable {
     public var observedAt: Date, updatedAt: Date, state = "waiting", message = "Waiting for a stable, complete PDF."
     public var sha256: String?, documentID: UUID?, processing = "notRequested", move = "notRequested"
     public var autoOCR = false, autoAI = false, moveProcessed = false
+    public var synchronization: String?
     public var ocrDPI: Int?
     public init(folderID: UUID, filename: String, signature: CaptureFileSignature, now: Date) { self.folderID = folderID; self.filename = filename; self.signature = signature; observedAt = now; updatedAt = now }
 }

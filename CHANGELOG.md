@@ -1,5 +1,12 @@
 # Changelog
 
+## V0.5.3 — iPhone and iPad Document Capture
+
+- Reuse monitored folders for iCloud/authorized shared-folder inputs; wait for current downloads/synchronization, request hydration and preserve stable/checksummed capture and duplicate recovery.
+- Add native Continuity Camera Scan Documents integration with a Files fallback, private original-byte reception and verified Inbox preparation.
+- Add Settings setup/status guidance. Live iCloud/shared-account and actual iPhone scanning remain manual checks. Evidence/limits: docs/FolderCapture.md.
+
+
 ## V0.5.2 — Native scanning and PDF preparation
 
 - Accept user-supplied ScanSnap end-to-end evidence; retain advisory orientation hints.

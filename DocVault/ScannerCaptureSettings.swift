@@ -6,12 +6,15 @@ struct ScannerCaptureSettings: View {
     @ObservedObject var model: LibraryViewModel
     @State private var folderName = ""
     @State private var nativeScanning = false
+    @State private var phoneCapture = false
     @State private var removal: UUID?
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
                 Text("Scanner & Capture").font(.title2.bold())
                 Button("Open Native Scanner…") { nativeScanning = true }.disabled(!model.isOpen)
+                Button("iPhone / iPad Capture…") { phoneCapture = true }.disabled(!model.isOpen)
+                IPhoneCaptureSetup()
                 Text("Use ScanSnap or other scanning software to save PDFs into a monitored folder. Monitoring runs only while DocVault is open. Every capture still requires manual filing approval.").font(.callout)
                 Text("Inbox destination: \(model.rootPath)").font(.caption).textSelection(.enabled)
                 HStack { TextField("Folder name",text:$folderName); Button("Choose Folder…") { choose() }.disabled(model.captureSnapshot == nil) }
@@ -28,7 +31,7 @@ struct ScannerCaptureSettings: View {
                             VStack(alignment:.leading,spacing:4) {
                                 Text(entry.filename).font(.headline)
                                 Text("\(entry.state) · \(entry.updatedAt.formatted(date:.abbreviated,time:.shortened)) · Processing: \(entry.processing)").font(.caption)
-                                Text(entry.message).font(.caption).textSelection(.enabled)
+                                Text(entry.synchronization ?? entry.message).font(.caption).textSelection(.enabled)
                                 HStack {
                                     if let id = entry.documentID { Button("Review in Inbox") { Task { await model.select(id) } } }
                                     if entry.state == "failed" { Button("Retry Capture") { Task { await model.retryFolderCapture(entry.id) } } }
@@ -39,7 +42,8 @@ struct ScannerCaptureSettings: View {
                 }
                 Text("Only top-level regular PDFs are monitored. Files must remain stable and contain a complete PDF; temporary names, subfolders and links are excluded. Sources stay untouched unless Move to Processed is enabled. Folder history remains after monitoring is removed.").font(.caption)
             }.padding(20)
-        }.sheet(isPresented:$nativeScanning) { NativeScannerWorkspace(library:model) }
+        }.sheet(isPresented:$phoneCapture) { IPhoneCaptureWorkspace(library:model) }
+        .sheet(isPresented:$nativeScanning) { NativeScannerWorkspace(library:model) }
         .confirmationDialog("Remove folder monitoring?",isPresented:Binding(get:{ removal != nil },set:{ if !$0 { removal = nil } }),titleVisibility:.visible) {
             Button("Remove Monitoring",role:.destructive) { if let id = removal { Task { await model.removeCaptureFolder(id) } }; removal = nil }
             Button("Cancel",role:.cancel) { removal = nil }
@@ -47,7 +51,7 @@ struct ScannerCaptureSettings: View {
     }
     private func choose() {
         let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.allowsMultipleSelection = false
-        panel.message = "Select a scanner output folder. PDFs remain unchanged by default."
+        panel.message = "Select a scanner output or iCloud Drive capture folder (including shared folders you can access). Sources remain unchanged by default."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let name = folderName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? url.lastPathComponent : folderName
         Task { await model.addCaptureFolder(name:name,url:url); folderName = "" }

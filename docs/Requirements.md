@@ -244,3 +244,7 @@ Distinguish confidently blank pages from image-only/failed extraction; blank pag
 ### V0.5.2 completion — native scanning and preparation
 
 Provide explicit-selection ImageCaptureCore discovery, hardware-supported native scan controls and reusable private profiles, multipage Inbox capture, progress/cancel/errors, and retained monitored-folder fallback. Provide thumbnail page organization, rotation/reorder/confirmed removal, merge/split and preview before creating new Inbox derivatives. Preserve original archives/provenance and manual source metadata; use fresh document identities and analysis state. Implementation, accepted ScanSnap evidence and hardware limitations: [NativeCapturePreparation.md](NativeCapturePreparation.md). Stop before V0.5.3.
+
+### V0.5.3 — iPhone/iPad capture
+
+Reuse user-selected monitored folders for Files-app PDFs in iCloud Drive, including authorized shared folders. Request local downloads, wait for current/stable complete files and display pending/conflict/access status without marking unavailable placeholders failed or imported. Preserve source bytes, restart/duplicate protection, existing automatic OCR/AI and manual approval. Provide native AppKit Continuity Camera document capture where available, original multipage payload preservation, verified Inbox confirmation and a clear Files fallback. No separate capture database, daemon, iOS app or production iCloud library synchronization. Focused evidence and manual-only hardware/shared-account gates: [FolderCapture.md](FolderCapture.md).

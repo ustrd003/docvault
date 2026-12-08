@@ -7,26 +7,28 @@ public actor FolderCaptureService {
     private let store: LocalLibraryStore
     private var state: FolderCaptureState, statuses: [UUID:CaptureFolderStatus] = [:]
     private var observations: [UUID:Date] = [:]
+    private var downloadAttempts: [URL:Date] = [:]
+    private let availability: any CaptureAvailabilityChecking
     private var scanning = false, saved: Data?
     private var processingTask: Task<Void,Never>?
     private let stableInterval: TimeInterval
     private let processor: @Sendable (UUID, Bool, Bool, Int) async throws -> Void
     private let changed: @Sendable () -> Void
     private let fault: (@Sendable (FolderCaptureCheckpoint) throws -> Void)?
-    private init(store: LocalLibraryStore, state: FolderCaptureState, stableInterval: TimeInterval, processor: @escaping @Sendable (UUID,Bool,Bool,Int) async throws -> Void, changed: @escaping @Sendable () -> Void, fault: (@Sendable (FolderCaptureCheckpoint) throws -> Void)?) {
-        self.store = store; self.state = state; self.stableInterval = stableInterval; self.processor = processor; self.changed = changed; self.fault = fault
+    private init(store: LocalLibraryStore, state: FolderCaptureState, stableInterval: TimeInterval, processor: @escaping @Sendable (UUID,Bool,Bool,Int) async throws -> Void, changed: @escaping @Sendable () -> Void, fault: (@Sendable (FolderCaptureCheckpoint) throws -> Void)?, availability: any CaptureAvailabilityChecking) {
+        self.store = store; self.state = state; self.stableInterval = stableInterval; self.processor = processor; self.changed = changed; self.fault = fault; self.availability = availability
     }
     public static func open(store: LocalLibraryStore, stableInterval: TimeInterval = 3, processor: (@Sendable (UUID,Bool,Bool) async throws -> Void)? = nil, changed: @escaping @Sendable () -> Void = { }) async throws -> FolderCaptureService {
         try await open(store:store,stableInterval:stableInterval,processor:processor,changed:changed,fault:nil)
     }
-    static func open(store: LocalLibraryStore, stableInterval: TimeInterval = 3, processor: (@Sendable (UUID,Bool,Bool) async throws -> Void)? = nil, changed: @escaping @Sendable () -> Void = { }, fault: (@Sendable (FolderCaptureCheckpoint) throws -> Void)?) async throws -> FolderCaptureService {
+    static func open(store: LocalLibraryStore, stableInterval: TimeInterval = 3, processor: (@Sendable (UUID,Bool,Bool) async throws -> Void)? = nil, changed: @escaping @Sendable () -> Void = { }, fault: (@Sendable (FolderCaptureCheckpoint) throws -> Void)?, availability: any CaptureAvailabilityChecking = ICloudCaptureAvailability()) async throws -> FolderCaptureService {
         var state = try await store.loadFolderCaptureState()
         for index in state.history.indices where state.history[index].processing == "running" { state.history[index].processing = "interrupted"; state.history[index].message = "Automatic processing was interrupted. Review or analyze manually in Inbox." }
         let service = FolderCaptureService(store:store,state:state,stableInterval:stableInterval,processor: { id,ocr,ai,dpi in
             if let processor { try await processor(id,ocr,ai); return }
             let notified = ExtractionCancellation()
             try await InboxProcessor(store:store,configurationStore:.shared).process(id,configuration:.init(mode:ocr ? .automatic : .existingTextOnly, renderDPI:dpi, maximumPixelDimension:dpi == 300 ? 3200 : 2400),extractOnly:!ai,allowPartialAnalysis:true,progress:{ _ in if !notified.isCancelled { notified.cancel(); changed() } })
-        },changed:changed,fault:fault)
+        },changed:changed,fault:fault,availability:availability)
         try await service.save(); return service
     }
     public func snapshot() -> FolderCaptureSnapshot { .init(state:state,statuses:statuses) }
@@ -85,12 +87,39 @@ public actor FolderCaptureService {
         return url
     }
     private func signature(_ url:URL) throws -> CaptureFileSignature {
-        let values = try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.isUbiquitousItemKey,.ubiquitousItemDownloadingStatusKey])
+        try availability.inspect(url).requireReady()
+        let values = try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true else { throw LibraryError.unsafePath }
-        if values.isUbiquitousItem == true && values.ubiquitousItemDownloadingStatus != .current && values.ubiquitousItemDownloadingStatus != .downloaded { throw ENEXInspectionError.invalid("Incoming file is not downloaded locally. Capture will retry without fetching it.") }
         let attributes = try FileManager.default.attributesOfItem(atPath:url.path)
         let modified = (attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0, created = (attributes[.creationDate] as? Date)?.timeIntervalSince1970 ?? 0
         return .init(bytes:(attributes[.size] as? NSNumber)?.int64Value ?? -1,modifiedMicros:Int64(modified*1_000_000),createdMicros:Int64(created*1_000_000),inode:(attributes[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0,device:(attributes[.systemNumber] as? NSNumber)?.uint64Value ?? 0)
+    }
+    /// Persistent waiting entries share the existing intent/history authority and canonical PDF name.
+    private func waitForAvailability(_ file:URL,folderID:UUID,now:Date) async throws -> Bool {
+        let result: CaptureAvailability
+        do { result = try availability.inspect(file) }
+        catch { result = .waiting("File availability metadata is temporarily unavailable. Check folder access/synchronization; capture will retry.",requestDownload:false) }
+        guard case .waiting(var message,let request) = result else { return false }
+        if request, downloadAttempts[file].map({ now.timeIntervalSince($0) >= 30 }) ?? true {
+            downloadAttempts[file] = now
+            do { try availability.requestDownload(file); message += " Local download requested." }
+            catch { message += " Download request is pending or unavailable; check iCloud and shared-folder access. Retrying while DocVault is open." }
+        }
+        let name = ICloudCaptureAvailability.logicalPDFName(file) ?? file.lastPathComponent
+        let prior = state.history.lastIndex { $0.folderID == folderID && $0.filename == name }
+        let index: Int
+        if let prior { index = prior }
+        else {
+            state.history.append(.init(folderID:folderID,filename:name,signature:.init(bytes:-1,modifiedMicros:0,createdMicros:0,inode:0,device:0),now:now)); index = state.history.count-1
+        }
+        observations[state.history[index].id] = nil
+        if state.history[index].synchronization != message { state.history[index].updatedAt = now }
+        state.history[index].synchronization = message
+        if !["captured","duplicate"].contains(state.history[index].state) {
+            state.history[index].state = "waiting"; state.history[index].message = message
+        }
+        statuses[folderID] = .init(lastScan:now,message:"Waiting for iCloud/file availability; other complete PDFs continue to be checked. See capture history.")
+        try await save(); return true
     }
     private func completePDF(_ url:URL) throws -> Bool {
         let file = try FileHandle(forReadingFrom:url); defer { try? file.close() }
@@ -118,20 +147,32 @@ public actor FolderCaptureService {
                         try await save(); imported = true; changed()
                     }
                 }
-                let files = try FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:[.isRegularFileKey,.isSymbolicLinkKey],options:[.skipsHiddenFiles])
+                let files = try FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:[.isRegularFileKey,.isSymbolicLinkKey],options:[])
+                let visibleNames = Set(files.map(\.lastPathComponent))
+                if !files.contains(where:{ ICloudCaptureAvailability.logicalPDFName($0) != nil }) { statuses[folder.id] = .init(lastScan:now,message:"No PDFs available yet; waiting for new files or iCloud synchronization.") }
                 for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
                     guard folderActive(folder.id) else { break }
-                    let name = file.lastPathComponent, lower = name.lowercased()
-                    guard file.pathExtension.lowercased() == "pdf", !name.hasPrefix("~"), ![".tmp.pdf",".partial.pdf",".download.pdf"].contains(where:lower.hasSuffix) else { continue }
+                    guard let name = ICloudCaptureAvailability.logicalPDFName(file) else { continue }
+                    if file.lastPathComponent != name, visibleNames.contains(name) { continue }
+                    let lower = name.lowercased()
+                    guard !name.hasPrefix("~"), ![".tmp.pdf",".partial.pdf",".download.pdf"].contains(where:lower.hasSuffix) else { continue }
+                    if try await waitForAvailability(file,folderID:folder.id,now:now) { continue }
+                    do {
                     let sig: CaptureFileSignature
                     do { sig = try signature(file) }
                     catch {
+                        if try await waitForAvailability(file,folderID:folder.id,now:now) { continue }
                         let warning = "Some PDFs are inaccessible, links or not downloaded. Sources were left untouched; readable files continue to be checked."
                         statuses[folder.id] = .init(lastScan:now,message:warning)
                         if let index = state.folders.firstIndex(where:{ $0.id == folder.id }) { state.folders[index].error = warning }
                         continue
                     }
                     let prior = state.history.lastIndex { $0.folderID == folder.id && Data($0.filename.utf8) == Data(name.utf8) }
+                    if let prior {
+                        state.history[prior].synchronization = nil
+                        if ["waiting","importing"].contains(state.history[prior].state), state.history[prior].signature != sig,
+                           let expected = state.history[prior].sha256, try LocalLibraryStore.checksum(of:file) == expected { state.history[prior].signature = sig }
+                    }
                     if let prior, state.history[prior].signature == sig, ["captured","duplicate"].contains(state.history[prior].state) {
                         if !forceVerification { continue }
                         if try LocalLibraryStore.checksum(of:file) == state.history[prior].sha256 { continue }
@@ -142,7 +183,7 @@ public actor FolderCaptureService {
                         state.history.append(.init(folderID:folder.id,filename:name,signature:sig,now:now)); index = state.history.count-1
                     } else if let prior, ["waiting","importing"].contains(state.history[prior].state) {
                         index = prior
-                        if state.history[index].signature != sig { state.history[index].signature = sig; state.history[index].sha256 = nil; state.history[index].state = "waiting"; observations[state.history[index].id] = nil }
+                        if state.history[index].signature != sig { state.history[index].signature = sig; state.history[index].sha256 = nil; state.history[index].state = "waiting"; state.history[index].message = "Locally available; waiting for stable complete PDF observations."; observations[state.history[index].id] = nil }
                     } else if let prior, state.history[prior].signature == sig, state.history[prior].state == "failed" { continue }
                     else { state.history.append(.init(folderID:folder.id,filename:name,signature:sig,now:now)); index = state.history.count-1 }
                     let id = state.history[index].id
@@ -161,14 +202,20 @@ public actor FolderCaptureService {
                         state.history[index].state = "captured"; state.history[index].documentID = record.id; state.history[index].message = "Verified copy captured in Inbox; manual approval required."; state.history[index].updatedAt = now
                         imported = true; try await save(); changed()
                     } catch let error as LibraryError {
+                        if try await waitForAvailability(file,folderID:folder.id,now:now) { continue }
                         if case .duplicate(let matches) = error, let match = matches.first, (try? await store.verifyCapturedDocument(match.id,expectedSHA256:hash)) != nil {
                             state.history[index].state = "duplicate"; state.history[index].documentID = match.id; state.history[index].message = "Exact duplicate already exists in the library; source left untouched."; state.history[index].processing = "notRequested"; state.history[index].move = "notRequested"
                         } else { state.history[index].state = "failed"; state.history[index].message = "Capture failed: \(error.localizedDescription) Source preserved; Retry is available." }
                         try await save()
                     } catch {
                         if fault != nil { throw error }
+                        if try await waitForAvailability(file,folderID:folder.id,now:now) { continue }
                         state.history[index].state = "failed"; state.history[index].message = "Inbox copy could not be completed. Source retained; Retry is available."
                         try await save()
+                    }
+                    } catch {
+                        if try await waitForAvailability(file,folderID:folder.id,now:now) { continue }
+                        throw error
                     }
                 }
                 for index in state.history.indices where state.history[index].folderID == folder.id && state.history[index].state == "captured" {
