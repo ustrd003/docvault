@@ -1,5 +1,12 @@
 # Changelog
 
+## V0.5.2 — Native scanning and PDF preparation
+
+- Accept user-supplied ScanSnap end-to-end evidence; retain advisory orientation hints.
+- Add explicit-selection ImageCaptureCore discovery, native controls/cancellation and private reusable profiles; monitored folders remain available.
+- Add thumbnail rotation/reorder/removal, merge/split previews and new Inbox derivatives with verified original-source archives/provenance and fresh analysis state.
+- Focused evidence and hardware limitations: docs/NativeCapturePreparation.md. Stop before V0.5.3.
+
 ## V0.5.2 — ScanSnap capture processing corrections
 
 - Permit automatic suggestions from usable partial text with explicit coverage; retain manual approval and validation.

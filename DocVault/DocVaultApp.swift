@@ -35,10 +35,14 @@ struct DocVaultApp: App {
 
 struct WorkspaceCommands: Commands {
     @FocusedValue(\.newNotebook) private var newNotebook
+    @FocusedValue(\.nativeScan) private var nativeScan
+    @FocusedValue(\.preparePDF) private var preparePDF
     @FocusedValue(\.toggleMetadataInspector) private var toggleInspector
     @Environment(\.openWindow) private var openWindow
     var body: some Commands {
         CommandGroup(after: .newItem) {
+            Button("Scan from Scanner…") { nativeScan?() }.disabled(nativeScan == nil)
+            Button("Prepare / Merge PDFs…") { preparePDF?() }.disabled(preparePDF == nil)
             Button("Import from Evernote…") { openWindow(id: "evernote-migration") }
             Button("Inspect ENEX Files…") { openWindow(id: "enex-inspection") }
             Button("New Notebook…") { newNotebook?() }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(newNotebook == nil)

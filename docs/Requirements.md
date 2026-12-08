@@ -67,8 +67,8 @@ Core validation tests: FR-AI-002/005/006. Service tests: FR-AI-001/002, NFR-PRIV
 |---|---|---|---|
 | FR-DEMO-001 | Separate synthetic demonstration/test libraries using fictional identities, accounts and amounts | Implemented: isolated five-PDF fictional demo | Never select production roots; inspect generated corpus |
 | FR-DEMO-002 | Repeatable demo creation/reset including bills, receipts, statements and manuals | Initial creation implemented; reset deferred | Separate marked root; five fictional document types; no reset/deletion action |
-| FR-CAPTURE-001 | Evaluate direct scanner discovery, USB/network, feeder/flatbed/duplex, resolution/color, multipage PDF and preview | Backlog | Actual hardware matrix |
-| FR-CAPTURE-002 | Rotation, searchable PDF derivatives, blank-page detection, merge/split/reorder | Backlog | Page-order and original-byte preservation tests |
+| FR-CAPTURE-001 | Native scanner discovery, hardware-supported controls, reusable profiles and multipage Inbox capture | Implemented for review | NativeCapturePreparation.md; owned hardware acquisition unverified |
+| FR-CAPTURE-002 | Rotation, blank indicators, merge/split/reorder and previewed derivatives; searchable PDF generation remains deferred | Preparation implemented for review | NativeCapturePreparation.md; page order/original/archive integrity tests |
 | FR-CAPTURE-003 | Future automatic/barcode separation and scanner buttons | Future | Hardware-specific acceptance |
 
 ## PDF diagnostic and naming refinement
@@ -240,3 +240,7 @@ Provide native named monitored folders with persistent scoped access, enable/dis
 ### V0.5.2 — hardware processing corrections
 
 Distinguish confidently blank pages from image-only/failed extraction; blank pages do not make extraction incomplete. Automatic AI may use available partial text only with explicit coverage warnings and preserved evidence/manual approval. Offer likely-orientation correction without modifying originals, configurable 200/300 DPI per folder within safety limits, and clear persisted reasons for skipped/failed automatic processing. Implementation/evidence: FolderCapture.md.
+
+### V0.5.2 completion — native scanning and preparation
+
+Provide explicit-selection ImageCaptureCore discovery, hardware-supported native scan controls and reusable private profiles, multipage Inbox capture, progress/cancel/errors, and retained monitored-folder fallback. Provide thumbnail page organization, rotation/reorder/confirmed removal, merge/split and preview before creating new Inbox derivatives. Preserve original archives/provenance and manual source metadata; use fresh document identities and analysis state. Implementation, accepted ScanSnap evidence and hardware limitations: [NativeCapturePreparation.md](NativeCapturePreparation.md). Stop before V0.5.3.

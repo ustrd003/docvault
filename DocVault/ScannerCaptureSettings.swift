@@ -5,11 +5,13 @@ import DocVaultCore
 struct ScannerCaptureSettings: View {
     @ObservedObject var model: LibraryViewModel
     @State private var folderName = ""
+    @State private var nativeScanning = false
     @State private var removal: UUID?
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
                 Text("Scanner & Capture").font(.title2.bold())
+                Button("Open Native Scanner…") { nativeScanning = true }.disabled(!model.isOpen)
                 Text("Use ScanSnap or other scanning software to save PDFs into a monitored folder. Monitoring runs only while DocVault is open. Every capture still requires manual filing approval.").font(.callout)
                 Text("Inbox destination: \(model.rootPath)").font(.caption).textSelection(.enabled)
                 HStack { TextField("Folder name",text:$folderName); Button("Choose Folder…") { choose() }.disabled(model.captureSnapshot == nil) }
@@ -37,7 +39,8 @@ struct ScannerCaptureSettings: View {
                 }
                 Text("Only top-level regular PDFs are monitored. Files must remain stable and contain a complete PDF; temporary names, subfolders and links are excluded. Sources stay untouched unless Move to Processed is enabled. Folder history remains after monitoring is removed.").font(.caption)
             }.padding(20)
-        }.confirmationDialog("Remove folder monitoring?",isPresented:Binding(get:{ removal != nil },set:{ if !$0 { removal = nil } }),titleVisibility:.visible) {
+        }.sheet(isPresented:$nativeScanning) { NativeScannerWorkspace(library:model) }
+        .confirmationDialog("Remove folder monitoring?",isPresented:Binding(get:{ removal != nil },set:{ if !$0 { removal = nil } }),titleVisibility:.visible) {
             Button("Remove Monitoring",role:.destructive) { if let id = removal { Task { await model.removeCaptureFolder(id) } }; removal = nil }
             Button("Cancel",role:.cancel) { removal = nil }
         } message: { Text("Source files, Inbox copies and capture history are retained. Only monitoring and its saved folder access are removed.") }

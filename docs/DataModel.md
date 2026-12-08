@@ -142,3 +142,7 @@ Existing DocumentMetadata/manifest schemas remain unchanged; originalFilename/SH
 ### V0.5.2 compatible capture/extraction additions
 
 Capture schema 1 adds optional folder/intent `ocrDPI` (absent means 200). SourceTextPage adds optional visual assessment and suggested preview rotation. DocumentMetadata adds optional schema-1 ProcessingDiagnostic with state, reason and explicit usable/blank/unavailable/analyzed page lists. Existing UUIDs, approved metadata and original documents are unchanged. Portable extraction heuristic version 2 and the OCR engine identity prevent reuse of incompatible extraction/analysis artifacts. See FolderCapture.md for behavior and validation.
+
+### V0.5.2 preparation provenance and scan profiles
+
+Optional `DocumentMetadata.preparation` schema 1 records session UUID/time/kind, stable source UUIDs/optional original-document UUIDs, source filenames/SHA-256/relative archive paths, and ordered output-page references with rotation. Source archives travel with the derivative during approval and are verified on reopening. New output UUIDs have no inherited extraction/AI state. Private scan-profile JSON has schema 1 with profile UUID/name/unit/resolution/pixel type/duplex; no document contents or production catalog authority. Detailed behavior/limits: [NativeCapturePreparation.md](NativeCapturePreparation.md).

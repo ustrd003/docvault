@@ -21,6 +21,8 @@ struct LibraryView: View {
     @AppStorage("workspace.sort", store: WorkspacePreferences.store) private var sort = "import"
     @AppStorage("workspace.inspector", store: WorkspacePreferences.store) private var inspectorVisible = true
     @State private var pickingPDF = false
+    @State private var nativeScanning = false
+    @State private var preparingPDF = false
     @State private var confirmingPartialAnalysis = false
     @State private var confirmingCancellation = false
     @State private var showingCleanup = false
@@ -129,6 +131,8 @@ struct LibraryView: View {
     }
     private var configuredWorkspace: some View {
         workspace
+        .focusedSceneValue(\.nativeScan, { nativeScanning = true })
+        .focusedSceneValue(\.preparePDF, { preparingPDF = true })
         .focusedSceneValue(\.newNotebook, { notebookAction = .create(assign: false) })
         .focusedSceneValue(\.toggleMetadataInspector, { toggleInspector() })
         .navigationTitle("DocVault")
@@ -173,6 +177,8 @@ struct LibraryView: View {
             }
             ToolbarItem(placement: .secondaryAction) {
                 Menu {
+                    Button("Scan from Scanner…") { nativeScanning = true }.disabled(!model.isOpen)
+                    Button("Prepare / Merge PDFs…") { preparingPDF = true }.disabled(model.busy || !model.isOpen || model.selected?.migration != nil)
                     Button("New Notebook…") { notebookAction = .create(assign: false) }.disabled(model.busy || !model.isOpen)
                     Button("PDF Diagnostic…") { openWindow(id: "diagnostics") }
                     Button("Cleanup Preview…") { Task { await model.previewCleanup(); showingCleanup = true } }.disabled(model.busy)
@@ -186,6 +192,8 @@ struct LibraryView: View {
         .task { await model.open() }
         .onChange(of: model.draft) { model.draftChanged() }
         .onChange(of: model.libraryID) { restoreDestination() }
+        .sheet(isPresented:$nativeScanning) { NativeScannerWorkspace(library:model) }
+        .sheet(isPresented:$preparingPDF) { PDFPreparationWorkspace(library:model,initialURLs:model.previewURL.map { [$0] } ?? [],initialDocumentID:model.selectedID,knownBlankPages:Set((model.extraction?.pages ?? []).filter { $0.status == .blank }.map(\.number))) }
         .sheet(isPresented: $managingTags) { ManageTagsWorkspace(model: model, selectedDocuments: selectedDocuments) }
         .onChange(of: selectedDocuments) {
             if selectedDocuments.count == 1, let id = selectedDocuments.first, id != model.selectedID { Task { await model.select(id) } }

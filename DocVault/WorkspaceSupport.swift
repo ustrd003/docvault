@@ -239,3 +239,10 @@ extension FocusedValues {
         set { self[NewNotebookKey.self] = newValue }
     }
 }
+
+private struct NativeScanActionKey: FocusedValueKey { typealias Value = () -> Void }
+private struct PreparePDFActionKey: FocusedValueKey { typealias Value = () -> Void }
+extension FocusedValues {
+    var nativeScan: (() -> Void)? { get { self[NativeScanActionKey.self] } set { self[NativeScanActionKey.self] = newValue } }
+    var preparePDF: (() -> Void)? { get { self[PreparePDFActionKey.self] } set { self[PreparePDFActionKey.self] = newValue } }
+}

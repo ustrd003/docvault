@@ -362,3 +362,13 @@ extension LibraryViewModel {
         catch { captureMessage = error.localizedDescription }
     }
 }
+
+extension LibraryViewModel {
+    func importPrepared(_ prepared: PreparedPDF, retainDuplicate: Bool = false) async throws {
+        guard let store else { throw LibraryError.invalidState }
+        let record = try await store.importPreparedPDF(prepared,retainDuplicate:retainDuplicate)
+        try await refresh()
+        // Do not replace or flush the current review draft; the user selects the new Inbox record explicitly.
+        guard record.approved == nil else { throw LibraryError.invalidState }
+    }
+}

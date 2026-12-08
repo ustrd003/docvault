@@ -171,6 +171,13 @@ public actor LocalLibraryStore {
         let size = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard size.isRegularFile == true, Int64(size.fileSize ?? -1) == record.fileSize,
               try Self.checksum(of: file) == record.sha256 else { throw LibraryError.integrityFailure }
+        if let preparation = record.preparation {
+            guard preparation.schemaVersion == 1, !preparation.pages.isEmpty, !preparation.sources.isEmpty else { throw LibraryError.integrityFailure }
+            for source in preparation.sources {
+                guard source.archivePath == "preparation-sources/\(source.id.uuidString).bin",
+                      try Self.checksum(of:safeURL("\(prefix)/\(source.archivePath)")) == source.sha256 else { throw LibraryError.integrityFailure }
+            }
+        }
         if let text = record.extractedTextPath { _ = try safeURL("\(prefix)/\(text)") }
         return file
     }
@@ -278,7 +285,7 @@ public actor LocalLibraryStore {
     public func importPDF(from url: URL, importSource: String = "filePicker", retainDuplicate: Bool = false) throws -> DocumentMetadata {
         try importPDF(from: url, importSource: importSource, retainDuplicate: retainDuplicate, documentID: UUID())
     }
-    private func importPDF(from url: URL, importSource: String, retainDuplicate: Bool, documentID: UUID, ignoreIncompleteCaptures: Bool = false) throws -> DocumentMetadata {
+    private func importPDF(from url: URL, importSource: String, retainDuplicate: Bool, documentID: UUID, ignoreIncompleteCaptures: Bool = false, prepared: PreparedPDF? = nil) throws -> DocumentMetadata {
         try requireTagReady()
         try checkOpen()
         let access = url.startAccessingSecurityScopedResource()
@@ -295,6 +302,7 @@ public actor LocalLibraryStore {
         }.map { DuplicateMatch(id: $0.id, title: $0.displayTitle, status: $0.status) }
         if !retainDuplicate, !matches.isEmpty { throw LibraryError.duplicate(matches) }
         var record = DocumentMetadata(id: documentID, originalFilename: url.lastPathComponent, sourceFormat: "pdf", fileSize: Int64(size), sha256: hash, importSource: importSource)
+        record.preparation = prepared?.provenance
         let folder = try directory(record.id, saved: false)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         // Persist intent before copying; an interrupted import remains visible and recoverable.
@@ -305,6 +313,17 @@ public actor LocalLibraryStore {
             guard try Self.checksum(of: incoming) == hash, try Self.checksum(of: url) == hash else { throw LibraryError.integrityFailure }
             let original = try safeURL("staging/\(record.id.uuidString)/original.pdf")
             try FileManager.default.moveItem(at: incoming, to: original)
+            if let prepared {
+                let archive = folder.appendingPathComponent("preparation-sources")
+                try FileManager.default.createDirectory(at:archive,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+                for source in prepared.provenance.sources {
+                    guard source.archivePath == "preparation-sources/\(source.id.uuidString).bin", let sourceURL = prepared.sourceURLs[source.id], try Self.checksum(of:sourceURL) == source.sha256 else { throw LibraryError.integrityFailure }
+                    let copy = folder.appendingPathComponent(source.archivePath)
+                    try FileManager.default.copyItem(at:sourceURL,to:copy)
+                    guard try Self.checksum(of:copy) == source.sha256 else { throw LibraryError.integrityFailure }
+                    let handle = try FileHandle(forWritingTo:copy); try handle.synchronize(); try handle.close()
+                }
+            }
             _ = try verify(record, prefix: "staging/\(record.id.uuidString)")
             record.status = .readyForAnalysis; record.recordRevision()
             try persistStaged(record)
@@ -554,6 +573,12 @@ public actor LocalLibraryStore {
         }
         if let path = record.extractedTextPath {
             try FileManager.default.copyItem(at: safeURL("staging/\(id.uuidString)/\(path)"), to: safeURL("\(transactionPrefix)/\(path)"))
+        }
+        if let preparation = record.preparation {
+            try FileManager.default.createDirectory(at:safeURL("\(transactionPrefix)/preparation-sources"),withIntermediateDirectories:false)
+            for source in preparation.sources {
+                try FileManager.default.copyItem(at:safeURL("staging/\(id.uuidString)/\(source.archivePath)"),to:safeURL("\(transactionPrefix)/\(source.archivePath)"))
+            }
         }
         _ = try verify(record, prefix: transactionPrefix)
         try writeRecord(record, at: "\(transactionPrefix)/metadata.json")
@@ -1254,5 +1279,18 @@ extension LocalLibraryStore {
         try requireTagReady(); var record = try processingRecord(id,token:token)
         record.processingDiagnostic = diagnostic; record.recordRevision(); try persistProcessingRecord(record)
         return record.revision.id
+    }
+}
+
+public extension LocalLibraryStore {
+    /// Always a new Inbox identity: old extraction, AI checkpoints and approved/manual fields stay with their original.
+    func importPreparedPDF(_ prepared: PreparedPDF, retainDuplicate: Bool = false) throws -> DocumentMetadata {
+        guard prepared.provenance.schemaVersion == 1, !prepared.provenance.pages.isEmpty,
+              Set(prepared.provenance.sources.map(\.id)).count == prepared.provenance.sources.count,
+              prepared.provenance.pages.allSatisfy({ page in page.page > 0 && [0,90,180,270].contains(page.rotation) && prepared.provenance.sources.contains { $0.id == page.sourceID } }) else { throw LibraryError.invalidState }
+        for source in prepared.provenance.sources {
+            if let originalID = source.documentID { guard records[originalID]?.sha256 == source.sha256 else { throw LibraryError.integrityFailure } }
+        }
+        return try importPDF(from:prepared.url,importSource:prepared.provenance.kind,retainDuplicate:retainDuplicate,documentID:UUID(),prepared:prepared)
     }
 }

@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current state: V0.5.1 baseline `9c8454b`; V0.5.2 hardware processing corrections authorized and implemented for review. Scope, focused evidence and remaining checks: [FolderCapture.md](FolderCapture.md). Prior incomplete UI/accessibility findings remain. No later capture milestone, drivers, daemon, mobile or production iCloud is authorized.
+Current state: V0.5.2 baseline `07b3ff9`; user’s actual ScanSnap capture/OCR/blank handling/AI/filing path is accepted. Remaining native scanning and PDF preparation are implemented for review: [NativeCapturePreparation.md](NativeCapturePreparation.md). Hardware acquisition and prior incomplete UI/accessibility findings remain unverified as documented. Stop before V0.5.3; no drivers, daemon, mobile or production iCloud authorized.
 
 | Priority | Item | Status / gate |
 |---|---|---|

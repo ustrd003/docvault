@@ -149,3 +149,10 @@ These decisions clarify future architectural compatibility only; they do not aut
 | ADR | Status | Decision and trade-off |
 |---|---|---|
 | 068 | Implemented for while-open PDF capture | Use top-level polling and app-scoped bookmarks for explicitly chosen non-overlapping folders; reject library/Git/recursive loops. Persist library-bound capture intents with document UUIDs and monotonic state revisions, reuse verified Inbox imports, and retain incomplete attempts. Optional processing is separate from detection; optional Processed moves follow durable verification. No daemon, driver, new dependency or change to manual approval. Stability remains a producer heuristic; hardware/power-loss gates are documented in FolderCapture.md. |
+
+## V0.5.2 — native scanning and PDF preparation
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 069 | Implemented for review | ImageCaptureCore discovery remains unselected until explicit user choice; use Apple’s native scanner view for supported controls and private reusable profiles. Assemble received files through PDF preparation into the existing Inbox. Monitored folders remain the universal fallback; no driver/daemon. Hardware acquisition is unverified. |
+| 070 | Implemented for review | PDF edits create new Inbox UUIDs with verified source-byte archives and output-page provenance. Existing originals/manual metadata/checkpoints are immutable; new identities have fresh analysis state. Verify archives during import/approval/reopen. Temporary plans are session-only; split retries skip acknowledged outputs within the session. Details and limits: NativeCapturePreparation.md. |
