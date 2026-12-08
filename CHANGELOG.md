@@ -1,5 +1,11 @@
 # Changelog
 
+## Official application icon
+
+- Adopt supplied DocVault-AppIcon.png, retaining the unchanged 1024 × 1024 transparent master for future iOS/iPadOS assets. Generate all ten macOS AppIcon size/scale slots without cropping or artwork changes.
+- Add Assets.xcassets to the application resources and select AppIcon for Debug/Release. No previous catalog/placeholder assets existed.
+- One Debug build passed; compiled AppIcon.icns and bundle icon declaration verified, with a brief Finder Get Info visual check. Dock/application-switcher and Launchpad were not separately exercised. No regression tests or application behavior changes.
+
 ## V0.3.2 — Advanced Tag Management
 
 - Accept V0.3.1 at eec2420; add stable tag catalog, exact-spelling migration, management, chip autocomplete, Any/All sidebar filtering and explicit bulk assignment/removal.
