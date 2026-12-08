@@ -59,6 +59,16 @@ struct ENEXInspectionWorkspace: View {
         VStack(alignment: .leading) {
             Text("\(report.noteCount) notes · \(ByteCountFormatter.string(fromByteCount: report.exportBytes, countStyle: .file)) · \(report.tags.count) unique tags").font(.headline)
             Text("Notebook/stack hierarchy is not guaranteed by ENEX. Supply a verified export-to-notebook mapping before migration.").font(.caption)
+            if report.warningSummary.isEmpty { Text("No inspection warnings.").font(.callout) }
+            else {
+                DisclosureGroup("Warning summary · \(report.warningSummary.values.reduce(0,+)) occurrences · \(report.notesWithWarnings) of \(report.noteCount) notes") {
+                    ScrollView { VStack(alignment: .leading) {
+                        ForEach(report.warningSummary.keys.sorted(), id: \.self) { warning in
+                            Text("\(report.warningSummary[warning,default:0]) × \(warning)").font(.caption).textSelection(.enabled)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 140)
+                }
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     DisclosureGroup("Export attributes and tag associations") {
@@ -80,10 +90,13 @@ struct ENEXInspectionWorkspace: View {
         GroupBox {
             VStack(alignment: .leading, spacing: 7) {
                 Text(note.title.isEmpty ? "Untitled note" : note.title).font(.headline)
-                Text("Created: \(note.created) · Modified: \(note.updated)").font(.caption)
-                Text("\(note.classifications.joined(separator: " · "))\nTags: \(note.tags.joined(separator: ", "))")
+                Text("Created: \(ENEXPresentation.timestamp(note.created)) · Modified: \(ENEXPresentation.timestamp(note.updated))").font(.caption)
+                Text("\(note.classifications.joined(separator: " · "))\n\(ENEXPresentation.tags(note.tags))")
                 ForEach(Array(note.warnings.enumerated()), id: \.offset) { _,warning in Text(warning).font(.caption).foregroundStyle(.orange) }
-                DisclosureGroup("Attributes") { Text(note.attributes.sorted(by: { $0.key < $1.key }).map { "\($0.key): \($0.value)" }.joined(separator: "\n")) }
+                DisclosureGroup("Attributes and original timestamps") {
+                    Text("Created (original): \(note.created)\nModified (original): \(note.updated)")
+                    Text(note.attributes.sorted(by: { $0.key < $1.key }).map { "\($0.key): \($0.value)" }.joined(separator: "\n"))
+                }
                 DisclosureGroup("ENML source (never rendered)") { Text(note.enml).font(.system(.caption, design: .monospaced)) }
                 DisclosureGroup("Resources (\(note.resources.count))") {
                     ForEach(Array(note.resources.enumerated()), id: \.offset) { _,resource in

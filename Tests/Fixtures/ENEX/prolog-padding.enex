@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE en-export SYSTEM "http://xml.evernote.com/pub/evernote-export4.dtd">
+<en-export>
+<note><title>Synthetic padded ENML</title><created>20261208T120000Z</created><updated>20261208T120000Z</updated><content><![CDATA[
+      <?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd">
+<en-note xmlns="http://xml.evernote.com/pub/enml2.dtd"><div>Fictional &quot;quoted&quot; text &amp; numeric space &#160;.</div><en-media type="image/png" hash="5d41402abc4b2a76b9719d911017c592"/><en-media type="image/png" hash="5d41402abc4b2a76b9719d911017c592"/></en-note>]]></content><resource><data encoding="base64">aGVsbG8=</data><mime>image/png</mime></resource></note>
+</en-export>

@@ -1,5 +1,12 @@
 # Changelog
 
+## V0.4.1 — ENML compatibility refinement
+
+- Normalize declaration padding only in transient parser input, retaining exact original ENML and all XML security protections. Add a minimal synthetic regression fixture.
+- Verify ENML attachment references against incrementally decoded MD5 hashes, allowing repeated references; replace misleading partial-parse count warnings with explicit validation status.
+- Add locale-aware dates with original timestamps in details, “No tags”, and an export-wide note/resource warning summary.
+- Six focused synthetic tests passed across the targeted run/retry; one Debug build succeeded. One private actual-export inspection and source-integrity verification completed. Remaining limitations are recorded in ENEXInspection.md; no migration engine or unrelated validation.
+
 ## V0.4.1 — ENEX Discovery and Inspection
 
 - Add read-only streaming ENEX inspection and a native File-menu workspace with paged notes, inert ENML, tags, resource sizes/classifications and migration warnings. No library writes, resource fetching, OCR or AI.

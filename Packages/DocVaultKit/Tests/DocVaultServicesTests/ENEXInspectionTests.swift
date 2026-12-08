@@ -46,3 +46,38 @@ private func fixture() -> URL {
     let capped = try ENEXInspector.inspect(url); defer { capped.removeTemporaryResults() }
     #expect(try capped.note(0).warnings.contains { $0.contains("truncated") })
 }
+
+@Test func enexPaddedPrologAndHashedRepeatedMediaRemainVerbatim() throws {
+    let url = fixture().deletingLastPathComponent().appendingPathComponent("prolog-padding.enex")
+    let original = try Data(contentsOf: url)
+    let report = try ENEXInspector.inspect(url); defer { report.removeTemporaryResults() }
+    let note = try report.note(0)
+    #expect(note.enml.hasPrefix("\n      <?xml")); #expect(note.enml.contains("&quot;"))
+    #expect(note.resources[0].decodedMD5 == "5d41402abc4b2a76b9719d911017c592")
+    #expect(note.warnings.isEmpty); #expect(report.warningSummary.isEmpty)
+    #expect(report.notesWithWarnings == 0); #expect(try Data(contentsOf: url) == original)
+}
+@Test func enexHashMismatchAndMalformedContentHaveAccurateSummary() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).enex")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let xml = """
+    <en-export><note><title>Fictional</title><created>20261208T120000Z</created><updated>20261208T120000Z</updated><content><![CDATA[<en-note><en-media type="image/png" hash="00000000000000000000000000000000"/></en-note>]]></content><resource><data encoding="base64">aGVsbG8=</data><mime>image/png</mime></resource></note></en-export>
+    """
+    try Data(xml.utf8).write(to: url)
+    let report = try ENEXInspector.inspect(url); defer { report.removeTemporaryResults() }
+    #expect(report.notesWithWarnings == 1)
+    #expect(report.warningSummary["ENML media reference has no matching decoded resource hash."] == 1)
+    #expect(report.warningSummary["Resource is unreferenced or cannot be verified against ENML media hashes."] == 1)
+    let malformed = try ENEXInspector.inspect(fixture()); defer { malformed.removeTemporaryResults() }
+    let note = try malformed.note(3)
+    #expect(note.warnings.contains("Attachment references could not be fully checked because ENML parsing failed."))
+    #expect(!note.warnings.contains { $0.contains("counts differ") })
+    #expect(malformed.warningSummary["Malformed base64 resource."] == 1)
+}
+@Test func enexTimestampAndTagPresentationPreservesUnknownValues() {
+    let date = ENEXPresentation.timestamp("20261208T120000Z", locale: Locale(identifier: "en_US"), timeZone: TimeZone(secondsFromGMT: 0)!)
+    #expect(date.contains("Dec 8, 2026")); #expect(date.contains("12:00"))
+    #expect(ENEXPresentation.timestamp("20269999T120000Z") == "20269999T120000Z")
+    #expect(ENEXPresentation.timestamp("") == "Unknown")
+    #expect(ENEXPresentation.tags([]) == "No tags"); #expect(ENEXPresentation.tags(["Fictional"]) == "Tags: Fictional")
+}

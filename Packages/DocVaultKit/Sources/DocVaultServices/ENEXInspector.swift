@@ -1,10 +1,12 @@
 import Foundation
+import CryptoKit
 #if canImport(FoundationXML)
 import FoundationXML
 #endif
 
 public struct ENEXResource: Codable, Sendable {
     public var mime = "", filename = "", attributes: [String:String] = [:]
+    public var decodedMD5: String?
     public var decodedBytes = 0
     public var warnings: [String] = []
 }
@@ -17,6 +19,8 @@ public struct ENEXNote: Codable, Sendable, Identifiable {
 public struct ENEXInspection: Sendable {
     public let sourceName: String, exportBytes: Int64, noteCount: Int
     public let attributes: [String:String], tags: [String:Int], warnings: [String]
+    public let warningSummary: [String:Int]
+    public let notesWithWarnings: Int
     public let directory: URL
     public func note(_ index: Int) throws -> ENEXNote {
         try JSONDecoder().decode(ENEXNote.self, from: Data(contentsOf: directory.appendingPathComponent("\(index).json")))
@@ -59,13 +63,19 @@ public enum ENEXInspector {
             if let error = delegate.failure { throw error }
             guard parsed, delegate.rootSeen else { throw ENEXInspectionError.invalid("Malformed ENEX at line \(parser.lineNumber): \(parser.parserError?.localizedDescription ?? "expected en-export root"). No complete inspection is available.") }
             // Foundation XMLParser cannot parse ENML reentrantly inside an outer-parser callback.
+            var summary: [String:Int] = [:], notesWithWarnings = 0
+            for warning in delegate.warnings { summary[warning, default: 0] += 1 }
             for index in 0..<delegate.count {
                 if cancelled() { throw ENEXInspectionError.invalid("Inspection cancelled.") }
                 let url = directory.appendingPathComponent("\(index).json")
                 let note = try JSONDecoder().decode(ENEXNote.self, from: Data(contentsOf: url))
-                try JSONEncoder().encode(delegate.annotate(note)).write(to: url, options: .atomic)
+                let annotated = delegate.annotate(note)
+                let allWarnings = annotated.warnings + annotated.resources.flatMap(\.warnings)
+                if !allWarnings.isEmpty { notesWithWarnings += 1 }
+                for warning in allWarnings { summary[warning, default: 0] += 1 }
+                try JSONEncoder().encode(annotated).write(to: url, options: .atomic)
             }
-            return ENEXInspection(sourceName: source.lastPathComponent, exportBytes: (try source.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0, noteCount: delegate.count, attributes: delegate.exportAttributes, tags: delegate.tags, warnings: delegate.warnings, directory: directory)
+            return ENEXInspection(sourceName: source.lastPathComponent, exportBytes: (try source.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0, noteCount: delegate.count, attributes: delegate.exportAttributes, tags: delegate.tags, warnings: delegate.warnings, warningSummary: summary, notesWithWarnings: notesWithWarnings, directory: directory)
         } catch { try? FileManager.default.removeItem(at: directory); throw error }
     }
 }
@@ -74,6 +84,7 @@ private final class ENEXDelegate: NSObject, XMLParserDelegate {
     var count = 0, rootSeen = false, exportAttributes: [String:String] = [:], tags: [String:Int] = [:], warnings: [String] = []
     var failure: Error?, path: [String] = [], text = "", textBytes = 0, textTruncated = false
     var noteTextBytes = 0, noteElements = 0
+    var resourceMD5 = Insecure.MD5()
     var note: ENEXNote?, resource: ENEXResource?, encoded = "", paddingSeen = false
     let textLimit = 2_097_152
     init(directory: URL, cancelled: @escaping @Sendable () -> Bool) { self.directory = directory; self.cancelled = cancelled }
@@ -90,7 +101,7 @@ private final class ENEXDelegate: NSObject, XMLParserDelegate {
             resource = ENEXResource()
         }
         if name == "data", resource != nil {
-            encoded = ""; paddingSeen = false
+            encoded = ""; paddingSeen = false; resourceMD5 = Insecure.MD5()
             if attributes["encoding"] != "base64" { resource?.warnings.append("Unsupported resource encoding; decoded size unavailable.") }
             for (key,value) in attributes { resource?.attributes["data.\(key)"] = value }
             resource?.attributes["data.encoding"] = attributes["encoding"] ?? "missing"
@@ -112,7 +123,7 @@ private final class ENEXDelegate: NSObject, XMLParserDelegate {
             if paddingSeen { if resource?.warnings.contains("Malformed base64 resource.") == false { resource?.warnings.append("Malformed base64 resource.") }; continue }
             encoded.append(c)
             if encoded.count == 4 {
-                if let bytes = Data(base64Encoded: encoded) { resource?.decodedBytes += bytes.count }
+                if let bytes = Data(base64Encoded: encoded) { resource?.decodedBytes += bytes.count; resourceMD5.update(data: bytes) }
                 else if resource?.warnings.contains("Malformed base64 resource.") == false { resource?.warnings.append("Malformed base64 resource.") }
                 if encoded.contains("=") { paddingSeen = true }; encoded = ""
             }
@@ -123,6 +134,9 @@ private final class ENEXDelegate: NSObject, XMLParserDelegate {
         if textTruncated { note?.warnings.append("\(name) exceeds 2 MiB; inspection text is truncated. Source remains authoritative.") }
         if path == ["en-export", "note", "resource", "data"] {
             if !encoded.isEmpty { resource?.warnings.append("Incomplete base64 resource.") }
+            if resource?.attributes["data.encoding"] == "base64", resource?.warnings.isEmpty == true {
+                resource?.decodedMD5 = resourceMD5.finalize().map { String(format: "%02x", $0) }.joined()
+            }
         } else if path == ["en-export", "note", "resource", "mime"] { resource?.mime = text }
         else if path.contains("resource-attributes"), name != "resource-attributes" {
             resource?.attributes[name] = text
@@ -163,12 +177,36 @@ private final class ENEXDelegate: NSObject, XMLParserDelegate {
     }
     func annotate(_ input: ENEXNote) -> ENEXNote {
         var n = input
-        let markup = ENMLDelegate(); let contentParser = XMLParser(data: Data(n.enml.utf8)); contentParser.shouldResolveExternalEntities = false; contentParser.externalEntityResolvingPolicy = .never; contentParser.delegate = markup
-        if !n.enml.isEmpty && (!contentParser.parse() || !markup.root) { n.warnings.append("Malformed or unsupported ENML.") }
+        let markup = ENMLDelegate()
+        // Evernote may indent a complete XML document inside CDATA. Retain source verbatim;
+        // remove only XML prolog padding from the transient parser input.
+        let unpadded = String(String.UnicodeScalarView(n.enml.unicodeScalars.drop(while: { [0x20, 0x09, 0x0D, 0x0A, 0xFEFF].contains($0.value) })))
+        let parseText = unpadded.hasPrefix("<?xml") ? String(unpadded) : n.enml
+        let contentParser = XMLParser(data: Data(parseText.utf8))
+        contentParser.shouldResolveExternalEntities = false; contentParser.externalEntityResolvingPolicy = .never; contentParser.delegate = markup
+        let validENML = !n.enml.isEmpty && contentParser.parse() && markup.root
+        if !n.enml.isEmpty && !validENML { n.warnings.append("Malformed or unsupported ENML.") }
         n.warnings += markup.warnings
         if markup.internalLinks { n.warnings.append("Internal Evernote note links require source-identity resolution.") }
         if markup.encrypted { n.warnings.append("Encrypted content requires user-led decryption; not inspected.") }
-        if markup.mediaCount != n.resources.count { n.warnings.append("ENML media/resource counts differ; attachment mapping requires verification.") }
+        if validENML {
+            let hashes = Set(n.resources.compactMap(\.decodedMD5))
+            var referenced: Set<String> = []
+            for media in markup.media {
+                let hash = (media["hash"] ?? "").lowercased()
+                guard hash.count == 32, hash.allSatisfy({ $0.isHexDigit && $0.isASCII }) else {
+                    n.warnings.append("ENML media reference has a missing or invalid resource hash."); continue
+                }
+                referenced.insert(hash)
+                if !hashes.contains(hash) { n.warnings.append("ENML media reference has no matching decoded resource hash.") }
+                else if let mime = media["type"], !n.resources.contains(where: { $0.decodedMD5 == hash && $0.mime.lowercased() == mime.lowercased() }) {
+                    n.warnings.append("ENML media MIME type differs from its matching resource.")
+                }
+            }
+            if n.resources.contains(where: { $0.decodedMD5.map { !referenced.contains($0) } ?? true }) {
+                n.warnings.append("Resource is unreferenced or cannot be verified against ENML media hashes.")
+            }
+        } else if !n.resources.isEmpty { n.warnings.append("Attachment references could not be fully checked because ENML parsing failed.") }
         if n.resources.contains(where: { $0.mime == "application/pdf" }) { n.classifications.append("PDF") }
         if n.resources.contains(where: { $0.mime.hasPrefix("image/") }) { n.classifications.append("Image") }
         if n.attributes["source-url"] != nil || n.attributes["source"]?.contains("web") == true { n.classifications.append("Web clip") }
@@ -182,9 +220,9 @@ private final class ENEXDelegate: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?) -> Data? { stop(parser, "External XML resolution is disabled."); return nil }
 }
 private final class ENMLDelegate: NSObject, XMLParserDelegate {
-    var root = false, hasText = false, internalLinks = false, encrypted = false, mediaCount = 0, warnings: [String] = []
+    var root = false, hasText = false, internalLinks = false, encrypted = false, mediaCount = 0, warnings: [String] = [], media: [[String:String]] = []
     func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String:String]) {
-        if name == "en-note" { root = true }; if name == "en-crypt" { encrypted = true }; if name == "en-media" { mediaCount += 1 }
+        if name == "en-note" { root = true }; if name == "en-crypt" { encrypted = true }; if name == "en-media" { mediaCount += 1; media.append(attributes) }
         if attributes.values.contains(where: { $0.lowercased().contains("evernote://") }) { internalLinks = true }
         if ["script","iframe","object","embed","form"].contains(name.lowercased()) || attributes.keys.contains(where: { $0.lowercased().hasPrefix("on") }) { if !warnings.contains("Active embedded content is unsupported and was not rendered.") { warnings.append("Active embedded content is unsupported and was not rendered.") } }
     }
@@ -192,4 +230,14 @@ private final class ENMLDelegate: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, foundInternalEntityDeclarationWithName name: String, value: String?) { warnings.append("Custom ENML entities are unsupported."); parser.abortParsing() }
     func parser(_ parser: XMLParser, foundExternalEntityDeclarationWithName name: String, publicID: String?, systemID: String?) { warnings.append("External ENML entities are unsupported."); parser.abortParsing() }
     func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?) -> Data? { nil }
+}
+
+public enum ENEXPresentation {
+    public static func timestamp(_ raw: String, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+        let source = DateFormatter(); source.locale = Locale(identifier: "en_US_POSIX"); source.calendar = Calendar(identifier: .gregorian); source.timeZone = TimeZone(secondsFromGMT: 0); source.dateFormat = "yyyyMMdd'T'HHmmss'Z'"; source.isLenient = false
+        guard let date = source.date(from: raw), source.string(from: date) == raw else { return raw.isEmpty ? "Unknown" : raw }
+        let display = DateFormatter(); display.locale = locale; display.timeZone = timeZone; display.dateStyle = .medium; display.timeStyle = .short
+        return display.string(from: date)
+    }
+    public static func tags(_ tags: [String]) -> String { tags.isEmpty ? "No tags" : "Tags: " + tags.joined(separator: ", ") }
 }
