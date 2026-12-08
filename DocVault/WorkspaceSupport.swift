@@ -19,9 +19,9 @@ struct DocumentRow: View {
                 else { Image(systemName: "doc.richtext").font(.title).foregroundStyle(.tertiary) }
             }.frame(width: display == "compact" ? 24 : 42, height: display == "compact" ? 32 : 56).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: display == "compact" ? 3 : 5) {
-                Text(WorkspacePresentation.filename(fields.filename, hidePDFExtension: hideExtension)).font(.system(.body, weight: .medium))
+                Text(record.migration != nil ? record.displayTitle : WorkspacePresentation.filename(fields.filename, hidePDFExtension: hideExtension)).font(.system(.body, weight: .medium))
                     .lineLimit(display == "compact" ? 2 : 3).help(fields.filename)
-                if display != "compact", let title = WorkspacePresentation.secondaryTitle(fields.title, filename: fields.filename) {
+                if record.migration == nil, display != "compact", let title = WorkspacePresentation.secondaryTitle(fields.title, filename: fields.filename) {
                     Text(title).font(.caption).lineLimit(1)
                 }
                 if let date = WorkspacePresentation.date(for: fields, locale: locale) { Text(date).font(.caption) }
@@ -34,7 +34,7 @@ struct DocumentRow: View {
         }.padding(.vertical, display == "compact" ? 3 : 8)
 
         .task(id: "\(record.id)-\(record.storedFilePath)") {
-            guard thumbnail == nil, !Task.isCancelled else { return }
+            guard record.migration == nil, thumbnail == nil, !Task.isCancelled else { return }
             if let cached = await PDFThumbnailCache.shared.cached(key: record.sha256) { thumbnail = NSImage(data: cached); return }
             guard let url = await model.thumbnailURL(record.id) else { return }
             let data = await PDFThumbnailCache.shared.image(url: url, key: record.sha256)

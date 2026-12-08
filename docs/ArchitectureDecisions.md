@@ -130,3 +130,10 @@ These decisions clarify future architectural compatibility only; they do not aut
 | ADR | Status | Decision and trade-off |
 |---|---|---|
 | 064 | Implemented | Standalone read-only service uses Foundation streaming XML, disabled external resolution, explicit entity rejection, incremental attachment size counting and private per-note temporary records. Parse ENML after the outer XML pass; show inert source only. Native paged inspection has no store dependency. Explicit caps/unsupported warnings prevent implying complete migration readiness; preservation mapping and limits are in ENEXInspection.md. No migration engine, new dependency or library schema change. |
+
+## V0.4.2 — restartable source-preserving migration
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 065 | Implemented in isolated test libraries only | Extend existing document authority with optional migration provenance and ENML-anchored packages for PDF/image/rich-note/native/composite sources. Preserve exact per-export archives plus complete note-level content, unknown metadata and attachment relationships. Marker 3 rejects old writers; legacy PDFs still decode. No production rich-note format or wizard is selected. |
+| 066 | Implemented | Pin explicit notebook/group/tag mapping and stable export-hash/ordinal UUID plans; checkpoint all staged file hashes before synchronized verified publication. Resume recognizes already published directories. Cross-export complete-note fingerprints require explicit retain/skip decisions; never deduplicate by title or attachment alone. Persist skips and retain failed/unresolved source data. Recovery limits and production gates are in MigrationStrategy.md. |

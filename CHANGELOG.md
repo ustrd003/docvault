@@ -1,5 +1,12 @@
 # Changelog
 
+## V0.4.2 — Evernote Migration Engine
+
+- Accept V0.4.1 at 811220f; add an isolated-test-only migration service with verified per-export archives, complete ENML/source metadata and safe decoded attachment paths.
+- Preserve source identities, titles, timestamps, tags, URLs, dimensions and unknown metadata; add portable typed provenance and read-only migrated-record placeholders without AI/OCR or automatic naming/classification.
+- Add explicit notebook/group/tag mapping, overlap review, stable UUIDs, durable staged publication/checkpoints, cancellation/resume, persistent skip decisions and accurate reconciliation.
+- Six focused synthetic tests passed; two affected tests and final Debug build passed after recovery refinements. One authorized private sample migration and independent integrity comparison completed. Detailed limits and validation are in MigrationStrategy.md; no wizard or production migration.
+
 ## V0.4.1 — ENML compatibility refinement
 
 - Normalize declaration padding only in transient parser input, retaining exact original ENML and all XML security protections. Add a minimal synthetic regression fixture.

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationXML)
+import FoundationXML
+#endif
 import CryptoKit
 import Darwin
 import DocVaultCore
@@ -62,6 +65,7 @@ public actor LocalLibraryStore {
     private var notebookCatalog = NotebookCatalog()
     private var tagCatalog = TagCatalog()
     private var tagRecoveryRequired = false
+    private var verifiedMigrationArchives: Set<String> = []
     private let tagFault: (@Sendable (Int) throws -> Void)?
     private var libraryID = UUID()
     private let notebookFault: (@Sendable () throws -> Void)?
@@ -99,7 +103,7 @@ public actor LocalLibraryStore {
                 let values = try marker.resourceValues(forKeys: [.isSymbolicLinkKey])
                 guard values.isSymbolicLink != true else { throw LibraryError.unsafePath }
                 let manifest = try JSONDecoder().decode(LibraryManifest.self, from: Data(contentsOf: marker))
-                guard [1, 2].contains(manifest.schemaVersion), manifest.purpose == "local-test-library" else { throw LibraryError.unsupportedLibrary }
+                guard [1, 2, 3].contains(manifest.schemaVersion), manifest.purpose == "local-test-library" else { throw LibraryError.unsupportedLibrary }
                 libraryID = manifest.id
                 notebooks = manifest.notebooks ?? []
             } else {
@@ -233,6 +237,7 @@ public actor LocalLibraryStore {
     }
     public func documentURL(_ id: UUID) throws -> URL {
         let record = try document(id)
+        try verifyMigrationFiles(record, prefix: base(record))
         return try verify(record, prefix: base(record))
     }
     public func extractedText(_ id: UUID) throws -> ExtractedPDF? {
@@ -308,6 +313,7 @@ public actor LocalLibraryStore {
         var record = try document(id)
         let saved = record.status == .approved && extractingSavedDocument
         guard [.readyForAnalysis, .awaitingReview, .failed].contains(record.status) || saved else { throw LibraryError.invalidState }
+        guard records[id]?.migration == nil else { throw LibraryError.invalidState }
         _ = try documentURL(id)
         if saved { savedExtractionIDs.insert(id) } else { record.status = .processing }
         if let configuration { record.extractionConfiguration = configuration }
@@ -589,7 +595,7 @@ public actor LocalLibraryStore {
                 guard record.id == id, record.status == .approved, let approved = record.approved,
                       approved.filename == record.storedFilePath,
                       approved.filename == FilenamePolicy.sanitize(approved.filename, fileExtension: record.sourceFormat) else { throw LibraryError.invalidState }
-                _ = try verify(record, prefix: "documents/\(entry)")
+                _ = try verify(record, prefix: "documents/\(entry)"); try verifyMigrationFiles(record, prefix: "documents/\(entry)")
                 if record.extractionSummary?.status == .processing {
                     record.extractionSummary = record.extractionSummary?.replacingStatus(.partial)
                     record.reviewWarnings.append("Extraction was interrupted. The approved PDF is intact; rerun extraction to finish.")
@@ -818,5 +824,243 @@ extension LocalLibraryStore {
         tagRecoveryRequired = false
         warnings.removeAll { $0.hasPrefix("Tag operation interrupted:") }
         return .init(operationID: plan.id, completed: plan.changes.count, requested: plan.requested, failed: plan.failed, pendingRecovery: false)
+    }
+}
+
+// MARK: - Isolated, restartable ENEX migration
+
+enum MigrationSavePoint: Sendable { case archived, prepared, beforePublication(Int), afterPublication(Int) }
+private struct MigrationEntry: Codable {
+    var id = UUID(), note: MigrationParsedNote, state = "prepared"
+    var record: DocumentMetadata?
+    var diagnostics: [String] = []
+}
+private struct MigrationCheckpoint: Codable {
+    var schemaVersion = 1, revision = 1
+    var libraryID: UUID, exportSHA256: String, originalFilename: String, mapping: ENEXMigrationMapping
+    var exportAttributes: [String:String] = [:], entries: [MigrationEntry] = []
+    var parsed = false
+}
+
+extension LocalLibraryStore {
+    /// Intentionally unavailable for an ordinary/personal library. No migration wizard yet.
+    public static func openMigrationTestLibrary(at root: URL) async throws -> LocalLibraryStore {
+        guard root.deletingLastPathComponent().lastPathComponent == "MigrationTestLibraries", UUID(uuidString: root.lastPathComponent) != nil else { throw LibraryError.unsuitableRoot }
+        let store = try await open(at: root)
+        do { try await store.authorizeMigrationTestRoot(); return store }
+        catch { await store.close(); throw error }
+    }
+    private func authorizeMigrationTestRoot() throws {
+        let marker = try safeURL("migration-test.json")
+        if FileManager.default.fileExists(atPath: marker.path) {
+            let identity = try JSONDecoder().decode(UUID.self, from: Data(contentsOf: marker))
+            guard identity == libraryID else { throw LibraryError.unsuitableRoot }
+        } else {
+            guard records.isEmpty else { throw LibraryError.unsuitableRoot }
+            try migrationWrite(JSONEncoder().encode(libraryID), to: marker)
+        }
+    }
+    private func requireMigrationTestRoot() throws {
+        try checkOpen(); try requireTagReady()
+        guard root.deletingLastPathComponent().lastPathComponent == "MigrationTestLibraries", UUID(uuidString: root.lastPathComponent) != nil,
+              try JSONDecoder().decode(UUID.self, from: Data(contentsOf: safeURL("migration-test.json"))) == libraryID else { throw LibraryError.unsuitableRoot }
+    }
+    private func migrationWrite(_ data: Data, to url: URL) throws {
+        try data.write(to: url, options: .atomic)
+        let file = try FileHandle(forWritingTo: url); defer { try? file.close() }; try file.synchronize()
+        try syncMigrationDirectory(url.deletingLastPathComponent())
+    }
+    private func syncMigrationDirectory(_ url: URL) throws {
+        let fd = Darwin.open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW); guard fd >= 0 else { throw LibraryError.unsafePath }; defer { Darwin.close(fd) }
+        guard fsync(fd) == 0 else { throw LibraryError.invalidState }
+    }
+    private func writeMigrationCheckpoint(_ checkpoint: inout MigrationCheckpoint) throws {
+        checkpoint.revision += 1
+        try migrationWrite(tagEncoder().encode(checkpoint), to: safeURL("migrations/\(checkpoint.exportSHA256)/checkpoint.json"))
+    }
+    private func validateMigrationMapping(_ mapping: ENEXMigrationMapping) throws {
+        guard let notebook = notebookCatalog.notebooks.first(where: { $0.id == mapping.notebookID }), notebook.parentGroupID == mapping.parentGroupID else { throw LibraryError.invalidMetadata(["Choose an existing notebook and its actual parent group explicitly."]) }
+        var names: Set<Data> = []
+        for choice in mapping.tags {
+            guard names.insert(Data(choice.source.utf8)).inserted, tagCatalog.active.contains(where: { $0.id == choice.targetID }) else { throw LibraryError.invalidMetadata(["Tag reconciliation contains duplicate source spellings or unavailable target tags."]) }
+        }
+    }
+    public func migrateENEX(from source: URL, mapping: ENEXMigrationMapping, decisions: ENEXMigrationDecisions = .init(), cancelled: @escaping @Sendable () -> Bool = { false }) throws -> ENEXMigrationReconciliation {
+        try migrateENEX(from: source, mapping: mapping, decisions: decisions, cancelled: cancelled, fault: nil)
+    }
+    func migrateENEX(from source: URL, mapping: ENEXMigrationMapping, decisions: ENEXMigrationDecisions = .init(), cancelled: @escaping @Sendable () -> Bool = { false }, fault: (@Sendable (MigrationSavePoint) throws -> Void)?) throws -> ENEXMigrationReconciliation {
+        try requireMigrationTestRoot(); try validateMigrationMapping(mapping)
+        guard source.isFileURL, try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw LibraryError.unsafePath }
+        let hash = try Self.checksum(of: source), prefix = "migrations/\(hash)"
+        let folder = try safeURL(prefix)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let archive = try safeURL("\(prefix)/source.enex"), journal = try safeURL("\(prefix)/checkpoint.json")
+        var checkpoint: MigrationCheckpoint
+        if FileManager.default.fileExists(atPath: journal.path) {
+            checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: Data(contentsOf: journal))
+            guard checkpoint.schemaVersion == 1, checkpoint.libraryID == libraryID, checkpoint.exportSHA256 == hash, checkpoint.mapping == mapping else { throw LibraryError.staleRevision }
+        } else {
+            checkpoint = .init(libraryID: libraryID, exportSHA256: hash, originalFilename: source.lastPathComponent, mapping: mapping)
+        }
+        if !FileManager.default.fileExists(atPath: archive.path) {
+            let pending = try safeURL("\(prefix)/archive-\(UUID()).tmp")
+            try FileManager.default.copyItem(at: source, to: pending)
+            guard try Self.checksum(of: pending) == hash, try Self.checksum(of: source) == hash else { throw LibraryError.integrityFailure }
+            let file = try FileHandle(forWritingTo: pending); try file.synchronize(); try file.close()
+            try FileManager.default.moveItem(at: pending, to: archive); try syncMigrationDirectory(folder)
+        }
+        guard try Self.checksum(of: archive) == hash else { throw LibraryError.integrityFailure }
+        try writeMigrationCheckpoint(&checkpoint); try fault?(.archived)
+        return try runMigration(&checkpoint, decisions: decisions, cancelled: cancelled, fault: fault)
+    }
+    public func resumeENEXMigration(exportSHA256 hash: String, decisions: ENEXMigrationDecisions = .init(), cancelled: @escaping @Sendable () -> Bool = { false }) throws -> ENEXMigrationReconciliation {
+        try requireMigrationTestRoot()
+        guard hash.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil else { throw LibraryError.unsafePath }
+        var checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: Data(contentsOf: safeURL("migrations/\(hash)/checkpoint.json")))
+        guard checkpoint.schemaVersion == 1, checkpoint.libraryID == libraryID, checkpoint.exportSHA256 == hash else { throw LibraryError.staleRevision }
+        try validateMigrationMapping(checkpoint.mapping)
+        guard try Self.checksum(of: safeURL("migrations/\(hash)/source.enex")) == hash else { throw LibraryError.integrityFailure }
+        return try runMigration(&checkpoint, decisions: decisions, cancelled: cancelled, fault: nil)
+    }
+    private func runMigration(_ checkpoint: inout MigrationCheckpoint, decisions: ENEXMigrationDecisions, cancelled: @escaping @Sendable () -> Bool, fault: (@Sendable (MigrationSavePoint) throws -> Void)?) throws -> ENEXMigrationReconciliation {
+        let prefix = "migrations/\(checkpoint.exportSHA256)", fm = FileManager.default
+        try validateMigrationMapping(checkpoint.mapping)
+        if !checkpoint.parsed {
+            let work = try safeURL("\(prefix)/work")
+            if fm.fileExists(atPath: work.path) { try fm.removeItem(at: work) }
+            try fm.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            let parsed: ENEXMigrationParser
+            do { parsed = try ENEXMigrationParser.parse(safeURL("\(prefix)/source.enex"), into: work, cancelled: cancelled) }
+            catch is CancellationError {
+                var report = ENEXMigrationReconciliation(exportSHA256: checkpoint.exportSHA256, total: 0)
+                report.cancelled = true; report.totalIsKnown = false; report.diagnostics = ["Parsing cancelled before complete note count; archive/checkpoint retained for resume."]
+                return report
+            }
+            checkpoint.entries = parsed.notes.map { MigrationEntry(note: $0) }; checkpoint.exportAttributes = parsed.exportAttributes; checkpoint.parsed = true
+            try writeMigrationCheckpoint(&checkpoint); try fault?(.prepared)
+        }
+        var imported: Set<UUID> = [], stopped = false
+        // Version 3 prevents older PDF-only binaries from modifying migrated records.
+        let marker = try safeURL("library.json")
+        var manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: marker)) as? [String:Any] ?? [:]
+        manifest["schemaVersion"] = 3; try migrationWrite(JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]), to: marker)
+        for index in checkpoint.entries.indices {
+            var entry = checkpoint.entries[index]
+            let ordinal = entry.note.ordinal, workPath = "\(prefix)/work/\(ordinal)", destination = "documents/\(entry.id.uuidString)"
+            // Directory publication may have completed before the last checkpoint write.
+            if fm.fileExists(atPath: try safeURL(destination).path) {
+                do {
+                    let existing = try readRecord("\(destination)/metadata.json")
+                    guard existing.id == entry.id, existing.migration?.exportSHA256 == checkpoint.exportSHA256, existing.migration?.noteOrdinal == ordinal, existing.migration?.files == entry.note.files else { throw LibraryError.staleRevision }
+                    _ = try verify(existing, prefix: destination); try verifyMigrationFiles(existing, prefix: destination)
+                    records[entry.id] = existing; entry.state = "imported"; entry.record = existing
+                } catch { entry.state = "failed"; entry.diagnostics = ["Published record could not be verified; preserved for repair."] }
+                checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint); continue
+            }
+            if cancelled() { stopped = true; continue }
+            if entry.state == "imported" { entry.state = "failed"; entry.diagnostics = ["Previously published record is missing; no replacement created."]; checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint); continue }
+            if decisions.skipOrdinals.contains(ordinal) || (entry.state == "skipped" && !decisions.retrySkippedOrdinals.contains(ordinal)) { entry.state = "skipped"; checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint); continue }
+            if entry.note.invalid {
+                entry.state = "unresolved"; entry.diagnostics = ["Resource decoding or declared hashes failed. Complete source retained; publication withheld."]
+                checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint); continue
+            }
+            do {
+                let files = entry.note.files
+                guard files.count >= 2 else { throw LibraryError.integrityFailure }
+                for file in files {
+                    let path = try safeURL("\(workPath)/\(file.path)")
+                    guard try Self.checksum(of: path) == file.sha256, Int64(try path.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1) == file.bytes else { throw LibraryError.integrityFailure }
+                }
+                let fingerprint = files.first(where: { $0.path == "source-note.xml" })!.sha256
+                let candidates = records.values.filter { $0.migration?.exportSHA256 != checkpoint.exportSHA256 && $0.migration?.fingerprint == fingerprint }.map(\.id).sorted { $0.uuidString < $1.uuidString }
+                if !candidates.isEmpty && !decisions.retainOverlapOrdinals.contains(ordinal) {
+                    entry.state = "unresolved"; entry.diagnostics = ["Potential overlapping note requires an explicit retain-or-skip decision; never deduplicated by title or attachment alone."]
+                    checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint); continue
+                }
+                var fields = FilingMetadata(filename: "content.enml", title: entry.note.title, notebookID: checkpoint.mapping.notebookID, tags: entry.note.tags)
+                var ids: [UUID?] = [], mappedTags: [String] = [], catalog = tagCatalog
+                for tag in entry.note.tags {
+                    let id: UUID
+                    if let explicit = checkpoint.mapping.tags.first(where: { Data($0.source.utf8) == Data(tag.utf8) }) { id = explicit.targetID }
+                    else if checkpoint.mapping.tagPolicy == .preserveDistinctSpellings { id = try catalog.create(tag, legacy: true) }
+                    else { throw LibraryError.invalidMetadata(["Tag association requires explicit reconciliation."]) }
+                    if !ids.contains(id) { ids.append(id); mappedTags.append(catalog.active.first(where: { $0.id == id })!.name) }
+                }
+                fields.tagIDs = ids; fields.tags = mappedTags
+                let enml = try String(contentsOf: safeURL("\(workPath)/content.enml"), encoding: .utf8)
+                let unpadded = String(String.UnicodeScalarView(enml.unicodeScalars.drop(while: { [0x20,0x09,0x0A,0x0D,0xFEFF].contains($0.value) })))
+                let observer = ENMLDelegate(), parser = XMLParser(data: Data((unpadded.hasPrefix("<?xml") ? unpadded : enml).utf8))
+                parser.shouldResolveExternalEntities = false; parser.externalEntityResolvingPolicy = .never; parser.delegate = observer
+                let valid = parser.parse() && observer.root
+                var warnings = entry.note.warnings + observer.warnings
+                if !valid { warnings.append("Malformed or unsupported ENML preserved verbatim; no active rendering.") }
+                if observer.encrypted { warnings.append("Encrypted source retained; user-led decryption required.") }
+                if observer.internalLinks { warnings.append("Internal note links retained and unresolved; no remote resolution.") }
+                if valid {
+                    for media in observer.media {
+                        let hash = (media["hash"] ?? "").lowercased()
+                        guard hash.count == 32, hash.allSatisfy({ $0.isASCII && $0.isHexDigit }), entry.note.resources.contains(where: { $0.md5 == hash }) else { throw LibraryError.invalidMetadata(["ENML media hash has no matching decoded resource."]) }
+                        if let mime = media["type"], !entry.note.resources.contains(where: { $0.md5 == hash && $0.mime.lowercased() == mime.lowercased() }) { warnings.append("Media MIME differs from matching resource; both source values retained.") }
+                    }
+                    let referenced = Set(observer.media.compactMap { $0["hash"]?.lowercased() })
+                    if entry.note.resources.contains(where: { $0.md5.map { !referenced.contains($0) } ?? true }) { warnings.append("Unreferenced attachment retained with its note.") }
+                }
+                if !candidates.isEmpty { warnings.append("Potential overlap explicitly retained as a distinct note.") }
+                var kind: MigratedRecordKind = .richNote
+                if entry.note.resources.count == 1, !observer.hasText {
+                    let mime = entry.note.resources[0].mime
+                    kind = mime == "application/pdf" ? .pdf : mime.hasPrefix("image/") ? .image : .nativeFile
+                } else if !entry.note.resources.isEmpty { kind = .composite }
+                for resource in entry.note.resources where resource.mime != "application/pdf" && !resource.mime.hasPrefix("image/") { warnings.append("Native/unsupported attachment retained; no execution or automatic preview.") }
+                var record = DocumentMetadata(id: entry.id, originalFilename: checkpoint.originalFilename, sourceFormat: "enml", fileSize: files[0].bytes, sha256: files[0].sha256, importSource: "Evernote ENEX migration")
+                record.status = .approved; record.storedFilePath = "content.enml"; record.approved = fields; record.reviewWarnings = warnings
+                record.migration = .init(exportSHA256: checkpoint.exportSHA256, archivePath: "\(prefix)/source.enex", noteOrdinal: ordinal, fingerprint: fingerprint, kind: kind, sourceCreated: entry.note.created, sourceUpdated: entry.note.updated, sourceTags: entry.note.tags, sourceAttributes: entry.note.attributes, resources: entry.note.resources, files: files, potentialDuplicateIDs: candidates)
+                // The prepared record, stable UUID and original source archive are durable first.
+                entry.record = record; entry.state = "prepared"; entry.diagnostics = []
+                checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint)
+                if catalog != tagCatalog {
+                    try catalog.validate()
+                    try migrationWrite(tagEncoder().encode(catalog), to: safeURL("tags.json")); tagCatalog = catalog
+                }
+                try migrationWrite(MetadataCodec.encode(record), to: safeURL("\(workPath)/metadata.json"))
+                try verifyMigrationFiles(record, prefix: workPath)
+                try fault?(.beforePublication(ordinal))
+                try fm.moveItem(at: safeURL(workPath), to: safeURL(destination)); try syncMigrationDirectory(safeURL("documents")); try syncMigrationDirectory(safeURL("\(prefix)/work"))
+                records[entry.id] = record; imported.insert(entry.id)
+            } catch let error as LibraryError {
+                entry.state = error == .integrityFailure ? "failed" : "unresolved"; entry.diagnostics = [error == .integrityFailure ? "Staged file integrity failed; source and staging preserved." : "Mapping, media validation or publication requires review; source preserved."]
+                checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint); continue
+            } catch {
+                entry.state = "failed"; entry.diagnostics = ["Publication failed; source/staged data retained for retry."]
+                checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint); continue
+            }
+            try fault?(.afterPublication(ordinal))
+            checkpoint.entries[index].state = "imported"; try writeMigrationCheckpoint(&checkpoint)
+        }
+        var report = ENEXMigrationReconciliation(exportSHA256: checkpoint.exportSHA256, total: checkpoint.entries.count); report.cancelled = stopped
+        for entry in checkpoint.entries {
+            switch entry.state {
+            case "imported": if imported.contains(entry.id) { report.imported += 1 } else { report.alreadyImported += 1 }
+            case "failed": report.failed += 1
+            case "skipped": report.skipped += 1
+            default: report.unresolved += 1
+            }
+            report.diagnostics += entry.diagnostics.map { "Note \(entry.note.ordinal): \($0)" }
+        }
+        return report
+    }
+    private func verifyMigrationFiles(_ record: DocumentMetadata, prefix: String) throws {
+        guard let migration = record.migration else { return }
+        guard migration.schemaVersion == 1, !migration.files.isEmpty,
+              migration.exportSHA256.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil,
+              migration.archivePath == "migrations/\(migration.exportSHA256)/source.enex" else { throw LibraryError.invalidState }
+        if !verifiedMigrationArchives.contains(migration.exportSHA256) {
+            guard try Self.checksum(of: safeURL(migration.archivePath)) == migration.exportSHA256 else { throw LibraryError.integrityFailure }
+            verifiedMigrationArchives.insert(migration.exportSHA256)
+        }
+        for file in migration.files {
+            let url = try safeURL("\(prefix)/\(file.path)")
+            guard Int64(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1) == file.bytes, try Self.checksum(of: url) == file.sha256 else { throw LibraryError.integrityFailure }
+        }
     }
 }

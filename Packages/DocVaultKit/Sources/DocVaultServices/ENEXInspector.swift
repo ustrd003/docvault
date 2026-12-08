@@ -219,7 +219,7 @@ private final class ENEXDelegate: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, foundExternalEntityDeclarationWithName name: String, publicID: String?, systemID: String?) { stop(parser, "External XML entities are unsupported for safe inspection.") }
     func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?) -> Data? { stop(parser, "External XML resolution is disabled."); return nil }
 }
-private final class ENMLDelegate: NSObject, XMLParserDelegate {
+final class ENMLDelegate: NSObject, XMLParserDelegate {
     var root = false, hasText = false, internalLinks = false, encrypted = false, mediaCount = 0, warnings: [String] = [], media: [[String:String]] = []
     func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String:String]) {
         if name == "en-note" { root = true }; if name == "en-crypt" { encrypted = true }; if name == "en-media" { mediaCount += 1; media.append(attributes) }

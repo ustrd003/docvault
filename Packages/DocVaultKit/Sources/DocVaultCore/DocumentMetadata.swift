@@ -148,6 +148,7 @@ public struct DocumentMetadata: Identifiable, Codable, Equatable, Sendable {
     public var failureCode: String?
     public var aiTagCatalogRevision: UUID?
     public var aiInstructions: AIInstructionProvenance?
+    public var migration: ENEXMigrationProvenance?
     public var notebookAssignmentHistory: [NotebookAssignmentChange]?
 
     public init(id: UUID = UUID(), originalFilename: String, sourceFormat: String, fileSize: Int64,
@@ -183,7 +184,7 @@ public enum MetadataCodec {
         guard version == DocumentMetadata.currentSchemaVersion else { throw MetadataCodingError.unsupportedSchema(version) }
         let value = try decoder.decode(DocumentMetadata.self, from: data)
         guard value.fileSize >= 0, value.sha256.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil,
-              value.revision.number > 0, value.revision.number < Int.max, value.sourceFormat == "pdf" else { throw MetadataCodingError.invalidRecord }
+              value.revision.number > 0, value.revision.number < Int.max, (value.sourceFormat == "pdf" || (value.sourceFormat == "enml" && value.migration?.schemaVersion == 1)) else { throw MetadataCodingError.invalidRecord }
         if let hash = value.extractedTextSHA256, hash.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) == nil { throw MetadataCodingError.invalidRecord }
         return value
     }

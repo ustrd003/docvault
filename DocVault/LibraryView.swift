@@ -113,9 +113,12 @@ struct LibraryView: View {
                 }
                 if model.busy { processingBanner }
                 if let record = model.selected {
-                    PDFWorkspace(url: model.previewURL).frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity)
+                    Group {
+                        if record.migration != nil { MigratedRecordPlaceholder(record: record) }
+                        else { PDFWorkspace(url: model.previewURL) }
+                    }.frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity)
                         .inspector(isPresented: Binding(get: { inspectorVisible && workspaceWidth >= 1120 }, set: { if workspaceWidth >= 1120 { inspectorVisible = $0 } })) {
-                            inspector(record).inspectorColumnWidth(min: 280, ideal: 320, max: 420)
+                            inspector(record).disabled(record.migration != nil).inspectorColumnWidth(min: 280, ideal: 320, max: 420)
                         }
                 } else {
                     ContentUnavailableView("Select a document", systemImage: "doc.text.viewfinder", description: Text("Import a PDF, analyze it on-device, and review before saving."))

@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current state: application icon accepted at `7ae27fd`; V0.4.1 read-only ENEX Discovery and Inspection is implemented and awaiting review. See [ENEXInspection.md](ENEXInspection.md) for mapping, limits and focused validation. Previous incomplete UI/accessibility findings remain retained. Migration engine and later milestones remain gated.
+Current state: V0.4.1/compatibility correction accepted at `811220f`; V0.4.2 isolated migration engine is implemented and awaiting review. See [MigrationStrategy.md](MigrationStrategy.md) for preservation, checkpoints, mapping, validation and remaining production gates. Prior incomplete UI/accessibility findings remain retained. Full wizard, production migration and later milestones remain gated.
 
 | Priority | Item | Status / gate |
 |---|---|---|
@@ -10,7 +10,7 @@ Current state: application icon accepted at `7ae27fd`; V0.4.1 read-only ENEX Dis
 | P1 | Persistent Inbox model, versioned metadata and safe storage | Implemented locally; see PersistentInboxMilestone.md |
 | P1 | PDF text diagnostic / full import and OCR | Persistent PDF picker and page-level OCR implemented; see OCRMilestone.md |
 | P1 | Editable review, approval, save, hashes and reopen | Implemented for local PDF test library; production use remains gated |
-| P1 | ENEX discovery and inspection | V0.4.1 synthetic read-only inspection implemented; real-export feasibility and migration engine require separate authorization |
+| P1 | ENEX discovery and inspection | V0.4.1 synthetic read-only inspection implemented; read-only real-export investigation accepted; isolated engine implemented under V0.4.2, production/wizard remain gated |
 | P1 | Two-account iCloud experiment | Early risk experiment; setup authorization needed |
 | P2 | Human-readable storage/export comparison | Before production layout decision |
 | P2 | Reproducible demo-library create/reset tooling | Initial isolated five-PDF creation implemented; reset deferred |

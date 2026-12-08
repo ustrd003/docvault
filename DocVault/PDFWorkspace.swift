@@ -1,4 +1,5 @@
 import SwiftUI
+import DocVaultCore
 import PDFKit
 
 @MainActor
@@ -88,5 +89,20 @@ struct ReadOnlyPDFPreview: NSViewRepresentable {
             }
         }
         func stop() { if let observer { NotificationCenter.default.removeObserver(observer) }; observer = nil }
+    }
+}
+
+struct MigratedRecordPlaceholder: View {
+    let record: DocumentMetadata
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label(record.displayTitle, systemImage: "doc.richtext").font(.title2)
+            Text("Migrated Evernote record · \(record.migration?.kind.rawValue ?? "note")").font(.headline)
+            Text("Read-only placeholder. Complete ENML, source metadata and attachment relationships are retained. Native rich-note and non-PDF interfaces are not implemented yet.")
+            Text("Attachments: \(record.migration?.resources.count ?? 0)\nSource note: \(record.migration?.noteOrdinal ?? 0)\nCreated (source): \(record.migration?.sourceCreated ?? "")\nModified (source): \(record.migration?.sourceUpdated ?? "")").font(.callout)
+            Text("AI, OCR, automatic classification and active content rendering are disabled for migrated records.").font(.caption)
+            ForEach(Array(record.reviewWarnings.enumerated()), id: \.offset) { _,warning in Text(warning).font(.caption) }
+            Spacer()
+        }.textSelection(.enabled).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
