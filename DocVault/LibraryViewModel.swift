@@ -41,6 +41,11 @@ final class LibraryViewModel: ObservableObject {
     @Published var savingDraft = false
     private var duplicateURL: URL?
     private var store: LocalLibraryStore?
+    @Published var captureSnapshot: FolderCaptureSnapshot?
+    @Published var captureMessage: String?
+    @Published var captureChecking = false
+    private var captureService: FolderCaptureService?
+    private var captureTask: Task<Void,Never>?
     private var draftWrite: Task<Void, Never>?
     private var loadedID: UUID?
     private var failedDraftID: UUID?
@@ -88,6 +93,13 @@ final class LibraryViewModel: ObservableObject {
             if isNewDemo, let store { try await DemonstrationLibrary.seed(store) }
             rootPath = root.path
             try await refresh()
+            if !demonstration, let store {
+                do {
+                    captureService = try await FolderCaptureService.open(store:store,changed:{ [weak self] in Task { @MainActor in try? await self?.refresh() } })
+                    captureSnapshot = await captureService?.snapshot()
+                    startCaptureMonitoring()
+                } catch { captureMessage = "Folder monitoring could not start; configuration was preserved. \(error.localizedDescription)" }
+            }
             busy = false
             readiness = await provider.readiness()
         } catch { show(error) }
@@ -309,3 +321,44 @@ private struct UnavailableUITestProvider: LocalAIProvider {
     func analyze(_ input: DocumentAnalysisInput) async -> DiagnosticReport { await runSyntheticDiagnostic() }
 }
 #endif
+
+
+extension LibraryViewModel {
+    private func startCaptureMonitoring() {
+        guard captureTask == nil else { return }
+        captureTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let service = self?.captureService else { return }
+                do { _ = try await service.scan() } catch { self?.captureMessage = error.localizedDescription }
+                self?.captureSnapshot = await service.snapshot()
+                do { try await Task.sleep(for:.seconds(3)) } catch { return }
+            }
+        }
+    }
+    func addCaptureFolder(name:String,url:URL) async {
+        guard let captureService else { return }
+        do { try await captureService.addFolder(name:name,url:url); captureMessage = nil; captureSnapshot = await captureService.snapshot() }
+        catch { captureMessage = error.localizedDescription }
+    }
+    func changeCaptureFolder(_ id:UUID,option:CaptureFolderOption) async {
+        guard let captureService else { return }
+        do { try await captureService.setOption(folderID:id,option:option); captureMessage = nil; captureSnapshot = await captureService.snapshot() }
+        catch { captureMessage = error.localizedDescription }
+    }
+    func removeCaptureFolder(_ id:UUID) async {
+        guard let captureService else { return }
+        do { try await captureService.removeFolder(id); captureSnapshot = await captureService.snapshot() }
+        catch { captureMessage = error.localizedDescription }
+    }
+    func scanCaptureNow() async {
+        guard let captureService, !captureChecking else { return }
+        captureChecking = true; defer { captureChecking = false }
+        do { _ = try await captureService.scan(forceVerification:true); captureMessage = "Folder check requested. Files need stable observations before capture."; captureSnapshot = await captureService.snapshot() }
+        catch { captureMessage = error.localizedDescription }
+    }
+    func retryFolderCapture(_ id:UUID) async {
+        guard let captureService else { return }
+        do { try await captureService.retryCapture(id); captureSnapshot = await captureService.snapshot() }
+        catch { captureMessage = error.localizedDescription }
+    }
+}

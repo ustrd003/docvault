@@ -66,6 +66,7 @@ public actor LocalLibraryStore {
     private var tagCatalog = TagCatalog()
     private var tagRecoveryRequired = false
     private var verifiedMigrationArchives: Set<String> = []
+    private var persistedCaptureRevision = 0
     private let tagFault: (@Sendable (Int) throws -> Void)?
     private var libraryID = UUID()
     private let notebookFault: (@Sendable () throws -> Void)?
@@ -275,6 +276,9 @@ public actor LocalLibraryStore {
 
     @discardableResult
     public func importPDF(from url: URL, importSource: String = "filePicker", retainDuplicate: Bool = false) throws -> DocumentMetadata {
+        try importPDF(from: url, importSource: importSource, retainDuplicate: retainDuplicate, documentID: UUID())
+    }
+    private func importPDF(from url: URL, importSource: String, retainDuplicate: Bool, documentID: UUID, ignoreIncompleteCaptures: Bool = false) throws -> DocumentMetadata {
         try requireTagReady()
         try checkOpen()
         let access = url.startAccessingSecurityScopedResource()
@@ -284,9 +288,13 @@ public actor LocalLibraryStore {
         guard values.isRegularFile == true, values.isSymbolicLink != true else { throw LibraryError.unsafePath }
         guard let size = values.fileSize, size <= 50 * 1024 * 1024 else { throw PDFExtractionError.oversized }
         let hash = try Self.checksum(of: url)
-        let matches = records.values.filter { $0.sha256 == hash }.map { DuplicateMatch(id: $0.id, title: $0.displayTitle, status: $0.status) }
+        let matches = records.values.filter { record in
+            guard record.sha256 == hash else { return false }
+            if ignoreIncompleteCaptures, record.status == .failed, record.importSource.hasPrefix("folder-capture:"), (try? verify(record, prefix: base(record))) == nil { return false }
+            return true
+        }.map { DuplicateMatch(id: $0.id, title: $0.displayTitle, status: $0.status) }
         if !retainDuplicate, !matches.isEmpty { throw LibraryError.duplicate(matches) }
-        var record = DocumentMetadata(originalFilename: url.lastPathComponent, sourceFormat: "pdf", fileSize: Int64(size), sha256: hash, importSource: importSource)
+        var record = DocumentMetadata(id: documentID, originalFilename: url.lastPathComponent, sourceFormat: "pdf", fileSize: Int64(size), sha256: hash, importSource: importSource)
         let folder = try directory(record.id, saved: false)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         // Persist intent before copying; an interrupted import remains visible and recoverable.
@@ -1191,5 +1199,52 @@ extension LocalLibraryStore {
         guard plan.schemaVersion == 1, plan.id == id, plan.libraryID == libraryID else { throw LibraryError.staleRevision }
         if plan.status == "running" { plan.status = "interrupted"; plan.step = 3; try saveWizardPlan(plan) }
         return plan
+    }
+}
+
+// MARK: - Durable monitored-folder Inbox capture
+extension LocalLibraryStore {
+    public func loadFolderCaptureState() throws -> FolderCaptureState {
+        try checkOpen()
+        let url = try safeURL("capture/state.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { return .init(libraryID: libraryID) }
+        let state = try tagDecoder().decode(FolderCaptureState.self, from: Data(contentsOf: url))
+        guard state.schemaVersion == 1, state.revision > 0, state.libraryID == libraryID,
+              Set(state.folders.map(\.id)).count == state.folders.count, Set(state.history.map(\.id)).count == state.history.count,
+              state.history.allSatisfy({ !$0.filename.isEmpty && !$0.filename.contains("/") && !$0.filename.contains("\\") && !$0.filename.contains("\0") && ($0.sha256 == nil || $0.sha256!.range(of: #"^[a-f0-9]{64}$"#,options:.regularExpression) != nil) }) else { throw LibraryError.invalidState }
+        persistedCaptureRevision = max(persistedCaptureRevision,state.revision)
+        return state
+    }
+    public func saveFolderCaptureState(_ state: FolderCaptureState) throws {
+        try checkOpen(); guard state.schemaVersion == 1, state.libraryID == libraryID, state.revision > 0 else { throw LibraryError.staleRevision }
+        guard state.revision > persistedCaptureRevision else { return }
+        try FileManager.default.createDirectory(at: safeURL("capture"), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try migrationWrite(tagEncoder().encode(state), to: safeURL("capture/state.json")); persistedCaptureRevision = state.revision
+    }
+    /// Verify/synchronize a copy before capture history can acknowledge it or move its source.
+    public func verifyCapturedDocument(_ id: UUID, expectedSHA256: String) throws -> DocumentMetadata {
+        let record = try document(id); guard record.sha256 == expectedSHA256 else { throw LibraryError.integrityFailure }
+        let prefix = try base(record), original = try verify(record, prefix: prefix)
+        for url in [original, try safeURL("\(prefix)/metadata.json")] {
+            let file = try FileHandle(forWritingTo: url); try file.synchronize(); try file.close()
+        }
+        try syncMigrationDirectory(safeURL(prefix)); return record
+    }
+    public func capturePDF(from source: URL, captureID: UUID, expectedSHA256: String) throws -> DocumentMetadata {
+        try requireTagReady(); try checkOpen()
+        let origin = "folder-capture:\(captureID.uuidString)"
+        guard try Self.checksum(of: source) == expectedSHA256 else { throw LibraryError.integrityFailure }
+        if let existing = records[captureID] {
+            guard existing.importSource == origin, existing.sha256 == expectedSHA256 else { throw LibraryError.staleRevision }
+            if let verified = try? verifyCapturedDocument(captureID, expectedSHA256: expectedSHA256) { return verified }
+            guard existing.status == .failed else { throw LibraryError.integrityFailure }
+            // Retain incomplete earlier attempts; never delete source or staging evidence.
+            try FileManager.default.createDirectory(at: safeURL("capture-recovery"), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let old = try safeURL("staging/\(captureID.uuidString)")
+            if FileManager.default.fileExists(atPath: old.path) { try FileManager.default.moveItem(at: old, to: safeURL("capture-recovery/\(captureID.uuidString)-\(UUID())")) }
+            records[captureID] = nil
+        }
+        _ = try importPDF(from: source, importSource: origin, retainDuplicate: false, documentID: captureID, ignoreIncompleteCaptures: true)
+        return try verifyCapturedDocument(captureID, expectedSHA256: expectedSHA256)
     }
 }

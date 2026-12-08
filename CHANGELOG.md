@@ -1,5 +1,12 @@
 # Changelog
 
+## V0.5.1 — Universal Scanner Integration and Monitored Folders
+
+- Accept V0.4.3/close V0.4 at 4ea9ba6; add native Scanner & Capture Settings with named scoped folders, enable/pause/remove, Scan Now and persistent capture/error history.
+- Reuse Inbox duplicate/integrity checks with stable complete-PDF detection, durable UUID capture intents, safe retry/restart and optional verified Processed moves. Sources stay untouched by default.
+- Queue optional existing OCR/AI processing after capture; preserve manual approval, original bytes and review safeguards. No daemon/login item or hardware driver.
+- Six focused synthetic tests and Debug build passed. Native isolated capture/bookmark restart checked; one unapproved PDF/source checksum and all 91 existing-library files verified, with one screenshot. Hardware and actual inference/OCR remain unverified; see FolderCapture.md.
+
 ## V0.4.3 — Evernote Migration Wizard and Reconciliation
 
 - Accept V0.4.2 at ae19021; add File → Import from Evernote with five native steps, multiple-file/directory selection, explicit notebook/group proposals and tag mapping, review and destination confirmation.

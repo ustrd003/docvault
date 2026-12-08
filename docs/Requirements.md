@@ -8,8 +8,8 @@ Approved source: master initialization request and Sprint 1 Steps 1–3 approval
 | FR-IMPORT-002 | Private staging; approved filing only after user review | implemented locally | Explicit approve/save; cancellation retains staging |
 | FR-IMPORT-003 | Persistent Inbox survives restart | implemented locally | Approved lifecycle refinement: pendingImport, readyForAnalysis, processing, awaitingReview, approved, failed, cancelled; restart/retry tests |
 | FR-IMPORT-004 | Preserve source bytes, original filename and import provenance | implemented locally | Source/staged/saved hash and original-name tests |
-| FR-IMPORT-005 | Multiple watched folders, completed writes, deduplicated events, retries and PDF/JPEG/PNG/TIFF/HEIC | backlog | Partial-write and repeated-event integration tests |
-| FR-IMPORT-006 | Universal manufacturer-independent capture; optional hardware-validated ImageCaptureCore | backlog | File capture works independently of scanner driver |
+| FR-IMPORT-005 | Multiple watched folders, completed writes, deduplicated events, retries and PDF/JPEG/PNG/TIFF/HEIC | PDF portion implemented in V0.5.1; image formats remain backlog | Focused stable/capture/recovery tests; FolderCapture.md |
+| FR-IMPORT-006 | Universal manufacturer-independent capture; optional hardware-validated ImageCaptureCore | Folder-based PDF capture implemented; ImageCaptureCore/hardware validation deferred | Native synthetic folder check; actual hardware remains unverified |
 | FR-IMPORT-007 | iPhone Files/shared Inbox and optional Continuity Camera | backlog | Authorized capture reaches Inbox |
 | FR-AI-001 | SystemLanguageModel on-device only, runtime readiness and manual fallback | implemented | Availability shown; no cloud client; app usable when unavailable |
 | FR-AI-002 | Structured filename, type, billing period, notebook, tags and summary suggestions | implemented | Synthetic generation plus output validation |
@@ -232,3 +232,7 @@ Inspect multiple selected exports without importing or changing the library. Rep
 ## V0.4.3 — migration wizard and reconciliation
 
 Provide native File → Import from Evernote with multiple files/export-directory selection, explicit existing/proposed notebook/group/tag mapping, counts/storage/warning/overlap review, confirmed isolated destination, progress/cancellation/resume, persisted plans and reconciliation/retry. Reports preserve source fingerprints/counts/verification/failures/unresolved status without note bodies or attachment bytes. Existing security, original integrity, unrelated metadata and no-AI/OCR protections remain. Implementation boundaries and evidence: [MigrationStrategy.md](MigrationStrategy.md). No production/full-library migration or V0.5 is authorized.
+
+## V0.5.1 — Scanner & Capture
+
+Provide native named monitored folders with persistent scoped access, enable/disable/pause/remove, Scan Now, capture/error history, optional existing OCR/AI suggestions and manual approval. Wait for stable complete PDFs, preserve sources by default, acknowledge only verified durable Inbox copies, prevent duplicate/recursive loops, and recover interrupted captures. Optional Processed moves follow verification without overwrite. Monitoring runs only while the app is open; no daemon/login item, native scanner drivers, ImageCaptureCore, iPhone capture or production iCloud is included. Evidence/limitations: [FolderCapture.md](FolderCapture.md).

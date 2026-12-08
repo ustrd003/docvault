@@ -112,3 +112,7 @@ The existing LocalLibraryStore owns publication under its single-writer lock and
 ## V0.4.3 wizard coordination
 
 ENEXMigrationWizardService coordinates only an explicit isolated LocalLibraryStore; it never receives the active personal-library store. The native five-step window owns editable drafts, selection/save panels and cooperative progress/cancellation. Versioned library-bound plans reference verified source preparations and existing engine checkpoints. Proposed catalog UUIDs are created only after confirmed review; portable reports are read-only reconciliation data, not importable authority. Full behavior, retry/preservation boundaries and limits: [MigrationStrategy.md](MigrationStrategy.md).
+
+## V0.5.1 monitored-folder capture
+
+FolderCaptureService coordinates private versioned folder access/history and reuses the active LocalLibraryStore's Inbox authority, duplicate checks and capture-UUID import path. The app model polls while open; it installs no daemon/login item. Source completeness and checksum verification precede durable capture acknowledgement, optional source movement and independently queued InboxProcessor work. Native Scanner & Capture Settings owns explicit folder/options selection; no manufacturer driver or AI availability is required. Persistence/recovery, security-scoped access and validation limits: [FolderCapture.md](FolderCapture.md).

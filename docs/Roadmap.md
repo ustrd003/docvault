@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current state: V0.4.2 accepted at `ae19021`; V0.4.3 native Evernote Migration Wizard and Reconciliation is implemented and awaiting review. See [MigrationStrategy.md](MigrationStrategy.md) for persisted plans, review/confirmation, resume/retry, reports, focused validation and limits. Prior incomplete UI/accessibility findings remain retained. Production/full-library migration and V0.5 remain gated.
+Current state: V0.4.3 accepted and V0.4 closed at `4ea9ba6`. V0.5.1 universal folder-based scanner capture is implemented and awaiting review. See [FolderCapture.md](FolderCapture.md) for stability, scoped access, persistent capture/recovery, focused evidence and limits. Prior incomplete UI/accessibility findings remain. Later V0.5 work, hardware drivers/ImageCaptureCore, iPhone capture and production iCloud remain gated.
 
 | Priority | Item | Status / gate |
 |---|---|---|

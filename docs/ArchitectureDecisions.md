@@ -143,3 +143,9 @@ These decisions clarify future architectural compatibility only; they do not aut
 | ADR | Status | Decision and trade-off |
 |---|---|---|
 | 067 | Implemented for isolated development libraries | Keep the native five-step wizard separate from the current library. Persist schema-1 library-bound plans and verified full-source preparations; adopt them into existing engine checkpoints after explicit mapping/destination confirmation. Stable proposed UUIDs support restart without duplicate catalog creation. Reconciliation verifies published packages and exposes failed/unresolved/skip/retain decisions; retries rebuild only unpublished source from the archive and retain old staging. Portable JSON reports omit bodies/bytes and cannot be imported as execution authority. Production migration and broader recovery remain gated. |
+
+## V0.5.1 — filesystem scanner integration
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 068 | Implemented for while-open PDF capture | Use top-level polling and app-scoped bookmarks for explicitly chosen non-overlapping folders; reject library/Git/recursive loops. Persist library-bound capture intents with document UUIDs and monotonic state revisions, reuse verified Inbox imports, and retain incomplete attempts. Optional processing is separate from detection; optional Processed moves follow durable verification. No daemon, driver, new dependency or change to manual approval. Stability remains a producer heuristic; hardware/power-loss gates are documented in FolderCapture.md. |

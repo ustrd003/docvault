@@ -17,7 +17,7 @@ struct WorkspaceSettings: View {
     @AppStorage("workspace.listDisplay", store: WorkspacePreferences.store) private var display = "detailed"
     @AppStorage("workspace.hidePDFExtension", store: WorkspacePreferences.store) private var hideExtension = false
     @State private var selection = "General"
-    private let sections = ["General", "Appearance", "Library", "AI Configuration", "OCR and Scanning", "Import and Export", "Backup and Recovery", "Advanced"]
+    private let sections = ["General", "Appearance", "Library", "AI Configuration", "Scanner & Capture", "Import and Export", "Backup and Recovery", "Advanced"]
     var body: some View {
         NavigationSplitView {
             List(sections, id: \.self, selection: $selection) { title in
@@ -26,6 +26,8 @@ struct WorkspaceSettings: View {
         } detail: {
             if selection == "AI Configuration" {
                 AIConfigurationSettings(library: model, notebooks: model.notebooks)
+            } else if selection == "Scanner & Capture" {
+                ScannerCaptureSettings(model:model)
             } else { Form {
                 switch selection {
                 case "General":
@@ -53,7 +55,7 @@ struct WorkspaceSettings: View {
                 default:
                     Label("Planned · Not available in Increment 1", systemImage: "clock").font(.headline)
                     Text(selection == "AI Configuration" ? "Eight independent instruction editors, defaults and protected safeguards are planned for Increment 3. Current instructions remain unchanged." : "This settings area is reserved for a future approved increment.").foregroundStyle(.primary)
-                    if selection == "OCR and Scanning" { Text("Existing OCR mode, language and resolution controls remain available under Extraction & Analysis in the document inspector. Scanner integration is deferred.").foregroundStyle(.primary) }
+                    if selection == "Scanner & Capture" { Text("Existing OCR mode, language and resolution controls remain available under Extraction & Analysis in the document inspector. Scanner integration is deferred.").foregroundStyle(.primary) }
                 }
             }.formStyle(.grouped).navigationTitle(selection) }
         }.frame(minWidth: 620, minHeight: 390).modifier(WorkspaceAppearance())

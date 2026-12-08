@@ -85,3 +85,9 @@ Brief native check used a separately identified app and empty isolated library: 
 File → Import from Evernote opens Select exports, Map destinations, Review plan, Migrate and Reconcile. The isolated destination path remains visible, proposed notebook/group names require explicit confirmation, and source tag choices are independent of AI. Save/Resume Plan, safe-boundary Cancel, per-note retry/skip/retain and native report save dialogs use existing services. Preparation reports can also be exported before execution. See MigrationStrategy.md for the focused evidence and limitations; native progress/cancellation/restart, directory discovery and tag mapping were not separately exercised.
 
 ![Synthetic migration wizard reconciliation and report export](screenshots/V043/migration-wizard.png)
+
+## V0.5.1 — Scanner & Capture Settings
+
+Native Settings now provides named folder selection, Enable/Pause/Resume/Remove, Scan Now, optional OCR/AI and verified Processed moves, plus the latest 100 persistent capture events with Inbox review/retry. Settings scrolls in the existing native window; the screenshot shows options and captured history after relaunch. The separate-profile check verified automatic capture, scoped access restoration and no repeat import, with all optional processing/source moves off. Service tests cover only the additional cases stated in FolderCapture.md; no accessibility or unrelated UI checks were repeated.
+
+![Scanner capture options and retained synthetic capture history](screenshots/V051/scanner-capture.png)
