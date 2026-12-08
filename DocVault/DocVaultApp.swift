@@ -35,6 +35,7 @@ struct DocVaultApp: App {
 
 struct WorkspaceCommands: Commands {
     @FocusedValue(\.newNotebook) private var newNotebook
+    @FocusedValue(\.newNote) private var newNote
     @FocusedValue(\.nativeScan) private var nativeScan
     @FocusedValue(\.phoneCapture) private var phoneCapture
     @FocusedValue(\.preparePDF) private var preparePDF
@@ -42,6 +43,7 @@ struct WorkspaceCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     var body: some Commands {
         CommandGroup(after: .newItem) {
+            Button("New Note…") { newNote?() }.disabled(newNote == nil)
             Button("iPhone / iPad Capture…") { phoneCapture?() }.disabled(phoneCapture == nil)
             Button("Scan from Scanner…") { nativeScan?() }.disabled(nativeScan == nil)
             Button("Prepare / Merge PDFs…") { preparePDF?() }.disabled(preparePDF == nil)

@@ -4,6 +4,8 @@ import FoundationXML
 #endif
 import CryptoKit
 import Darwin
+import UniformTypeIdentifiers
+import PDFKit
 import DocVaultCore
 
 public struct DuplicateMatch: Identifiable, Equatable, Sendable {
@@ -58,6 +60,7 @@ public actor LocalLibraryStore {
     public nonisolated let root: URL
     private var lockDescriptor: Int32
     private var closed = false
+    private var searchIndex: LocalSearchIndex?
     private var records: [UUID: DocumentMetadata] = [:]
     private var savedExtractionIDs: Set<UUID> = []
     private var warnings: [String] = []
@@ -129,7 +132,7 @@ public actor LocalLibraryStore {
     }
     deinit { if lockDescriptor >= 0 { flock(lockDescriptor, LOCK_UN); Darwin.close(lockDescriptor) } }
     public func close() {
-        if !closed { flock(lockDescriptor, LOCK_UN); Darwin.close(lockDescriptor); lockDescriptor = -1; closed = true }
+        if !closed { searchIndex = nil; flock(lockDescriptor, LOCK_UN); Darwin.close(lockDescriptor); lockDescriptor = -1; closed = true }
     }
     private func checkOpen() throws { if closed { throw LibraryError.closed } }
 
@@ -179,6 +182,7 @@ public actor LocalLibraryStore {
             }
         }
         if let text = record.extractedTextPath { _ = try safeURL("\(prefix)/\(text)") }
+        if record.note != nil { _ = try readNoteBody(record,prefix:prefix) }
         return file
     }
 
@@ -340,7 +344,7 @@ public actor LocalLibraryStore {
         var record = try document(id)
         let saved = record.status == .approved && extractingSavedDocument
         guard [.readyForAnalysis, .awaitingReview, .failed].contains(record.status) || saved else { throw LibraryError.invalidState }
-        guard records[id]?.migration == nil else { throw LibraryError.invalidState }
+        guard records[id]?.migration == nil, record.sourceFormat == "pdf" else { throw LibraryError.invalidState }
         _ = try documentURL(id)
         if saved { savedExtractionIDs.insert(id) } else { record.status = .processing }
         if let configuration { record.extractionConfiguration = configuration }
@@ -580,6 +584,9 @@ public actor LocalLibraryStore {
                 try FileManager.default.copyItem(at:safeURL("staging/\(id.uuidString)/\(source.archivePath)"),to:safeURL("\(transactionPrefix)/\(source.archivePath)"))
             }
         }
+        if record.note != nil {
+            try FileManager.default.copyItem(at:safeURL("staging/\(id.uuidString)/notes"),to:safeURL("\(transactionPrefix)/notes"))
+        }
         _ = try verify(record, prefix: transactionPrefix)
         try writeRecord(record, at: "\(transactionPrefix)/metadata.json")
         try fault?(.beforePublication)
@@ -587,7 +594,7 @@ public actor LocalLibraryStore {
         try fault?(.afterPublication)
         records[id] = record
         // Keep the staged original as a recoverable copy. Canonical approved metadata lives under documents/.
-        var staged = record; staged.storedFilePath = "original.pdf"
+        var staged = record; staged.storedFilePath = record.sourceFormat == "txt" ? "original.txt" : "original.pdf"
         do { try writeRecord(staged, at: "staging/\(id.uuidString)/metadata.json") }
         catch { warnings.append("Filed document \(id.uuidString) is intact; its staging record needs reconciliation on restart.") }
         return record
@@ -642,7 +649,7 @@ public actor LocalLibraryStore {
             if records[id] != nil { continue }
             do {
                 var record = try readRecord("staging/\(entry)/metadata.json")
-                guard record.id == id, record.storedFilePath == "original.pdf" else { throw LibraryError.invalidState }
+                guard record.id == id, record.storedFilePath == (record.sourceFormat == "txt" ? "original.txt" : "original.pdf") else { throw LibraryError.invalidState }
                 do {
                     _ = try verify(record, prefix: "staging/\(entry)")
                     if record.status == .processing || record.status == .pendingImport {
@@ -1292,5 +1299,122 @@ public extension LocalLibraryStore {
             if let originalID = source.documentID { guard records[originalID]?.sha256 == source.sha256 else { throw LibraryError.integrityFailure } }
         }
         return try importPDF(from:prepared.url,importSource:prepared.provenance.kind,retainDuplicate:retainDuplicate,documentID:UUID(),prepared:prepared)
+    }
+}
+
+private struct NoteBodyFile: Codable {
+    var schemaVersion = 1
+    let id: UUID, parentID: UUID?
+    let modifiedAt: Date
+    let text: String
+}
+public extension LocalLibraryStore {
+    func noteContent(_ id:UUID) throws -> SafeNoteContent {
+        let record = try document(id), prefix = try base(record)
+        if record.note != nil { return .init(runs:[.init(try readNoteBody(record,prefix:prefix).text)]) }
+        guard let source = record.migration?.files.first(where:{ $0.path == "content.enml" }) else { throw LibraryError.invalidState }
+        let url = try safeURL("\(prefix)/content.enml")
+        guard try Self.checksum(of:url) == source.sha256 else { throw LibraryError.integrityFailure }
+        return SafeNoteReader.readENML(try String(contentsOf:url,encoding:.utf8))
+    }
+    func createNote(title:String,text:String) throws -> DocumentMetadata {
+        try checkOpen(); try requireTagReady()
+        let title = title.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !title.isEmpty, title.count <= 200, text.utf8.count <= 5_000_000 else { throw LibraryError.invalidMetadata(["Enter a title up to 200 characters and note text up to 5 MB."]) }
+        let data = Data(text.utf8), id = UUID(), prefix = "staging/\(id.uuidString)"
+        try FileManager.default.createDirectory(at:safeURL(prefix),withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        let original = try safeURL("\(prefix)/original.txt")
+        try data.write(to:original,options:.withoutOverwriting)
+        let hash = try Self.checksum(of:original)
+        var record = DocumentMetadata(id:id,originalFilename:FilenamePolicy.sanitize(title,fileExtension:"txt"),sourceFormat:"txt",fileSize:Int64(data.count),sha256:hash,importSource:"native-note")
+        record.storedFilePath = "original.txt"; record.reviewDraft = .init(filename:record.originalFilename,title:title)
+        record.note = try writeNoteBody(text,parent:nil,prefix:prefix)
+        record.status = .awaitingReview; record.recordRevision(); try persistStaged(record); return record
+    }
+    func saveNote(_ id:UUID,text:String,expectedRevision:UUID) throws -> DocumentMetadata {
+        try checkOpen(); var record = try document(id)
+        guard record.revision.id == expectedRevision else { throw LibraryError.staleRevision }
+        guard record.note != nil || record.migration != nil, record.status != .processing, record.status != .cancelled, text.utf8.count <= 5_000_000 else { throw LibraryError.invalidState }
+        _ = try documentURL(id)
+        record.note = try writeNoteBody(text,parent:record.note?.id,prefix:base(record))
+        record.analysisPath = nil; record.analysisSHA256 = nil; record.analysisCoverage = nil; record.aiExtractionSHA256 = nil
+        record.recordRevision(); try persistProcessingRecord(record); return record
+    }
+    func attachmentURL(_ id:UUID,index:Int) throws -> URL {
+        let record = try document(id)
+        guard let resources = record.migration?.resources, resources.indices.contains(index), let file = resources[index].file else { throw LibraryError.missingDocument }
+        let url = try safeURL("\(base(record))/\(file.path)")
+        guard try Self.checksum(of:url) == file.sha256, Int64(try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? -1) == file.bytes else { throw LibraryError.integrityFailure }
+        return url
+    }
+    func exportAttachment(_ id:UUID,index:Int) throws -> URL {
+        let record = try document(id), source = try attachmentURL(id,index:index), resource = record.migration!.resources[index]
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("DocVault-Attachment-\(UUID())")
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        let ext = UTType(mimeType:resource.mime)?.preferredFilenameExtension ?? URL(fileURLWithPath:resource.originalFilename).pathExtension
+        let name = FilenamePolicy.sanitize(resource.originalFilename.isEmpty ? "Attachment" : resource.originalFilename,fileExtension:ext.isEmpty ? "bin" : ext)
+        let target = folder.appendingPathComponent(name)
+        try FileManager.default.copyItem(at:source,to:target)
+        guard try Self.checksum(of:target) == resource.file!.sha256 else { throw LibraryError.integrityFailure }
+        return target
+    }
+    func synchronizeSearchIndex(rebuild:Bool = false) throws {
+        try checkOpen()
+        try FileManager.default.createDirectory(at:safeURL("cache"),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        let url = try safeURL("cache/search.sqlite")
+        if rebuild { searchIndex = nil; if FileManager.default.fileExists(atPath:url.path) { try FileManager.default.removeItem(at:url) } }
+        if searchIndex == nil { searchIndex = try LocalSearchIndex(url:url) }
+        guard let index = searchIndex else { throw LibraryError.invalidState }
+        let current = Set(records.keys.map(\.uuidString))
+        for id in Set(index.revisions.keys).subtracting(current) { try index.remove(id) }
+        for record in records.values {
+            let key = "package1-v1:" + record.revision.id.uuidString + notebookCatalog.revision.id.uuidString
+            guard index.revisions[record.id.uuidString] != key else { continue }
+            var parts = [record.originalFilename,record.displayTitle,record.importSource]
+            for fields in [record.approved,record.reviewDraft,record.suggested].compactMap({ $0 }) {
+                parts += [fields.filename,fields.title ?? "",fields.tags.joined(separator:" "),fields.summary ?? "",fields.documentType ?? "",fields.documentDate?.value ?? "",fields.billingPeriod ?? "",fields.merchant ?? "",fields.amount?.value ?? "",fields.amount?.currency ?? ""]
+                if let id = fields.notebookID { parts.append(notebookCatalog.choices.first(where:{ $0.id == id })?.classificationName ?? "") }
+            }
+            if record.note != nil || record.migration != nil { parts.append(try noteContent(record.id).text) }
+            if let migration = record.migration {
+                parts += migration.sourceTags; parts += migration.sourceAttributes.values; parts += [migration.sourceCreated,migration.sourceUpdated]
+                for (resourceIndex,resource) in migration.resources.enumerated() {
+                    parts += [resource.originalFilename,resource.mime]
+                    if resource.mime.lowercased() == "application/pdf", let file = resource.file, file.bytes <= 50*1024*1024 {
+                        parts.append(try nativeSearchText(attachmentURL(record.id,index:resourceIndex)))
+                    }
+                }
+            }
+            if let extraction = try extractedText(record.id) { parts.append(extraction.text) }
+            else if record.sourceFormat == "pdf", record.status != .pendingImport, record.status != .failed { parts.append(try nativeSearchText(documentURL(record.id))) }
+            try index.upsert(id:record.id.uuidString,revision:key,body:parts.joined(separator:"\n"))
+        }
+    }
+    func search(_ query:String) throws -> Set<UUID> {
+        try synchronizeSearchIndex(); return try searchIndex!.search(query).intersection(Set(records.keys))
+    }
+}
+private extension LocalLibraryStore {
+    /// Existing PDF text layers only: never invokes Vision/OCR, AI or document mutation.
+    func nativeSearchText(_ url:URL) throws -> String {
+        guard let pdf = PDFDocument(url:url), !pdf.isLocked else { return "" }
+        var parts:[String] = []
+        for index in 0..<pdf.pageCount { autoreleasepool { if let text = pdf.page(at:index)?.string { parts.append(text) } } }
+        return parts.joined(separator:"\n")
+    }
+    func readNoteBody(_ record:DocumentMetadata,prefix:String) throws -> NoteBodyFile {
+        guard let reference = record.note, reference.schemaVersion == 1, reference.path == "notes/\(reference.id.uuidString).json" else { throw LibraryError.invalidState }
+        let url = try safeURL("\(prefix)/\(reference.path)")
+        guard try Self.checksum(of:url) == reference.sha256 else { throw LibraryError.integrityFailure }
+        let body = try tagDecoder().decode(NoteBodyFile.self,from:Data(contentsOf:url))
+        guard body.schemaVersion == 1, body.id == reference.id, body.parentID == reference.parentID else { throw LibraryError.integrityFailure }; return body
+    }
+    func writeNoteBody(_ text:String,parent:UUID?,prefix:String) throws -> NoteContentReference {
+        try FileManager.default.createDirectory(at:safeURL("\(prefix)/notes"),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        let id = UUID(), path = "notes/\(id.uuidString).json", url = try safeURL("\(prefix)/\(path)")
+        let data = try tagEncoder().encode(NoteBodyFile(id:id,parentID:parent,modifiedAt:Date(),text:text))
+        try data.write(to:url,options:.withoutOverwriting)
+        let handle = try FileHandle(forWritingTo:url); try handle.synchronize(); try handle.close()
+        return .init(id:id,parentID:parent,path:path,sha256:try Self.checksum(of:url))
     }
 }

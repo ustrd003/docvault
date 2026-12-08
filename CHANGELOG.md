@@ -1,5 +1,12 @@
 # Changelog
 
+## Accelerated Version 1 — Package 1
+
+- Add local incremental/rebuildable SQLite FTS5 search across filenames, titles, tags, metadata, extracted/native PDF text and note content.
+- Add passive native ENML formatting, basic note creation/plain-text revision editing, and verified attachment copies for viewing/opening; originals and approved metadata remain unchanged.
+- Four essential tests and Debug build passed. Routine UI acceptance is manual; no accepted capture/OCR/AI/migration suites repeated. Production storage/migration/release remain gated.
+
+
 ## V0.5.3 — iPhone and iPad Document Capture
 
 - Reuse monitored folders for iCloud/authorized shared-folder inputs; wait for current downloads/synchronization, request hydration and preserve stable/checksummed capture and duplicate recovery.

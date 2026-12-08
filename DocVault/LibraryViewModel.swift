@@ -34,6 +34,7 @@ final class LibraryViewModel: ObservableObject {
     @Published var cancellationRequested = false
     @Published var busy = false
     @Published var processingID: UUID?
+    @Published var searchMessage: String?
     @Published var errorMessage: String?
     @Published var rootPath = "Opening isolated local test library…"
     @Published var duplicateMatches: [DuplicateMatch] = []
@@ -112,6 +113,7 @@ final class LibraryViewModel: ObservableObject {
         groupCounts = notebookCatalog.groupCounts(notebookCounts: NotebookCatalog.documentCounts(snapshot.documents))
         libraryID = snapshot.libraryID; documents = snapshot.documents; notebookCounts = NotebookCatalog.documentCounts(snapshot.documents); libraryWarnings = snapshot.warnings; notebooks = snapshot.notebooks
         notebookLabels = Dictionary(uniqueKeysWithValues: notebooks.map { ($0.id, $0.classificationName) })
+        do { try await store.synchronizeSearchIndex(); searchMessage = nil } catch { searchMessage = "Full-text index unavailable; filename/title filtering remains available. Rebuild from Library Tools." }
         snapshotVersion += 1
     }
     func select(_ id: UUID?) async {
@@ -370,5 +372,30 @@ extension LibraryViewModel {
         try await refresh()
         // Do not replace or flush the current review draft; the user selects the new Inbox record explicitly.
         guard record.approved == nil else { throw LibraryError.invalidState }
+    }
+}
+
+extension LibraryViewModel {
+    func fullTextMatches(_ query:String) async -> Set<UUID>? {
+        guard let store, !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return nil }
+        do { let ids = try await store.search(query); searchMessage = nil; return ids }
+        catch { searchMessage = "Full-text search unavailable; showing filename/title matches. Rebuild Search Index from Library Tools."; return nil }
+    }
+    func rebuildSearch() async {
+        guard let store else { return }
+        do { try await store.synchronizeSearchIndex(rebuild:true); searchMessage = "Local search index rebuilt."; snapshotVersion += 1 }
+        catch { searchMessage = error.localizedDescription }
+    }
+    func noteContent(_ id:UUID) async throws -> SafeNoteContent { guard let store else { throw LibraryError.closed }; return try await store.noteContent(id) }
+    func writeNote(id:UUID?,title:String,text:String,revision:UUID?) async throws {
+        guard let store else { throw LibraryError.closed }
+        let saved:DocumentMetadata
+        if let id, let revision { saved = try await store.saveNote(id,text:text,expectedRevision:revision) }
+        else { saved = try await store.createNote(title:title,text:text) }
+        try await refresh(); await select(saved.id)
+    }
+    func noteAttachment(_ id:UUID,index:Int,export:Bool = false) async throws -> URL {
+        guard let store else { throw LibraryError.closed }
+        if export { return try await store.exportAttachment(id,index:index) }; return try await store.attachmentURL(id,index:index)
     }
 }

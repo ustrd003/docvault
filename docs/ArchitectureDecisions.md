@@ -162,3 +162,9 @@ These decisions clarify future architectural compatibility only; they do not aut
 | ADR | Status | Decision and trade-off |
 |---|---|---|
 | 071 | Implemented for review | Keep iCloud capture in the existing folder/history authority. Wait for current local cloud state, request downloads, reset stability on unavailability and preserve verified copy/duplicate recovery; do not synchronize the library. Native AppKit service-pasteboard capture preserves multipage payloads and reuses PDF preparation/Inbox approval. Files fallback stays available; actual iPhone/shared-account/live-cloud checks remain manual. Details: FolderCapture.md. |
+
+## Accelerated Version 1 — Package 1
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 072 | Implemented for review | Use system SQLite FTS5 as a rebuildable local derived index, reconciled from portable records/text; no new external dependency or storage authority. Render ENML through an XML-to-native-formatting allowlist, never a web view. Basic edits append verified plain-text revisions while immutable ENML/originals/attachments and approved metadata stay intact. Attachment views/opens use verified copies. Rich editing and UI polish defer to Version 2; production storage/sync/backup and migration/release remain Package 2/3 gates. |

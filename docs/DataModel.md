@@ -150,3 +150,9 @@ Optional `DocumentMetadata.preparation` schema 1 records session UUID/time/kind,
 ### V0.5.3 capture availability
 
 Capture-state schema 1 adds optional history `synchronization` text; older entries remain valid. Unavailable inputs use existing waiting UUID intents with an unknown signature until local bytes exist. Legacy iCloud placeholder names and downloaded logical PDF names share history identity. Per-path download throttling is ephemeral and safely restarts; no second database. Continuity uses temporary validated payloads and existing preparation provenance/Inbox records, not a new schema or iCloud library authority. Behavior and evidence: [FolderCapture.md](FolderCapture.md).
+
+### Version 1 Package 1 — notes and derived search
+
+Schema-1 metadata adds optional `note` (revision UUID, parent UUID, relative `notes/<UUID>.json` path and SHA-256). New native records use sourceFormat `txt`, immutable original UTF-8 bytes and `original.txt` staging; existing PDF/ENML records remain compatible. New JSON note revisions are immutable and verified; metadata publication atomically selects the current version, approval carries history, and edits preserve original SHA/source and manual/approved fields. Migrated ENML and attachment manifests remain untouched.
+
+`cache/search.sqlite` is disposable local FTS5, not portable authority. Record/catalog revision keys drive incremental replacement; rebuilding reads JSON, current note content, verified extraction and available native PDF text. Missing/corrupt caches do not change originals. The library remains local in Package 1; Package 2 must keep this per-device cache out of production iCloud synchronization/backup authority.

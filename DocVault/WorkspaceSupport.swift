@@ -34,7 +34,7 @@ struct DocumentRow: View {
         }.padding(.vertical, display == "compact" ? 3 : 8)
 
         .task(id: "\(record.id)-\(record.storedFilePath)") {
-            guard record.migration == nil, thumbnail == nil, !Task.isCancelled else { return }
+            guard record.sourceFormat == "pdf", record.migration == nil, thumbnail == nil, !Task.isCancelled else { return }
             if let cached = await PDFThumbnailCache.shared.cached(key: record.sha256) { thumbnail = NSImage(data: cached); return }
             guard let url = await model.thumbnailURL(record.id) else { return }
             let data = await PDFThumbnailCache.shared.image(url: url, key: record.sha256)
@@ -250,4 +250,9 @@ extension FocusedValues {
 private struct PhoneCaptureActionKey: FocusedValueKey { typealias Value = () -> Void }
 extension FocusedValues {
     var phoneCapture: (() -> Void)? { get { self[PhoneCaptureActionKey.self] } set { self[PhoneCaptureActionKey.self] = newValue } }
+}
+
+private struct NewNoteActionKey: FocusedValueKey { typealias Value = () -> Void }
+extension FocusedValues {
+    var newNote: (() -> Void)? { get { self[NewNoteActionKey.self] } set { self[NewNoteActionKey.self] = newValue } }
 }

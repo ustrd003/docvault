@@ -21,6 +21,7 @@ struct LibraryView: View {
     @AppStorage("workspace.sort", store: WorkspacePreferences.store) private var sort = "import"
     @AppStorage("workspace.inspector", store: WorkspacePreferences.store) private var inspectorVisible = true
     @State private var pickingPDF = false
+    @State private var newNote = false
     @State private var nativeScanning = false
     @State private var phoneCapture = false
     @State private var preparingPDF = false
@@ -92,8 +93,8 @@ struct LibraryView: View {
                     } } label: { Image(systemName: "arrow.up.arrow.down") }
                         .menuStyle(.borderlessButton).fixedSize().help("Sort documents").accessibilityLabel("Sort documents")
                 }.padding(.horizontal, 14).padding(.vertical, 12)
-                TextField("Filter filenames and titles", text: $query).textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Filter filenames and titles").accessibilityIdentifier("metadataFilter").padding(.horizontal, 12).padding(.bottom, 10)
+                TextField("Search documents", text: $query).textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Search document text and metadata").accessibilityIdentifier("metadataFilter").padding(.horizontal, 12).padding(.bottom, 10)
                 HStack {
                     Text("\(selectedDocuments.count) selected").font(.caption)
                     Spacer()
@@ -105,7 +106,8 @@ struct LibraryView: View {
                                     processing: model.processingID == record.id, model: model).tag(record.id)
                     }
                 }.listStyle(.inset).accessibilityLabel("Documents").accessibilityIdentifier("persistentDocuments")
-                if records.isEmpty { Text(query.isEmpty ? (model.notebooks.contains { $0.id.uuidString == destination } ? "This notebook is empty" : "No documents here") : "No matching filenames or titles").foregroundStyle(.primary).font(.callout).padding() }
+                if records.isEmpty { Text(query.isEmpty ? (model.notebooks.contains { $0.id.uuidString == destination } ? "This notebook is empty" : "No documents here") : "No matching documents").foregroundStyle(.primary).font(.callout).padding() }
+                if let message = model.searchMessage { Text(message).font(.caption).padding(8) }
                 Text("\(records.count) documents").font(.caption).foregroundStyle(.primary).padding(8)
             }.navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 420)
         } detail: {
@@ -117,7 +119,7 @@ struct LibraryView: View {
                 if model.busy { processingBanner }
                 if let record = model.selected {
                     Group {
-                        if record.migration != nil { MigratedRecordPlaceholder(record: record) }
+                        if record.migration != nil || record.note != nil { NoteDocumentWorkspace(record:record,model:model) }
                         else { PDFWorkspace(url: model.previewURL, suggestedRotations: Dictionary(uniqueKeysWithValues: (model.extraction?.pages ?? []).compactMap { page in page.suggestedPreviewRotation.map { (page.number,$0) } })) }
                     }.frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity)
                         .inspector(isPresented: Binding(get: { inspectorVisible && workspaceWidth >= 1120 }, set: { if workspaceWidth >= 1120 { inspectorVisible = $0 } })) {
@@ -132,6 +134,7 @@ struct LibraryView: View {
     }
     private var configuredWorkspace: some View {
         workspace
+        .focusedSceneValue(\.newNote, { newNote = true })
         .focusedSceneValue(\.phoneCapture, { phoneCapture = true })
         .focusedSceneValue(\.nativeScan, { nativeScanning = true })
         .focusedSceneValue(\.preparePDF, { preparingPDF = true })
@@ -163,7 +166,7 @@ struct LibraryView: View {
                     Button("Quick Analysis") { model.analysisMode = .quick; analyze() }
                     Button("Deep Analysis") { model.analysisMode = .deep; analyze() }
                 } label: { Label("Analyze", systemImage: "sparkles").labelStyle(.titleAndIcon) }.help("Analyze the selected PDF on-device").accessibilityIdentifier("analyzeDocumentMenu")
-                    .disabled(model.busy || model.selected == nil || model.isSaved || model.selected?.status == .cancelled)
+                    .disabled(model.busy || model.selected == nil || model.isSaved || model.selected?.status == .cancelled || model.selected?.sourceFormat != "pdf" || model.selected?.migration != nil)
             }
             if model.processingID != nil {
                 ToolbarItem(placement: .primaryAction) {
@@ -179,6 +182,8 @@ struct LibraryView: View {
             }
             ToolbarItem(placement: .secondaryAction) {
                 Menu {
+                    Button("New Note…") { newNote = true }.disabled(!model.isOpen)
+                    Button("Rebuild Search Index") { Task { await model.rebuildSearch() } }.disabled(!model.isOpen || model.busy)
                     Button("iPhone / iPad Capture…") { phoneCapture = true }.disabled(!model.isOpen)
                     Button("Scan from Scanner…") { nativeScanning = true }.disabled(!model.isOpen)
                     Button("Prepare / Merge PDFs…") { preparingPDF = true }.disabled(model.busy || !model.isOpen || model.selected?.migration != nil)
@@ -195,6 +200,7 @@ struct LibraryView: View {
         .task { await model.open() }
         .onChange(of: model.draft) { model.draftChanged() }
         .onChange(of: model.libraryID) { restoreDestination() }
+        .sheet(isPresented:$newNote) { NoteEditorWorkspace(model:model,record:nil) }
         .sheet(isPresented:$phoneCapture) { IPhoneCaptureWorkspace(library:model) }
         .sheet(isPresented:$nativeScanning) { NativeScannerWorkspace(library:model) }
         .sheet(isPresented:$preparingPDF) { PDFPreparationWorkspace(library:model,initialURLs:model.previewURL.map { [$0] } ?? [],initialDocumentID:model.selectedID,knownBlankPages:Set((model.extraction?.pages ?? []).filter { $0.status == .blank }.map(\.number))) }
@@ -219,12 +225,13 @@ struct LibraryView: View {
             }
         }
         .task(id: DocumentListQuery(version: model.snapshotVersion, destination: destination, filter: query, sort: sort, tagIDs: selectedTags, tagMatch: tagMatch)) {
-            let snapshot = model.documents
+            let matching = await model.fullTextMatches(query)
+            let snapshot = model.documents.filter { matching?.contains($0.id) ?? true }
             let destination = self.destination, query = self.query, sort = self.sort
             let groupIDs = model.groupNotebookIDs(destination)
             let tags = model.tagCatalog, selectedTags = self.selectedTags, tagMatch = self.tagMatch
             let worker = Task.detached(priority: .userInitiated) {
-                DocumentListProjection.records(snapshot, destination: destination, query: query, sort: sort, groupNotebookIDs: groupIDs, tags: tags, selectedTags: selectedTags, tagMatch: tagMatch)
+                DocumentListProjection.records(snapshot, destination: destination, query: matching == nil ? query : "", sort: sort, groupNotebookIDs: groupIDs, tags: tags, selectedTags: selectedTags, tagMatch: tagMatch)
             }
             let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
             guard !Task.isCancelled else { return }
@@ -339,7 +346,7 @@ struct LibraryView: View {
                     if !record.reviewWarnings.isEmpty || record.failureCode != nil {
                         Label("Review recorded warnings before approving.", systemImage: "exclamationmark.triangle").font(.caption)
                     }
-                    processingDetails(record)
+                    if record.sourceFormat == "pdf" && record.migration == nil { processingDetails(record) }
                     InspectorSection("Provenance & Diagnostics") {
                         Text("Original: \(record.originalFilename)\nSHA-256: \(record.sha256)").font(.caption).textSelection(.enabled)
                         if let run = model.analysisRun {
