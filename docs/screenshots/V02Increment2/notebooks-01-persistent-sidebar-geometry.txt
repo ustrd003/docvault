@@ -1,0 +1,1 @@
+notebooks-01-persistent-sidebar: (0.0, 33.0, 1320.0, 860.0)

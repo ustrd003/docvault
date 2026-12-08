@@ -189,3 +189,17 @@ private func source(_ count: Int = 12) -> DocumentExtractionResult {
     #expect(result.pages.count == 3); #expect(result.pages[1].status == .blank)
     #expect(try LocalLibraryStore.checksum(of: url) == hash)
 }
+
+@Test func notebookCatalogIdentityAndRevisionGateCheckpointReuse() async throws {
+    let extraction = source(3), provider = PageStub(), id = UUID(), revision = UUID()
+    let choices = [NotebookChoice(id: UUID(), name: "Fictional Reference")]
+    let analyzer = LongDocumentAnalyzer(provider: provider)
+    let first = try await analyzer.analyze(extraction: extraction, documentID: id, sourceSHA256: "source", extractionArtifact: "extraction.json", extractionSHA256: "text", notebooks: choices, notebookCatalogRevision: revision)
+    let same = try await analyzer.analyze(extraction: extraction, documentID: id, sourceSHA256: "source", extractionArtifact: "extraction.json", extractionSHA256: "text", resume: first, notebooks: choices, notebookCatalogRevision: revision)
+    #expect(same.id == first.id && same.requestCount == first.requestCount)
+    let changed = try await analyzer.analyze(extraction: extraction, documentID: id, sourceSHA256: "source", extractionArtifact: "extraction.json", extractionSHA256: "text", resume: same, notebooks: choices, notebookCatalogRevision: UUID())
+    #expect(changed.id != first.id && changed.notebookCatalog == choices)
+    var legacy = first; legacy.notebookCatalog = nil; legacy.notebookCatalogRevision = nil
+    let fresh = try await analyzer.analyze(extraction: extraction, documentID: id, sourceSHA256: "source", extractionArtifact: "extraction.json", extractionSHA256: "text", resume: legacy, notebooks: choices, notebookCatalogRevision: revision)
+    #expect(fresh.id != legacy.id)
+}

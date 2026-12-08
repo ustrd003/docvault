@@ -32,9 +32,13 @@ struct DocVaultApp: App {
 }
 
 struct WorkspaceCommands: Commands {
+    @FocusedValue(\.newNotebook) private var newNotebook
     @FocusedValue(\.toggleMetadataInspector) private var toggleInspector
     @Environment(\.openWindow) private var openWindow
     var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button("New Notebook…") { newNotebook?() }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(newNotebook == nil)
+        }
         CommandGroup(after: .sidebar) {
             Button("Toggle Metadata Inspector") { toggleInspector?() }
                 .keyboardShortcut("i", modifiers: [.command, .option]).disabled(toggleInspector == nil)

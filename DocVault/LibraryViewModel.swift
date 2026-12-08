@@ -7,6 +7,9 @@ import DocVaultServices
 final class LibraryViewModel: ObservableObject {
     @Published var notebooks: [NotebookChoice] = []
     @Published var snapshotVersion = 0
+    @Published var libraryID: UUID?
+    @Published private(set) var notebookLabels: [UUID: String] = [:]
+    @Published private(set) var notebookCounts: [UUID: Int] = [:]
     @Published var documents: [DocumentMetadata] = []
     @Published var libraryWarnings: [String] = []
     @Published var selectedID: UUID?
@@ -86,7 +89,12 @@ final class LibraryViewModel: ObservableObject {
     private func refresh() async throws {
         guard let store else { return }
         let snapshot = try await store.snapshot()
-        documents = snapshot.documents; libraryWarnings = snapshot.warnings; notebooks = snapshot.notebooks; snapshotVersion += 1
+        libraryID = snapshot.libraryID; documents = snapshot.documents; notebookCounts = NotebookCatalog.documentCounts(snapshot.documents); libraryWarnings = snapshot.warnings; notebooks = snapshot.notebooks
+        let groups = Dictionary(grouping: notebooks, by: { NotebookCatalog.nameKey($0.name) })
+        notebookLabels = Dictionary(uniqueKeysWithValues: notebooks.map { notebook in
+            (notebook.id, (groups[NotebookCatalog.nameKey(notebook.name)]?.count ?? 0) > 1 ? notebook.name + " · " + notebook.id.uuidString : notebook.name)
+        })
+        snapshotVersion += 1
     }
     func select(_ id: UUID?) async {
         // Capture a final field edit before any asynchronous selection work.
@@ -204,6 +212,33 @@ final class LibraryViewModel: ObservableObject {
     func useLatestSuggestion() {
         if let suggestion = selected?.suggested { draft = suggestion; draftChanged() }
     }
+    func createNotebook(_ name: String) async -> NotebookChoice? {
+        guard let store, !busy else { return nil }
+        errorMessage = nil
+        do { let notebook = try await store.createNotebook(name: name); try await refresh(); return notebook }
+        catch { show(error); return nil }
+    }
+    func renameNotebook(_ id: UUID, name: String) async -> Bool {
+        guard let store, !busy else { return false }
+        errorMessage = nil
+        do { try await store.renameNotebook(id, name: name); try await refresh(); return true }
+        catch { show(error); return false }
+    }
+    func moveApproved(_ record: DocumentMetadata, to notebookID: UUID?) async -> Bool {
+        guard let store, !busy else { return false }
+        errorMessage = nil
+        busy = true; defer { busy = false }
+        do {
+            try await store.moveApprovedDocument(record.id, to: notebookID, expectedRevision: record.revision.id)
+            try await refresh()
+            if selectedID == record.id { await select(record.id) }
+            return true
+        } catch { show(error); return false }
+    }
+    func notebookLabel(_ choice: NotebookChoice) -> String { notebookLabels[choice.id] ?? choice.name }
+    func notebookCount(_ id: UUID) -> Int {
+        notebookCounts[id, default: 0]
+    }
     func previewCleanup() async {
         guard let store, !busy else { return }
         do { cleanupPreview = try await store.cleanupPreview() } catch { show(error) }
@@ -218,7 +253,8 @@ final class LibraryViewModel: ObservableObject {
         return false
     }
     private func show(_ error: Error) {
-        if let error = error as? LibraryError { errorMessage = error.localizedDescription }
+        if let error = error as? NotebookError { errorMessage = error.localizedDescription }
+        else if let error = error as? LibraryError { errorMessage = error.localizedDescription }
         else if let error = error as? PDFExtractionError { errorMessage = error.localizedDescription }
         else if error is MetadataCodingError { errorMessage = "Metadata could not be safely decoded. Files have been preserved." }
         else { errorMessage = "The operation could not be completed. Files have been retained; check local permissions and available disk space." }

@@ -19,6 +19,8 @@ public struct InboxProcessor: Sendable {
                         allowPartialAnalysis: Bool = false, analysisMode: AnalysisMode = .quick,
                         analysisProgress: (@Sendable (AnalysisProgress) -> Void)? = nil, cancellation: ExtractionCancellation = .init(),
                         progress: (@Sendable (ExtractionProgress) -> Void)? = nil) async throws {
+        let catalog = try await store.snapshot()
+        let effectiveProvider: any LocalAIProvider = provider is AppleLocalAIProvider ? AppleLocalAIProvider(notebooks: catalog.notebooks) : provider
         let token = try await store.beginProcessing(id, configuration: configuration, extractingSavedDocument: extractOnly)
         let writer = ExtractionCheckpointWriter(store: store, id: id, token: token)
         do {
@@ -36,33 +38,33 @@ public struct InboxProcessor: Sendable {
                 try await store.finishExtractionOnly(id, token: writer.token)
                 return
             }
-            let readiness = await provider.readiness()
+            let readiness = await effectiveProvider.readiness()
             if !readiness.isAvailable {
                 try await store.finishProcessing(id, report: DiagnosticReport(readiness: readiness, outcome: "Local AI unavailable"), token: writer.token)
                 return
             }
-            if let pageProvider = provider as? any PageAnalysisProvider {
+            if let pageProvider = effectiveProvider as? any PageAnalysisProvider {
                 let current = try await store.document(id)
                 let previous = try? await store.analysisRun(id)
                 let run = try await LongDocumentAnalyzer(provider: pageProvider).analyze(extraction: text, documentID: id,
                     sourceSHA256: current.sha256, extractionArtifact: current.extractedTextPath!, extractionSHA256: current.extractedTextSHA256!,
-                    mode: analysisMode, resume: previous, cancellation: cancellation, progress: analysisProgress,
+                    mode: analysisMode, resume: previous, notebooks: catalog.notebooks, notebookCatalogRevision: catalog.notebookCatalogRevision, cancellation: cancellation, progress: analysisProgress,
                     checkpoint: { try await writer.writeRun($0) })
                 if run.status == .cancelled { try await store.finishExtractionOnly(id, token: writer.token); return }
-                let report = DiagnosticReport(readiness: await provider.readiness(), issues: run.warnings + run.chunks.compactMap(\.warning),
+                let report = DiagnosticReport(readiness: await effectiveProvider.readiness(), issues: run.warnings + run.chunks.compactMap(\.warning),
                     durationSeconds: run.durationSeconds, outcome: run.coverage.label, filing: run.filing)
                 try await store.finishProcessing(id, report: report, token: writer.token)
                 return
             }
             let plan = PageAwareContextPlan(extraction: text)
             if !plan.fitsSingleRequest {
-                let report = DiagnosticReport(readiness: await provider.readiness(), issues: [
+                let report = DiagnosticReport(readiness: await effectiveProvider.readiness(), issues: [
                     "Document exceeds the bounded AI input. Page-aware plan: \(plan.pageGroups.count) groups; oversized pages: \(plan.oversizedPages). No pages were silently truncated. Multi-pass synthesis is deferred; file manually."
                 ], outcome: "AI input too long")
                 try await store.finishProcessing(id, report: report, token: writer.token)
                 return
             }
-            let report = await provider.analyze(.init(text: text.text, allowedNotebooks: DemoNotebooks.choices.map(\.name)))
+            let report = await effectiveProvider.analyze(.init(text: text.text, allowedNotebooks: catalog.notebooks.map(\.name)))
             if cancellation.isCancelled { try await store.finishExtractionOnly(id, token: writer.token); return }
             try await store.finishProcessing(id, report: report, token: writer.token)
         } catch {

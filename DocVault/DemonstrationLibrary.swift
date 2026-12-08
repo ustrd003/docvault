@@ -32,6 +32,7 @@ enum DemonstrationLibrary {
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("DocVaultDemo-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
+        for notebook in DemoNotebooks.choices { try await store.createNotebook(name: notebook.name, id: notebook.id) }
         for sample in samples {
             let url = scratch.appendingPathComponent(sample.filename)
             try makePDF(sample, at: url)

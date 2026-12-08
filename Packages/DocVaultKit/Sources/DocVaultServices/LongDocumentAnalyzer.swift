@@ -7,9 +7,11 @@ public struct LongDocumentAnalyzer: Sendable {
     public init(provider: any PageAnalysisProvider = AppleLocalAIProvider()) { self.provider = provider }
     public func analyze(extraction: DocumentExtractionResult, documentID: UUID, sourceSHA256: String,
                         extractionArtifact: String, extractionSHA256: String, mode: AnalysisMode = .quick,
-                        resume: AnalysisRun? = nil, cancellation: ExtractionCancellation = .init(),
+                        resume: AnalysisRun? = nil, notebooks: [NotebookChoice] = [], notebookCatalogRevision: UUID? = nil, cancellation: ExtractionCancellation = .init(),
                         progress: (@Sendable (AnalysisProgress) -> Void)? = nil,
                         checkpoint: @Sendable (AnalysisRun) async throws -> Void = { _ in }) async throws -> AnalysisRun {
+        // The same immutable catalog drives prompt counting, generation and name-to-UUID resolution.
+        let provider: any PageAnalysisProvider = self.provider is AppleLocalAIProvider ? AppleLocalAIProvider(notebooks: notebooks) : self.provider
         let began = Date()
         progress?(.init(mode: mode, totalPages: extraction.pages.count))
         let budget = try await provider.analysisBudget()
@@ -24,7 +26,8 @@ public struct LongDocumentAnalyzer: Sendable {
         if let previous = resume, previous.schemaVersion == 1, previous.documentID == documentID,
            previous.mode == mode, previous.sourceSHA256 == sourceSHA256, previous.extractionArtifact == extractionArtifact,
            previous.extractionSHA256 == extractionSHA256, previous.provider == provider.analysisProviderID,
-           previous.policyVersion == AnalysisSelection.policyVersion, previous.budget == budget {
+           previous.policyVersion == AnalysisSelection.policyVersion, previous.budget == budget,
+           previous.notebookCatalog == notebooks, previous.notebookCatalogRevision == notebookCatalogRevision {
             // Completed slices are immutable. Interrupted and failed requests alone are retried.
             run = previous
             for i in run.chunks.indices where run.chunks[i].status != .completed { run.chunks[i].status = .pending }
@@ -34,6 +37,7 @@ public struct LongDocumentAnalyzer: Sendable {
                 extractionSHA256: extractionSHA256, policyVersion: AnalysisSelection.policyVersion, provider: provider.analysisProviderID,
                 budget: budget, extraction: extraction, selectedPages: selected, chunks: chunks)
         }
+        run.notebookCatalog = notebooks; run.notebookCatalogRevision = notebookCatalogRevision
         run.status = .processing
         let previousDuration = run.durationSeconds
         func stamp(_ run: inout AnalysisRun) { run.modifiedAt = Date(); run.durationSeconds = previousDuration + Date().timeIntervalSince(began) }

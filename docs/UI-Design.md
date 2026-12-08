@@ -1,5 +1,15 @@
 # UI design
 
+## V0.2 Increment 2 — Basic Notebook Management
+
+The approved workspace is retained. The sidebar now displays the actual persistent catalog alphabetically with counts of saved plus pending assignments, excluding cancelled imports; counts never load PDFs. Destination selection is remembered by library UUID. Empty notebooks show an explicit empty state and no unrelated selected document when navigated to.
+
+New Notebook is available in the File menu (Shift-Command-N), at the sidebar foot and next to the review notebook picker. Native sheets support name entry, Return to save, Escape to cancel, visible empty/invalid/duplicate errors and retention of the previous name on failure. Unicode, spaces, apostrophes and display punctuation are allowed; names are not filesystem paths. Right-click a notebook for Rename. Legacy duplicate names retain separate UUIDs and display full UUID suffixes; unavailable references remain visibly unresolved.
+
+The review picker uses actual available UUID notebooks, including newly created choices. Creating from a review assigns that new notebook explicitly to the draft. Saved documents remain read-only and gain a Move to Notebook button opening an explicit single-document destination/confirmation sheet; no bulk move or filename edit is implied. All other inspector sections, editable tags, display preferences and narrow-window inspector behavior remain. Nested notebook sheets are hosted from the compact inspector when it is open.
+
+No stacks, deletion, order/archive controls, annual rollover, advanced tag catalog or editable AI instructions are presented as functional features. Screenshots, measured validation and remaining interactive checks: [V02Increment2.md](V02Increment2.md).
+
 ## V0.2 Increment 1 focused refinement
 
 Accepted engineering baseline: `f7c3bd4` / documentation `414b195`. Keep the existing workspace. Review priority is descriptive filename, notebook, one editable tag-chip control and summary. Secondary disclosures are Document Information, Additional Metadata, AI Suggestions, Evidence & Warnings, Extraction & Analysis and Provenance & Diagnostics. Keep approval/cancellation fixed and saved metadata read-only. ISO edit fields retain precision; read-only dates use locale-aware partial-date presentation. General Settings and the list display menu offer persisted Detailed/Compact and display-only hiding of PDF extensions. Cancelled retains recovery help. No notebook or AI instruction editing is included. See [refinement evidence and the visual review gate](V02Increment1Refinement.md).
@@ -10,7 +20,7 @@ The current interface supersedes the historical prototype descriptions below. Na
 
 PDFKit provides read-only preview, page navigation/count, zoom, fit width/page and external opening. Inspector metadata scrolls independently; approval/cancel/restore actions stay at its foot. Saved items use readable metadata instead of disabled approval forms. Extraction controls, coverage, evidence, warnings, provenance and cleanup preview remain available; standalone PDF Diagnostic is a secondary window. Toolbar actions and native menus carry labels/tooltips; Option-Command-I toggles the inspector. Native window restoration, split autosave and inspector preferences retain layout where supported.
 
-Settings contains functional General, Appearance (System/Light/Dark), Library and Advanced pages. AI Configuration, OCR/scanning settings, import/export and backup/recovery pages explicitly describe planned scope; existing per-document OCR controls remain functional. No notebook editor or AI instruction editor is implemented. Fictional demo metadata is prepared manually and clearly identified; it is not presented as actual AI output. Actual screenshots and verification are recorded in V02Increment1.md.
+Settings contains functional General, Appearance (System/Light/Dark), Library and Advanced pages. AI Configuration, OCR/scanning settings, import/export and backup/recovery pages explicitly describe planned scope; existing per-document OCR controls remain functional. Notebook creation/renaming is added by Increment 2 above; AI instruction editing remains deferred. Fictional demo metadata is prepared manually and clearly identified; it is not presented as actual AI output. Actual screenshots and verification are recorded in V02Increment1.md.
 
 
 Initial bootstrap (historical): native SwiftUI window, clear synthetic-data notice, local model status with reason, refresh action, synthetic bill text, Run Synthetic AI Test, elapsed duration, validated editable diagnostic fields and failure state. No durable filing or approval action exists yet. Model unavailability disables inference while allowing viewing and editing. Authorized follow-up adds Choose PDF and Analyze Selected PDF actions for read-only local testing. Page/text counts, missing-text errors, extracted-text disclosure and editable suggestions are displayed; no persistent import/filing.

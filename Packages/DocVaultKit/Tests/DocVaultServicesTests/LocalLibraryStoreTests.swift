@@ -399,6 +399,8 @@ func interruptedApprovedSaveRecoversWithoutPartialPublication(_ checkpoint: Save
     let fixture = try LibraryFixture(); defer { fixture.remove() }
     let first = try await LocalLibraryStore.open(at: fixture.root)
     await first.close()
+    // Recreate a pre-Increment-2 library: no portable catalog has been published yet.
+    try FileManager.default.removeItem(at: fixture.root.appendingPathComponent("notebooks.json"))
     let marker = fixture.root.appendingPathComponent("library.json")
     var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: marker)) as? [String: Any])
     let customID = UUID()

@@ -1,5 +1,14 @@
 # Changelog
 
+## V0.2 Increment 2 — Basic Notebook Management
+
+- Added versioned portable notebook records/catalog with stable UUIDs, timestamps, revision ancestry and notebook history; conservative atomic legacy-manifest migration preserves source metadata and unresolved references.
+- Added native File/sidebar/review creation, context renaming, Unicode/duplicate validation, alphabetical navigation, metadata-only counts and per-library destination persistence.
+- Added explicit single approved-document notebook movement with revision/provenance, preserving filenames, original bytes, other approved metadata and review drafts.
+- Integrated actual catalog context into bounded AI counting/generation, unique name-to-UUID resolution and checkpoint compatibility; no AI creation or built-in filename instruction changes.
+- Added targeted Core/service/native tests and a 5,000-document/100-notebook measurement harness. Validation: 114 package tests, 11 native UI methods (including observational six-state auditing) and 13 presentation checks passed. Metadata benchmark measured 5,000 documents/100 notebooks; existing interactive-library integrity matched 87 files. Completion evidence, actual screenshots, remaining accessibility findings and scope limits: docs/V02Increment2.md.
+- No production-library migration executed by development, remote push, network/cloud/NAS setup, notebook deletion/stacks/bulk moves or editable AI instructions.
+
 ## V0.2 Increment 1 — focused visual/usability refinement
 
 - Prioritized review fields and grouped secondary inspector information into six disclosures; retained fixed approval/cancellation and read-only saved presentation.

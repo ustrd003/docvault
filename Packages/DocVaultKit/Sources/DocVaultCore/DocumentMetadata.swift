@@ -143,6 +143,7 @@ public struct DocumentMetadata: Identifiable, Codable, Equatable, Sendable {
     public var evidence: [SupportingEvidence]
     public var reviewWarnings: [String]
     public var failureCode: String?
+    public var notebookAssignmentHistory: [NotebookAssignmentChange]?
 
     public init(id: UUID = UUID(), originalFilename: String, sourceFormat: String, fileSize: Int64,
                 sha256: String, importSource: String, now: Date = Date()) {

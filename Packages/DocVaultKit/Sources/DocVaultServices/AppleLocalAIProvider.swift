@@ -21,7 +21,8 @@ struct GeneratedBillMetadata {
 }
 
 public struct AppleLocalAIProvider: LocalAIProvider {
-    public init() {}
+    let notebookChoices: [NotebookChoice]
+    public init(notebooks: [NotebookChoice] = []) { notebookChoices = notebooks }
 
     public func readiness() async -> ModelReadiness {
         Self.describe(SystemLanguageModel.default.availability)

@@ -19,7 +19,7 @@ Approved source: master initialization request and Sprint 1 Steps 1–3 approval
 | FR-AI-006 | Prefer existing notebook/tag IDs, bounded long-document context and untrusted-input isolation | partial | Synthetic allowed notebook check; bounded Quick/Deep context and coverage tests implemented |
 | FR-AI-007 | Optional future Ollama; individual features disableable; persistent resource-aware batch queue with pause/resume/progress | backlog | Restart/retry/concurrency tests; no installation authorized |
 | FR-AI-008 | Migrated content AI enhancement is separate and opt-in | backlog | Migration retains original titles and metadata |
-| FR-ORG-001 | Arbitrary UUID notebooks, nested stacks, tags, icons/colors, ordering, moves, rename, archive and annual creation | design | Rename preserves references; parent cycles rejected |
+| FR-ORG-001 | Arbitrary UUID notebooks, nested stacks, tags, icons/colors, ordering, moves, rename, archive and annual creation | partial — Increment 2 | Persistent basic create/rename/review assignment and explicit single approved-document moves implemented; stacks/order/archive/annual creation remain deferred |
 | FR-ORG-002 | Favorites, recent, Inbox, AI Review Queue, smart collections, archives and recoverable trash | backlog | Navigation and lifecycle acceptance tests |
 | FR-ORG-003 | Preserve supplied hierarchy exactly; unknown stack contents remain unknown | fixture | Compare fixture names and unknown flags |
 | FR-STORAGE-001 | Versioned portable JSON authoritative; UUID identities; originals and attachments recoverable in Finder | partial | PDF metadata/staging/saved files implemented; attachments deferred |
@@ -194,3 +194,19 @@ The user approved only the workspace increment against 367cc1d/7c4c9fb. FR-UI-00
 | FR-REMOTE-012 | Preserve portable schemas, stable identifiers, extracted text/provenance, relative references, revisions and UI/storage/processing separation; do not create speculative interfaces, services or dependencies now | RA-F10; compatibility review and ADRs 044–049; no current schema migration |
 
 These requirements extend FR-STORAGE-003/004/005/007, FR-SEARCH-001/002, FR-SECURITY-001/004 and FR-QUALITY-001. They do not mark future storage, remote access, clients, identity or feasibility tests implemented/passed.
+
+## V0.2 Increment 2 — Basic Notebook Management
+
+Authorized after engineering acceptance of `719c077`. Preserve the Increment 1 workspace, all historical accessibility observations and unverified acceptance checks. Implementation/evidence: [V02Increment2.md](V02Increment2.md).
+
+| ID | Requirement | Implementation / boundary |
+|---|---|---|
+| FR-NB-001 | Portable notebook UUID, name, record timestamps, schema and revision ancestry/history | Core NotebookRecord and NotebookCatalog; atomic library-relative notebooks.json; no machine paths |
+| FR-NB-002 | Native create/rename, Unicode names, invalid/duplicate validation, alphabetical sidebar | File menu, sidebar, review action, native sheets and context Rename; UUID is independent of display name |
+| FR-NB-003 | Conservative existing-library compatibility | Import legacy manifest UUID/name pairs once; preserve manifest and document bytes/metadata; no inferred or merged identities; unresolved references retained |
+| FR-NB-004 | Review assignment and explicit single approved move | Actual catalog picker, create-and-assign while reviewing, manual filing, explicit Move sheet, revision/provenance; no filename or source changes |
+| FR-NB-005 | Notebook counts/filtering and persistent navigation | Saved plus pending visible assignments (including suggestions when no human draft), excluding cancelled; one metadata pass, no PDF reads; per-library destination preference |
+| FR-NB-006 | Actual catalog AI classification and checkpoint compatibility | Same snapshot for prompts/counting/resolution, unique normalized-name resolution to UUID, revision-aware checkpoint reuse; no AI creation or silent manual draft replacement |
+| FR-NB-007 | Future architecture compatibility without implementation | Stable library/notebook IDs, portable records/history and optional-schema evolution support future stacks/ENEX/shared roots/NAS/API/iOS/web; no dependencies/services/configuration added |
+
+No notebook deletion, nesting/stacks, ordering, archiving, annual rollover, bulk moves, tag catalog, editable prompts, migration, production iCloud/sharing/NAS/network/search/scanning is authorized or implemented by this increment.

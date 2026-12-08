@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current state: V0.2 Increment 1 visual/usability refinement implemented and automatically validated, awaiting Bill’s visual review after acceptance of engineering `f7c3bd4` and documentation `414b195`. Preserve later remote-access planning. Refine inspector, tags, list/date presentation and native accessibility without processing/storage/architecture changes. Actual validation and screenshots: [V02Increment1Refinement.md](V02Increment1Refinement.md). Commit locally without push and stop for visual review before Increment 2. Notebook creation/rename and AI instruction editing remain out of scope. Built-in naming remains frozen; permanent AI Configuration is retained for Increment 3.
+Current state: V0.2 Increment 2 — Basic Notebook Management implemented and automatically validated after acceptance of `719c077`; awaiting Bill’s review. Implement portable UUID catalog/create/rename/navigation/review assignment/explicit single approved moves and actual-catalog AI/checkpoint integration; preserve workspace, original bytes, filenames, drafts and all accessibility findings. Validate complete suites, targeted tests and actual 5,000-document/100-notebook measurements/captures; commit locally without push and stop before Increment 3. Evidence: [V02Increment2.md](V02Increment2.md). Future remote-access planning stays unchanged.
 
 | Priority | Item | Status / gate |
 |---|---|---|
@@ -26,12 +26,12 @@ See V01Closeout.md. Record accepted naming and existing automated evidence witho
 ## V0.2 staged increments
 
 1. Native workspace/navigation/list/PDF and collapsible metadata inspector; preserve existing local processing/review behavior and diagnostics.
-2. Basic notebook creation/rename (user-selected scope): persistent UUID catalog, no file renames, consistent UI/provider context and compatibility.
+2. Basic notebook management (currently authorized): persistent versioned UUID catalog, native create/rename, navigation/counts, review assignments, explicit single approved moves without file renames, actual AI vocabulary and checkpoint compatibility.
 3. Native AI Configuration: all eight editors, portable versioned data, factory defaults/restore, protected policy, budget validation, provenance/hash and checkpoint invalidation. Basic editing/default restore first; preserve immutable revisions immediately.
 4. Non-destructive on-device selected-document testing and current/modified side-by-side comparison.
 5. History/rollback and import/export previews; later optional per-notebook instructions and personal terminology/naming preferences.
 
-The user approved Increment 1 only. Increment 2 (basic notebooks) and Increment 3 (AI editing) remain separately gated. Detailed requirements: AIConfiguration.md; design/wireframes/approval decisions: V02DesignPlan.md. Keep flexible AI naming without mandatory templates. Settings edits never automatically rename approved files, overwrite manual drafts or trigger bulk reanalysis. Personal prompt configurations/history stay outside Git.
+The user accepted Increment 1 engineering at 719c077 and authorized Increment 2 basic notebook management only. Increment 3 (editable AI instructions) remains separately gated. Detailed requirements: AIConfiguration.md; design/wireframes/approval decisions: V02DesignPlan.md. Keep flexible AI naming without mandatory templates. Settings edits never automatically rename approved files, overwrite manual drafts or trigger bulk reanalysis. Personal prompt configurations/history stay outside Git.
 
 Production iCloud/sharing, ENEX migration, scanners/watch folders, full-text/vector search, searchable derivatives, full organization/rich notes and mobile remain outside this scope. Retain early sharing/migration risk experiments as separately authorized backlog work. Signing/distribution and production backup/layout decisions remain open.
 
@@ -48,4 +48,4 @@ Production iCloud/sharing, ENEX migration, scanners/watch folders, full-text/vec
 | Read-only remote clients | Authenticated REST resources and responsive web search/browse/metadata/summaries/view/download/print; native iOS search/notebooks/tags/view/download/share/cache/Face ID and feasible direct iCloud access | RA-F04/09/10; prove private/shared isolation across index/snippets/previews/caches and separate users |
 | Later client capabilities | iOS scanning/Share Sheet import; only subsequently consider remote editing and end-user uploads | Separate approval after synchronization, conflicts, authorization and recovery validation |
 
-All feasibility tests remain planned/unperformed. This track adds compatibility constraints to the provisional sharing/mobile/search roadmap, not a new commitment to a release date or acceleration into V0.2. Keep the current Increment 1 visual-review stop and later-increment approval gates unchanged. No source refactor, speculative abstraction, new package, remote service, deployment, iCloud configuration or internet exposure is authorized by this record.
+All feasibility tests remain planned/unperformed. This track adds compatibility constraints to the provisional sharing/mobile/search roadmap, not a new commitment to a release date or acceleration into V0.2. Keep the current milestone review stop and later-increment approval gates unchanged. No source refactor, speculative abstraction, new package, remote service, deployment, iCloud configuration or internet exposure is authorized by this record.

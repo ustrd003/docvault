@@ -1,0 +1,9 @@
+Measured on 2026-12-07: Apple M3 Pro, 18 GiB, macOS 27.2.1, arm64.
+Unoptimized swiftc harness linked against Debug DocVaultCore; actual WorkspaceSupport projection.
+Final run performed after native UI automation and attachment export completed.
+Single-session elapsed timings, not a controlled worst-case/full-UI benchmark.
+
+5000 synthetic documents, 100 notebooks, 4500 active assignments, 10 empty notebooks. Actual Core counts + app metadata projection; no PDFs, disk startup, thumbnails or full SwiftUI rendering measured.
+One-pass counts: median 4.628 ms; maximum 4.878 ms (15 measured iterations)
+Visit all 100 notebooks, name sorting: median 372.445 ms; maximum 430.716 ms (15 measured iterations)
+One notebook plus filename/title filter: median 3.789 ms; maximum 3.997 ms (15 measured iterations)

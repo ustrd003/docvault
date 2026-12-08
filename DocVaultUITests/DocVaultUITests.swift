@@ -78,6 +78,13 @@ final class DocVaultUITests: XCTestCase {
         XCTAssertTrue(filename.waitForExistence(timeout: 5))
         filename.click(); app.typeKey("a", modifierFlags: .command)
         filename.typeText("A descriptive household statement.pdf")
+        app.buttons["newNotebookDuringReview"].click()
+        XCTAssertTrue(app.textFields["notebookNameEntry"].waitForExistence(timeout: 5))
+        app.textFields["notebookNameEntry"].typeText("Fictional manual filing")
+        app.typeKey(.return, modifierFlags: [])
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.textFields["notebookNameEntry"])
+        waitForExpectations(timeout: 10)
+        XCTAssertEqual(app.popUpButtons["reviewNotebook"].value as? String, "Fictional manual filing")
         app.buttons["section-Additional Metadata"].click()
         let title = app.textFields["reviewTitle"]
         title.click(); app.typeKey("a", modifierFlags: .command)
@@ -483,6 +490,123 @@ final class DocVaultUITests: XCTestCase {
         XCTAssertTrue(app.scrollViews["metadataInspector"].staticTexts["November 2026"].firstMatch.exists)
         snapshot(app, "refinement-saved-information")
         app.terminate()
+    }
+
+    @MainActor
+    func testPersistentNotebookManagementAndApprovedMove() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES", "--demonstration", "--ui-reset-preferences", "--ui-window-validation", "--ui-ai-unavailable"]
+        app.launchEnvironment["DOCVAULT_UI_TEST_LIBRARY"] = UUID().uuidString
+        app.launch(); app.activate()
+        if !app.windows.firstMatch.waitForExistence(timeout: 5) { app.typeKey("n", modifierFlags: .command) }
+        let documentName = "Northstar Energy electricity statement November 2026.pdf"
+        XCTAssertTrue(app.staticTexts[documentName].firstMatch.waitForExistence(timeout: 30))
+        app.menuBars.menuBarItems["UI Test Window"].click(); app.menuItems["Standard Workspace"].click()
+        snapshot(app, "notebooks-01-persistent-sidebar")
+        app.typeKey("n", modifierFlags: [.command, .shift])
+        let entry = app.textFields["notebookNameEntry"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        snapshot(app, "notebooks-02-new-dialog")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["notebookValidationError"].waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertFalse(entry.exists)
+        app.buttons["newNotebookSidebar"].click()
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        let destination = "家族 / Bill's Papers"
+        entry.typeText(destination); app.typeKey(.return, modifierFlags: [])
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: entry); waitForExpectations(timeout: 10)
+        notebookSidebar(destination, app: app).click()
+        XCTAssertTrue(app.staticTexts["This notebook is empty"].waitForExistence(timeout: 5))
+        snapshot(app, "notebooks-03-empty-notebook")
+        app.descendants(matching: .any)["sidebar-all"].firstMatch.click()
+        app.staticTexts[documentName].firstMatch.click()
+        XCTAssertTrue(app.textFields["reviewFilename"].waitForExistence(timeout: 5))
+        app.buttons["newNotebookDuringReview"].click()
+        XCTAssertTrue(entry.waitForExistence(timeout: 5)); entry.typeText("Fictional Utilities"); app.typeKey(.return, modifierFlags: [])
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: entry); waitForExpectations(timeout: 10)
+        XCTAssertEqual(app.popUpButtons["reviewNotebook"].value as? String, "Fictional Utilities")
+        snapshot(app, "notebooks-04-review-assignment")
+        app.terminate(); app.launchArguments.removeAll { $0 == "--ui-reset-preferences" }
+        app.launch(); app.activate()
+        if !app.windows.firstMatch.waitForExistence(timeout: 5) { app.typeKey("n", modifierFlags: .command) }
+        XCTAssertTrue(app.staticTexts[documentName].firstMatch.waitForExistence(timeout: 30)); app.staticTexts[documentName].firstMatch.click()
+        XCTAssertTrue(app.popUpButtons["reviewNotebook"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.popUpButtons["reviewNotebook"].value as? String, "Fictional Utilities")
+        app.buttons["approveInboxDocument"].click()
+        XCTAssertTrue(app.staticTexts["savedFilename"].waitForExistence(timeout: 10))
+        notebookSidebar("Fictional Utilities", app: app).click()
+        XCTAssertTrue(app.outlines["persistentDocuments"].staticTexts[documentName].exists)
+        snapshot(app, "notebooks-05-containing-document")
+        notebookSidebar("Fictional Utilities", app: app).rightClick(); app.menuItems["Rename…"].click()
+        XCTAssertTrue(entry.waitForExistence(timeout: 5)); XCTAssertEqual(entry.value as? String, "Fictional Utilities")
+        snapshot(app, "notebooks-06-rename-dialog")
+        entry.click(); app.typeKey("a", modifierFlags: .command); entry.typeText(destination); app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["notebookValidationError"].waitForExistence(timeout: 5))
+        entry.click(); app.typeKey("a", modifierFlags: .command); entry.typeText("Fictional Utilities Renamed"); app.typeKey(.return, modifierFlags: [])
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: entry); waitForExpectations(timeout: 10)
+        XCTAssertTrue(app.staticTexts["Fictional Utilities Renamed"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["A notebook with that name already exists (ignoring case and surrounding spaces). Choose another name."].exists)
+        XCTAssertTrue(app.outlines["persistentDocuments"].staticTexts[documentName].exists)
+        app.buttons["moveApprovedNotebook"].click()
+        XCTAssertTrue(app.popUpButtons["moveNotebookPicker"].waitForExistence(timeout: 5))
+        snapshot(app, "notebooks-07-move-confirmation")
+        app.popUpButtons["moveNotebookPicker"].click(); app.menuItems[destination].click()
+        app.buttons["saveNotebookAction"].click()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.popUpButtons["moveNotebookPicker"]); waitForExpectations(timeout: 10)
+        notebookSidebar(destination, app: app).click()
+        XCTAssertTrue(app.outlines["persistentDocuments"].staticTexts[documentName].waitForExistence(timeout: 5))
+        app.outlines["persistentDocuments"].staticTexts[documentName].click()
+        XCTAssertTrue(app.staticTexts["savedFilename"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["savedFilename"].value as? String, documentName)
+        snapshot(app, "notebooks-08-moved-document-light")
+        let filter = app.textFields["metadataFilter"]
+        filter.click(); filter.typeText("no matching notebook document")
+        XCTAssertTrue(app.staticTexts["No matching filenames or titles"].waitForExistence(timeout: 5))
+        filter.click(); app.typeKey("a", modifierFlags: .command); app.typeKey(.delete, modifierFlags: [])
+        app.typeKey(",", modifierFlags: .command)
+        let settings = app.windows.matching(NSPredicate(format: "title CONTAINS 'Settings' OR title == 'General' OR title == 'Appearance'")).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10)); app.staticTexts["Appearance"].firstMatch.click(); app.radioButtons["Dark"].click()
+        settings.buttons[XCUIIdentifierCloseWindow].click()
+        snapshot(app, "notebooks-09-moved-document-dark")
+        app.terminate(); app.launch(); app.activate()
+        if !app.windows.firstMatch.waitForExistence(timeout: 5) { app.typeKey("n", modifierFlags: .command) }
+        XCTAssertTrue(app.outlines["persistentDocuments"].staticTexts[documentName].waitForExistence(timeout: 30))
+        XCTAssertFalse(app.outlines["persistentDocuments"].staticTexts["Cedar Mutual home insurance coverage 2026–2027.pdf"].exists)
+        XCTAssertTrue(app.staticTexts["Fictional Utilities Renamed"].firstMatch.exists)
+        app.terminate()
+    }
+
+    @MainActor
+    func testNotebookCreationFromNarrowReviewInspector() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES", "--demonstration", "--ui-reset-preferences", "--ui-window-validation", "--ui-ai-unavailable"]
+        app.launchEnvironment["DOCVAULT_UI_TEST_LIBRARY"] = UUID().uuidString
+        app.launch(); app.activate()
+        if !app.windows.firstMatch.waitForExistence(timeout: 5) { app.typeKey("n", modifierFlags: .command) }
+        let name = "Northstar Energy electricity statement November 2026.pdf"
+        XCTAssertTrue(app.staticTexts[name].firstMatch.waitForExistence(timeout: 30)); app.staticTexts[name].firstMatch.click()
+        XCTAssertTrue(app.textFields["reviewFilename"].waitForExistence(timeout: 5))
+        app.menuBars.menuBarItems["UI Test Window"].click(); app.menuItems["Compact Workspace"].click()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.textFields["reviewFilename"]); waitForExpectations(timeout: 10)
+        app.typeKey("i", modifierFlags: [.command, .option])
+        XCTAssertTrue(app.buttons["newNotebookDuringReview"].waitForExistence(timeout: 5))
+        app.buttons["newNotebookDuringReview"].click()
+        let entry = app.textFields["notebookNameEntry"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        snapshot(app, "notebooks-10-narrow-create-dialog")
+        entry.typeText("Fictional Compact Review"); app.typeKey(.return, modifierFlags: [])
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: entry); waitForExpectations(timeout: 10)
+        XCTAssertEqual(app.popUpButtons["reviewNotebook"].value as? String, "Fictional Compact Review")
+        snapshot(app, "notebooks-11-narrow-review-assigned")
+        app.typeKey(.escape, modifierFlags: [])
+        app.terminate()
+    }
+
+    @MainActor private func notebookSidebar(_ name: String, app: XCUIApplication) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH 'notebook-' AND (value == %@ OR label == %@)", name, name)).firstMatch
     }
 
     // macOS XCTest may synthesize a click for an offscreen SwiftUI child without scrolling it.

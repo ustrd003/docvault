@@ -1,0 +1,1 @@
+notebooks-10-narrow-create-dialog: (0.0, 33.0, 940.0, 680.0)

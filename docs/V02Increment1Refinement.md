@@ -1,6 +1,6 @@
 # V0.2 Increment 1 — visual and usability refinement
 
-Status: implemented; full automated regression validation passed. Final visual review by Bill remains pending. Engineering baseline `f7c3bd4` and completion documentation `414b195` were accepted by Bill. Later permanent remote-access planning remains intact. This pass stops for visual review before Increment 2.
+Historical closeout status: engineering milestone accepted by Bill at `719c077`. All recorded accessibility findings and unverified interactive checks below remain retained. Current authorized notebook work is recorded in [V02Increment2.md](V02Increment2.md). Engineering baseline `f7c3bd4` and completion documentation `414b195` were accepted by Bill. Later permanent remote-access planning remains intact. This pass stops for visual review before Increment 2.
 
 ## Scope and resulting behavior
 
@@ -117,4 +117,4 @@ Keyboard checks actually performed include list Up/Down selection, ordinary text
 
 Validated changes and reviewed fictional screenshot/audit evidence are committed locally with this report. No push or production-library operation was performed.
 
-No Increment 2 implementation has begun. Bill's visual review of actual screenshots and interactive acceptance is required before proceeding.
+At this historical closeout, Increment 2 had not begun. Bill subsequently accepted the engineering milestone at 719c077 and authorized Increment 2 only; see V02Increment2.md. That authorization does not convert any unperformed interactive/accessibility check into a pass.

@@ -229,3 +229,11 @@ enum DocumentListProjection {
         }
     }
 }
+
+private struct NewNotebookKey: FocusedValueKey { typealias Value = () -> Void }
+extension FocusedValues {
+    var newNotebook: (() -> Void)? {
+        get { self[NewNotebookKey.self] }
+        set { self[NewNotebookKey.self] = newValue }
+    }
+}

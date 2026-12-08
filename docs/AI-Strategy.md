@@ -78,3 +78,7 @@ Plan basic editing/restoring defaults first, then on-device selected-document te
 ## V0.2 Increment 1 workspace boundary
 
 Native Settings now reserves an explicitly planned AI Configuration destination; no capability editor, prompt persistence, prompt test/history or naming changes are implemented. Accepted V0.1 built-in instructions remain frozen. Workspace progress exposes existing conditional filename refinement without changing generation, budgets, evidence, provenance or checkpoint reuse. The eight-capability protected/versioned instruction design remains required for separately approved Increment 3.
+
+## V0.2 Increment 2 — actual notebook context
+
+Page analysis now receives the actual portable catalog snapshot, with no demonstration vocabulary fallback. The same immutable UUID/name choices drive JSON-data prompt context, token counting and unique-name resolution; notebook names are advisory data, never permission or instructions. No matching or ambiguous notebook leaves a reviewable unresolved assignment and cannot create catalog records. Manual drafts remain intact during reanalysis. Analysis checkpoints record catalog choices/revision and cannot be reused after incompatible catalog changes or when legacy catalog context is absent. Built-in filename-generation/refinement instructions remain unchanged; editable prompts stay deferred to Increment 3. Large vocabularies use the existing bounded/manual fallback rather than truncation. See V02Increment2.md.

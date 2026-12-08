@@ -9,6 +9,7 @@ struct LibraryView: View {
     @AppStorage("workspace.listDisplay", store: WorkspacePreferences.store) private var listDisplay = "detailed"
     @AppStorage("workspace.hidePDFExtension", store: WorkspacePreferences.store) private var hideExtension = false
     @State private var destination = "all"
+    @State private var notebookAction: NotebookAction?
     @State private var visibility: NavigationSplitViewVisibility = .all
     @State private var query = ""
     @State private var records: [DocumentMetadata] = []
@@ -39,7 +40,7 @@ struct LibraryView: View {
         }
     }
     private func fields(_ record: DocumentMetadata) -> FilingMetadata { record.approved ?? record.editableFields }
-    private var destinationTitle: String { destinations.first { $0.0 == destination }?.1 ?? model.notebooks.first { $0.id.uuidString == destination }?.name ?? "Documents" }
+    private var destinationTitle: String { destinations.first { $0.0 == destination }?.1 ?? model.notebooks.first { $0.id.uuidString == destination }.map { model.notebookLabel($0) } ?? "Documents" }
     var body: some View {
         NavigationSplitView(columnVisibility: $visibility) {
             List(selection: $destination) {
@@ -51,9 +52,16 @@ struct LibraryView: View {
                 } header: { Text("Library").foregroundStyle(Color(nsColor: .labelColor)) }
                 Section {
                     ForEach(model.notebooks) { notebook in
-                        Label(notebook.name, systemImage: "book.closed").tag(notebook.id.uuidString)
+                        Label {
+                            HStack { Text(model.notebookLabel(notebook)); Spacer(); Text(model.notebookCount(notebook.id), format: .number).monospacedDigit() }
+                        } icon: { Image(systemName: "book.closed") }
+                            .tag(notebook.id.uuidString).accessibilityIdentifier("notebook-" + notebook.id.uuidString)
+                            .help("Includes saved documents and pending review assignments; cancelled imports are excluded.")
+                            .contextMenu { Button("Rename…") { notebookAction = .rename(notebook) }.disabled(model.busy) }
                     }
                 } header: { Text("Notebooks").foregroundStyle(Color(nsColor: .labelColor)) }
+                Button { notebookAction = .create(assign: false) } label: { Label("New Notebook…", systemImage: "plus") }
+                    .buttonStyle(.plain).disabled(!model.isOpen || model.busy).accessibilityIdentifier("newNotebookSidebar")
             }
             .listStyle(.sidebar).navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
             .safeAreaInset(edge: .bottom) {
@@ -84,11 +92,11 @@ struct LibraryView: View {
                     Task { await model.select(id) }
                 })) {
                     ForEach(records) { record in
-                        DocumentRow(record: record, notebook: model.notebooks.first { $0.id == fields(record).notebookID }?.name ?? (fields(record).notebookID == nil ? nil : "Unresolved notebook"),
+                        DocumentRow(record: record, notebook: model.notebooks.first { $0.id == fields(record).notebookID }.map { model.notebookLabel($0) } ?? (fields(record).notebookID == nil ? nil : "Unresolved notebook"),
                                     processing: model.processingID == record.id, model: model).tag(record.id)
                     }
                 }.listStyle(.inset).accessibilityLabel("Documents").accessibilityIdentifier("persistentDocuments")
-                if records.isEmpty { Text(query.isEmpty ? "No documents here" : "No matching filenames or titles").foregroundStyle(.primary).font(.callout).padding() }
+                if records.isEmpty { Text(query.isEmpty ? (model.notebooks.contains { $0.id.uuidString == destination } ? "This notebook is empty" : "No documents here") : "No matching filenames or titles").foregroundStyle(.primary).font(.callout).padding() }
                 Text("\(records.count) documents").font(.caption).foregroundStyle(.primary).padding(8)
             }.navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 420)
         } detail: {
@@ -109,17 +117,22 @@ struct LibraryView: View {
             }
             .navigationTitle(model.demonstration ? "DocVault · Demonstration" : "DocVault · Local Test Library")
         }
+        .focusedSceneValue(\.newNotebook, { notebookAction = .create(assign: false) })
         .focusedSceneValue(\.toggleMetadataInspector, { toggleInspector() })
         .navigationTitle("DocVault")
         .navigationSubtitle(model.demonstration ? "Fictional Demonstration · Local Test Library" : "Local Test Library")
         .background(SplitPersistence(name: "DocVault.workspace"))
         .background(WindowSizeObserver(width: $workspaceWidth, preferenceKey: model.demonstration ? "workspace.demoWindowSize" : "workspace.windowSize"))
+        .sheet(item: Binding(get: { compactInspector ? nil : notebookAction }, set: { notebookAction = $0 })) { action in
+            NotebookEditor(action: action, model: model) { notebookAction = nil }
+        }
         .sheet(isPresented: $compactInspector) {
             if let record = model.selected {
                 VStack(spacing: 0) {
                     HStack { Spacer(); Button("Done") { compactInspector = false }.keyboardShortcut(.cancelAction) }.padding(12)
                     inspector(record)
                 }.frame(width: 380, height: 600)
+                    .sheet(item: $notebookAction) { action in NotebookEditor(action: action, model: model) { notebookAction = nil } }
             }
         }
         .toolbar {
@@ -148,6 +161,7 @@ struct LibraryView: View {
             }
             ToolbarItem(placement: .secondaryAction) {
                 Menu {
+                    Button("New Notebook…") { notebookAction = .create(assign: false) }.disabled(model.busy || !model.isOpen)
                     Button("PDF Diagnostic…") { openWindow(id: "diagnostics") }
                     Button("Cleanup Preview…") { Task { await model.previewCleanup(); showingCleanup = true } }.disabled(model.busy)
                     Button("Show Library in Finder") { model.revealLibrary() }.disabled(!model.isOpen)
@@ -156,7 +170,18 @@ struct LibraryView: View {
         }
         .task { await model.open() }
         .onChange(of: model.draft) { model.draftChanged() }
-        .onChange(of: destination) { query = ""; records = [] }
+        .onChange(of: model.libraryID) {
+            guard let id = model.libraryID else { return }
+            let stored = WorkspacePreferences.store.string(forKey: "workspace.destination." + id.uuidString) ?? "all"
+            destination = destinations.contains { $0.0 == stored } || model.notebooks.contains { $0.id.uuidString == stored } ? stored : "all"
+        }
+        .onChange(of: destination) {
+            if let id = model.libraryID { WorkspacePreferences.store.set(destination, forKey: "workspace.destination." + id.uuidString) }
+            query = ""; records = []
+            if let selected = model.selected, !matches(selected, destination: destination) {
+                Task { await model.select(nil) }
+            }
+        }
         .task(id: DocumentListQuery(version: model.snapshotVersion, destination: destination, filter: query, sort: sort)) {
             let snapshot = model.documents
             let destination = self.destination, query = self.query, sort = self.sort
@@ -328,9 +353,10 @@ struct LibraryView: View {
             metadataField("Descriptive filename", text: $model.draft.filename, multiline: true).accessibilityIdentifier("reviewFilename")
             Picker("Notebook", selection: $model.draft.notebookID) {
                 Text("Unassigned").tag(UUID?.none)
-                ForEach(model.notebooks) { Text($0.name).tag(Optional($0.id)) }
+                ForEach(model.notebooks) { Text(model.notebookLabel($0)).tag(Optional($0.id)) }
                 if let id = model.draft.notebookID, !model.notebooks.contains(where: { $0.id == id }) { Text("Unresolved notebook (\(id.uuidString.prefix(8)))").tag(Optional(id)) }
             }.accessibilityIdentifier("reviewNotebook")
+            Button("New Notebook…") { notebookAction = .create(assign: true) }.font(.caption).accessibilityIdentifier("newNotebookDuringReview")
             TagChipControl(tags: $model.draft.tags)
             metadataField("Summary", text: optionalString(\.summary), multiline: true).accessibilityIdentifier("reviewSummary")
             ForEach(Array(model.draft.validationIssues.enumerated()), id: \.offset) { _, issue in Label(issue, systemImage: "exclamationmark.triangle").font(.caption) }
@@ -339,8 +365,11 @@ struct LibraryView: View {
     private func savedPrimary(_ fields: FilingMetadata) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(fields.filename).font(.title3.weight(.semibold)).textSelection(.enabled).accessibilityIdentifier("savedFilename")
-            if let name = model.notebooks.first(where: { $0.id == fields.notebookID })?.name { Label(name, systemImage: "book.closed") }
+            if let notebook = model.notebooks.first(where: { $0.id == fields.notebookID }) { Label(model.notebookLabel(notebook), systemImage: "book.closed") }
             else { Text(fields.notebookID == nil ? "Unassigned notebook" : "Unresolved notebook") }
+            Button("Move to Notebook…") {
+                if let record = model.selected { notebookAction = .move(record) }
+            }.disabled(model.busy).accessibilityIdentifier("moveApprovedNotebook")
             TagChipControl(tags: .constant(fields.tags), editable: false)
             Text("Summary").font(.caption.weight(.medium))
             Text(fields.summary ?? "No summary recorded.").font(.callout).textSelection(.enabled)
@@ -403,5 +432,68 @@ struct LibraryView: View {
                 } else { Text("Unverified AI excerpt — compare with source PDF.").font(.caption).foregroundStyle(.orange) }
             }
         }
+    }
+}
+
+private enum NotebookAction: Identifiable {
+    case create(assign: Bool), rename(NotebookChoice), move(DocumentMetadata)
+    var id: String { switch self { case .create: "create"; case .rename(let n): "rename-" + n.id.uuidString; case .move(let d): "move-" + d.id.uuidString } }
+    var title: String { switch self { case .create: "New Notebook"; case .rename: "Rename Notebook"; case .move: "Move to Notebook" } }
+}
+
+private struct NotebookEditor: View {
+    let action: NotebookAction
+    @ObservedObject var model: LibraryViewModel
+    let dismiss: () -> Void
+    @State private var name = ""
+    @State private var target: UUID?
+    @State private var error: String?
+    @State private var saving = false
+    @FocusState private var nameFocused: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text(action.title).font(.headline)
+            if case .move(let record) = action {
+                Text(record.approved?.filename ?? record.originalFilename).lineLimit(3)
+                Picker("Notebook", selection: $target) {
+                    Text("Unassigned").tag(UUID?.none)
+                    ForEach(model.notebooks) { Text(model.notebookLabel($0)).tag(Optional($0.id)) }
+                    if let target, !model.notebooks.contains(where: { $0.id == target }) {
+                        Text("Unresolved notebook — choose another destination").tag(Optional(target))
+                    }
+                }.disabled(saving).accessibilityIdentifier("moveNotebookPicker")
+                Text("Only the notebook assignment changes. The PDF and approved filename stay unchanged.").font(.callout)
+            } else {
+                TextField("Notebook name", text: $name).textFieldStyle(.roundedBorder).focused($nameFocused)
+                    .accessibilityIdentifier("notebookNameEntry").disabled(saving)
+                Text("Display names can contain Unicode, spaces and punctuation. Notebook identity remains unchanged when renamed.").font(.callout)
+            }
+            if let error { Text(error).foregroundStyle(.primary).accessibilityIdentifier("notebookValidationError") }
+            HStack {
+                Spacer()
+                Button("Cancel", action: dismiss).keyboardShortcut(.cancelAction).disabled(saving)
+                Button(action.title == "Move to Notebook" ? "Move" : "Save") { Task { await save() } }
+                    .keyboardShortcut(.defaultAction).disabled(saving).accessibilityIdentifier("saveNotebookAction")
+            }
+        }.padding(24).frame(width: 400).fixedSize(horizontal: false, vertical: true)
+            .interactiveDismissDisabled(saving)
+            .onAppear {
+                switch action { case .rename(let n): name = n.name; case .move(let d): target = d.approved?.notebookID; case .create: break }
+                nameFocused = true
+            }
+    }
+    private func save() async {
+        saving = true; defer { saving = false }
+        let success: Bool
+        switch action {
+        case .create(let assign):
+            if let notebook = await model.createNotebook(name) {
+                if assign && model.canReview { model.draft.notebookID = notebook.id; model.draftChanged() }
+                success = true
+            } else { success = false }
+        case .rename(let notebook): success = await model.renameNotebook(notebook.id, name: name)
+        case .move(let document): success = await model.moveApproved(document, to: target)
+        }
+        if success { dismiss() } else { error = model.errorMessage ?? "The change could not be saved. Try again." }
     }
 }

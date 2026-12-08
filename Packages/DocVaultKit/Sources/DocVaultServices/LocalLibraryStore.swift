@@ -13,6 +13,8 @@ public struct LibrarySnapshot: Sendable {
     public let documents: [DocumentMetadata]
     public let warnings: [String]
     public let notebooks: [NotebookChoice]
+    public let libraryID: UUID
+    public let notebookCatalogRevision: UUID
 }
 
 public enum LibraryError: Error, LocalizedError, Equatable, Sendable {
@@ -54,24 +56,27 @@ public actor LocalLibraryStore {
     private var savedExtractionIDs: Set<UUID> = []
     private var warnings: [String] = []
     private var notebooks: [NotebookChoice] = []
+    private var notebookCatalog = NotebookCatalog()
+    private var libraryID = UUID()
+    private let notebookFault: (@Sendable () throws -> Void)?
     private let fault: (@Sendable (SaveCheckpoint) throws -> Void)?
 
     public static func open(at url: URL) async throws -> LocalLibraryStore {
         try await open(at: url, fault: nil)
     }
-    static func open(at url: URL, fault: (@Sendable (SaveCheckpoint) throws -> Void)?) async throws -> LocalLibraryStore {
-        let store = try LocalLibraryStore(root: url, fault: fault)
-        do { try await store.recover(); return store }
+    static func open(at url: URL, fault: (@Sendable (SaveCheckpoint) throws -> Void)?, notebookFault: (@Sendable () throws -> Void)? = nil) async throws -> LocalLibraryStore {
+        let store = try LocalLibraryStore(root: url, fault: fault, notebookFault: notebookFault)
+        do { try await store.recover(); try await store.loadNotebookCatalog(); return store }
         catch { await store.close(); throw error }
     }
 
-    private init(root url: URL, fault: (@Sendable (SaveCheckpoint) throws -> Void)?) throws {
+    private init(root url: URL, fault: (@Sendable (SaveCheckpoint) throws -> Void)?, notebookFault: (@Sendable () throws -> Void)?) throws {
         let fm = FileManager.default
         if let attributes = try? fm.attributesOfItem(atPath: url.path), attributes[.type] as? FileAttributeType == .typeSymbolicLink {
             throw LibraryError.unsafePath
         }
         let canonical = url.standardizedFileURL.resolvingSymlinksInPath()
-        root = canonical; self.fault = fault
+        root = canonical; self.fault = fault; self.notebookFault = notebookFault
         if fm.fileExists(atPath: canonical.path) {
             let names = try fm.contentsOfDirectory(atPath: canonical.path)
             guard names.isEmpty || names.contains("library.json") else { throw LibraryError.unsuitableRoot }
@@ -89,9 +94,11 @@ public actor LocalLibraryStore {
                 guard values.isSymbolicLink != true else { throw LibraryError.unsafePath }
                 let manifest = try JSONDecoder().decode(LibraryManifest.self, from: Data(contentsOf: marker))
                 guard manifest.schemaVersion == 1, manifest.purpose == "local-test-library" else { throw LibraryError.unsupportedLibrary }
+                libraryID = manifest.id
                 notebooks = manifest.notebooks ?? []
             } else {
-                let manifest = LibraryManifest(schemaVersion: 1, id: UUID(), purpose: "local-test-library", notebooks: DemoNotebooks.choices)
+                let manifest = LibraryManifest(schemaVersion: 1, id: UUID(), purpose: "local-test-library", notebooks: [])
+                libraryID = manifest.id
                 notebooks = manifest.notebooks ?? []
                 let data = try JSONEncoder().encode(manifest)
                 try data.write(to: marker, options: [.withoutOverwriting])
@@ -159,8 +166,53 @@ public actor LocalLibraryStore {
 
     public func snapshot() throws -> LibrarySnapshot {
         try checkOpen()
-        return .init(documents: records.values.sorted { $0.importedAt > $1.importedAt }, warnings: warnings, notebooks: notebooks)
+        return .init(documents: records.values.sorted { $0.importedAt > $1.importedAt }, warnings: warnings, notebooks: notebookCatalog.choices, libraryID: libraryID, notebookCatalogRevision: notebookCatalog.revision.id)
     }
+    private func loadNotebookCatalog() throws {
+        let url = try safeURL("notebooks.json")
+        if FileManager.default.fileExists(atPath: url.path) {
+            let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+            let catalog = try decoder.decode(NotebookCatalog.self, from: Data(contentsOf: url))
+            try catalog.validate(); notebookCatalog = catalog
+        } else {
+            // One atomic publication, retaining the original manifest as the migration source.
+            // Missing/unresolved document references are left untouched, never guessed from names.
+            try publishNotebookCatalog(NotebookCatalog(legacy: notebooks))
+        }
+    }
+    private func publishNotebookCatalog(_ catalog: NotebookCatalog) throws {
+        try catalog.validate()
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601; encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(catalog)
+        try notebookFault?()
+        try data.write(to: safeURL("notebooks.json"), options: [.atomic])
+        notebookCatalog = catalog
+    }
+    @discardableResult public func createNotebook(name: String, id: UUID = UUID()) throws -> NotebookChoice {
+        try checkOpen(); var updated = notebookCatalog
+        let notebook = try updated.create(name: name, id: id)
+        try publishNotebookCatalog(updated); return notebook.choice
+    }
+    public func renameNotebook(_ id: UUID, name: String) throws {
+        try checkOpen(); var updated = notebookCatalog
+        try updated.rename(id: id, name: name); try publishNotebookCatalog(updated)
+    }
+    public func moveApprovedDocument(_ id: UUID, to notebookID: UUID?, expectedRevision: UUID) throws {
+        var record = try document(id)
+        guard record.status == .approved, var approved = record.approved, !savedExtractionIDs.contains(id) else { throw LibraryError.invalidState }
+        guard record.revision.id == expectedRevision else { throw LibraryError.staleRevision }
+        if let notebookID, !notebookCatalog.notebooks.contains(where: { $0.id == notebookID }) { throw NotebookError.missingNotebook }
+        guard approved.notebookID != notebookID else { return }
+        _ = try verify(record, prefix: base(record))
+        let previous = approved.notebookID
+        approved.notebookID = notebookID; record.approved = approved; record.recordRevision()
+        record.notebookAssignmentHistory = (record.notebookAssignmentHistory ?? []) + [.init(from: previous, to: notebookID, date: record.modifiedAt, revisionID: record.revision.id)]
+        // Only canonical approved metadata changes; all source/artifact paths and review drafts remain intact.
+        try fault?(.beforePublication)
+        try writeRecord(record, at: "documents/\(id.uuidString)/metadata.json")
+        records[id] = record
+    }
+
     public func document(_ id: UUID) throws -> DocumentMetadata {
         try checkOpen(); guard let record = records[id] else { throw LibraryError.missingDocument }; return record
     }
@@ -384,7 +436,8 @@ public actor LocalLibraryStore {
             record.aiExtractionSHA256 = record.extractedTextSHA256
             record.suggested = .init(filename: value.filename, title: (value.filename as NSString).deletingPathExtension,
                 documentType: value.documentType, billingPeriod: value.billingPeriod,
-                notebookID: DemoNotebooks.choices.first { $0.name == value.notebook }?.id, tags: value.tags, summary: value.summary)
+                notebookID: notebookCatalog.resolve(value.notebook), tags: value.tags, summary: value.summary)
+            if record.suggested?.notebookID == nil { record.reviewWarnings.append("AI notebook suggestion is unavailable or ambiguous. Choose an existing notebook manually.") }
             let pages = try extractedText(id)?.pages ?? []
             record.evidence = [.init(field: "billingPeriod", excerpt: value.billingPeriodEvidence,
                 disposition: value.billingPeriod == nil ? .missing : .inferred, pages: pages)]

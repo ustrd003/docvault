@@ -122,6 +122,8 @@ public struct AnalysisRun: Codable, Equatable, Identifiable, Sendable {
     public var filenameAssessment: FilenameAssessment?
     public var filenameReview: FilenameReview?
     public var filenameExpansionPages: [Int]?
+    public var notebookCatalog: [NotebookChoice]?
+    public var notebookCatalogRevision: UUID?
     public var comprehensiveSummary: String = ""
     public var createdAt = Date()
     public var modifiedAt = Date()
