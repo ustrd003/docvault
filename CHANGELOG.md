@@ -1,5 +1,11 @@
 # Changelog
 
+## V0.2 Increment 5 — AI Instruction History and Portability
+
+- Add revision browsing/category comparison, confirmed restoration, native JSON export with optional history, and validated import preview/confirmation.
+- Preserve unsaved edits and immutable archives; reassign imported identities and publish a new local revision atomically. No document or analysis mutations.
+- Debug build and four targeted tests passed; isolated native restoration/draft retention and one screenshot verified. Prior incomplete UI/accessibility findings remain retained; see AIConfiguration.md.
+
 ## V0.2 Increment 4 — AI Prompt Testing and Comparison
 
 - Add native read-only trials for existing/external PDFs with factory/saved/unsaved instructions, Quick/Deep, cancellation and independent retained side-by-side results.

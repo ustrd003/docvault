@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current state: Increment 3 accepted for continued development (`80f2b23` / `e66b527`), with its incomplete UI validation and accessibility findings retained. Increment 4 isolated AI prompt testing/comparison is implemented and awaiting review. Focused service/build/on-device validation and one screenshot are recorded in AIConfiguration.md; completed-result UI automation remains unverified. No history/rollback/import/export or later milestone is authorized. See AIConfiguration.md for behavior and validation.
+Current state: Increment 4 accepted at `39be48e`. Increment 5 instruction history/portability is implemented and awaiting review. See AIConfiguration.md for the focused validation, screenshot and limitations. Previous incomplete UI validation and accessibility findings are retained without reruns. V0.3 Notebook Groups and Advanced Tags are not authorized.
 
 | Priority | Item | Status / gate |
 |---|---|---|
@@ -31,7 +31,7 @@ See V01Closeout.md. Record accepted naming and existing automated evidence witho
 4. Non-destructive on-device selected-document testing and current/modified side-by-side comparison.
 5. History/rollback and import/export previews; later optional per-notebook instructions and personal terminology/naming preferences.
 
-The user accepted Increment 2 engineering at 69a48f0 / cc18411 and authorized Increment 3 basic AI instruction editing. Increment 4 prompt testing/comparison is explicitly authorized; later increments remain separately gated. Detailed requirements: AIConfiguration.md; design/wireframes/approval decisions: V02DesignPlan.md. Keep flexible AI naming without mandatory templates. Settings edits never automatically rename approved files, overwrite manual drafts or trigger bulk reanalysis. Personal prompt configurations/history stay outside Git.
+The user accepted Increment 2 engineering at 69a48f0 / cc18411 and authorized Increment 3 basic AI instruction editing. Increment 4 is accepted; Increment 5 history/portability is explicitly authorized. V0.3 and later work remain separately gated. Detailed requirements: AIConfiguration.md; design/wireframes/approval decisions: V02DesignPlan.md. Keep flexible AI naming without mandatory templates. Settings edits never automatically rename approved files, overwrite manual drafts or trigger bulk reanalysis. Personal prompt configurations/history stay outside Git.
 
 Production iCloud/sharing, ENEX migration, scanners/watch folders, full-text/vector search, searchable derivatives, full organization/rich notes and mobile remain outside this scope. Retain early sharing/migration risk experiments as separately authorized backlog work. Signing/distribution and production backup/layout decisions remain open.
 

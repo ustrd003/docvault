@@ -78,6 +78,13 @@ final class AISettingsModel: ObservableObject {
             message = error.localizedDescription; recovering = false
         }
     }
+    func acceptInstalled(_ snapshot: AIInstructionSnapshot) {
+        let preserveDraft = dirty
+        saved = snapshot
+        if !preserveDraft { draft = snapshot.configuration }
+        recovering = false
+        message = preserveDraft ? "New configuration is active. Your unsaved edits are preserved in this editor." : "New configuration is active. Existing documents were not changed."
+    }
     func text(_ capability: AIInstructionCapability) -> String {
         guard let draft, let factory = try? AIFactoryInstructions.load() else { return "" }
         return draft.customInstructions[capability.rawValue] ?? factory.text(capability)
@@ -102,6 +109,7 @@ final class AISettingsModel: ObservableObject {
 private struct AIConfigurationSettings: View {
     @ObservedObject var library: LibraryViewModel
     @State private var testing = false
+    @State private var history = false
     let notebooks: [NotebookChoice]
     @StateObject private var state = AISettingsModel()
     @State private var selected: AIInstructionCapability = .filenameGeneration
@@ -115,6 +123,7 @@ private struct AIConfigurationSettings: View {
                 Spacer()
                 Button("Test Instructions…") { testing = true }.accessibilityIdentifier("testInstructions")
             }
+            Button("History & Portability…") { history = true }.accessibilityIdentifier("instructionHistory")
             Text("Instructions stay on this device. Changes apply to new analysis; existing documents and review drafts remain untouched.")
             Picker("Capability", selection: $selected) {
                 ForEach(AIInstructionCapability.allCases) { capability in
@@ -149,6 +158,7 @@ private struct AIConfigurationSettings: View {
             }
             Text("On-device processing, source evidence, context limits, safe filenames and manual approval are always enforced.").font(.caption)
         }.padding(20).frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity).disabled(state.busy)
+            .sheet(isPresented: $history) { AIInstructionHistoryWorkspace(settings: state, notebooks: notebooks) }
             .sheet(isPresented: $testing) { PromptTestingWorkspace(library: library, settings: state) }
             .task { await state.load() }
             .confirmationDialog("Restore all eight capabilities to factory instructions?", isPresented: $confirmRestore, titleVisibility: .visible) {
