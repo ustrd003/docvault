@@ -126,7 +126,7 @@ No notebook deletion, stacks/nested folders, custom ordering, archive, annual ro
 
 Core: NotebookCatalog, DocumentMetadata, AnalysisModels and AnalysisConsolidation. Services: LocalLibraryStore, InboxProcessor, LongDocumentAnalyzer and Apple provider catalog context. App: LibraryViewModel, LibraryView, WorkspaceSupport, DocVaultApp and isolated DemonstrationLibrary seeding. Tests: Core notebook cases, store notebook cases, existing legacy-manifest fixture, checkpoint tests and native UI scenarios. Tools: NotebookNavigationBenchmark. Documentation: requirements, architecture/decisions, data model, UI, AI strategy/security, testing, roadmap, README, CHANGELOG, AGENTS and this report/screenshot evidence.
 
-The engineering snapshot is validated and ready for the authorized local commit; its exact commit ID and clean working-tree result are recorded in the closeout update. No push is authorized. Stop after Increment 2 for review; **Increment 3 — Editable AI Instructions has not begun**.
+**Engineering commit: `69a48f0` — `feat: add persistent basic notebook management`.** The working tree was verified clean immediately after that local commit. This documentation-only closeout records its identity; no application or test changes followed the successful final validation. No push was performed. No push is authorized. Stop after Increment 2 for review; **Increment 3 — Editable AI Instructions has not begun**.
 
 ### Modified source, test, tool and documentation files
 

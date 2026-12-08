@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current state: V0.2 Increment 2 — Basic Notebook Management implemented and automatically validated after acceptance of `719c077`; awaiting Bill’s review. Implement portable UUID catalog/create/rename/navigation/review assignment/explicit single approved moves and actual-catalog AI/checkpoint integration; preserve workspace, original bytes, filenames, drafts and all accessibility findings. Validate complete suites, targeted tests and actual 5,000-document/100-notebook measurements/captures; commit locally without push and stop before Increment 3. Evidence: [V02Increment2.md](V02Increment2.md). Future remote-access planning stays unchanged.
+Current state: V0.2 Increment 2 — Basic Notebook Management implemented and automatically validated after acceptance of `719c077`; engineering commit `69a48f0`, awaiting Bill’s review. Implement portable UUID catalog/create/rename/navigation/review assignment/explicit single approved moves and actual-catalog AI/checkpoint integration; preserve workspace, original bytes, filenames, drafts and all accessibility findings. Validate complete suites, targeted tests and actual 5,000-document/100-notebook measurements/captures; commit locally without push and stop before Increment 3. Evidence: [V02Increment2.md](V02Increment2.md). Future remote-access planning stays unchanged.
 
 | Priority | Item | Status / gate |
 |---|---|---|
