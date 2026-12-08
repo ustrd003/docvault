@@ -100,7 +100,7 @@ public enum PDFTextExtractor {
         let nativeDuration = elapsed(nativeStart)
         var result = SourceTextPage(number: number, text: native, warnings: quality.reasons)
         result.nativeQuality = quality; result.nativeDurationSeconds = nativeDuration; result.extractedAt = Date()
-        if configuration.mode != .forceOCR && (configuration.mode == .existingTextOnly || quality.isUsable) {
+        if configuration.mode != .forceOCR && quality.isUsable {
             result.status = quality.isUsable ? .completed : .skipped
             if !quality.isUsable { result.warnings.append("Existing text is weak or absent. OCR was disabled; this page is not included as usable AI input.") }
             return result
@@ -112,19 +112,29 @@ public enum PDFTextExtractor {
             let image = try render(page, configuration: configuration)
             result.renderWidth = image.width; result.renderHeight = image.height
             result.recognitionLanguages = configuration.recognitionLanguages
-            if native.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && appearsBlank(image) {
-                result = .init(number: number, text: "", method: .none, status: .blank, warnings: ["Near-white rendered page; no page was removed. Inspect low-contrast originals manually."])
+            let visual = PageVisualInspector.assess(image)
+            result.visualAssessment = visual
+            if native.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && visual.confidentlyBlank {
+                result = .init(number: number, text: "", method: .none, status: .blank, warnings: [visual.reason])
+                result.visualAssessment = visual
                 result.nativeQuality = quality; result.nativeDurationSeconds = nativeDuration
                 result.renderWidth = image.width; result.renderHeight = image.height
+            } else if configuration.mode == .existingTextOnly {
+                result.status = .skipped; result.warnings.append("OCR disabled. Nonblank/image-only or uncertain content is not included as usable AI text.")
             } else {
                 progress("Preparing local Vision OCR — first use may take longer")
                 let recognized = try recognizer.recognize(image, configuration: configuration, cancellation: cancellation) { fraction in
                     progress("OCR page \(number): \(Int(fraction * 100))%")
                 }
                 let ocrQuality = TextQualityAssessment.assess(recognized.text)
+                let postVisual = recognized.blankAssessment ?? (recognized.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && native.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? PageVisualInspector.assess(image,noRecognizedText:true) : visual)
                 let useOCR = configuration.mode == .forceOCR || ocrQuality.isUsable ||
                     ocrQuality.meaningfulCharacters > quality.meaningfulCharacters
-                if useOCR {
+                if recognized.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && native.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && postVisual.confidentlyBlank {
+                    result = .init(number:number,text:"",method:.none,status:.blank,warnings:[postVisual.reason])
+                } else if recognized.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !quality.isUsable {
+                    result.status = .skipped; result.warnings.append("Visible nonblank/image-only or unreadable content produced no OCR text. It is not classified blank or analyzed as text.")
+                } else if useOCR {
                     result = .init(number: number, text: recognized.text, method: .ocr,
                         status: ocrQuality.isUsable ? .completed : .failed,
                         warnings: ocrQuality.isUsable ? [] : ["OCR did not yield adequate text. Review this page or file manually."] + ocrQuality.reasons)
@@ -137,6 +147,9 @@ public enum PDFTextExtractor {
                 result.recognitionLanguages = configuration.recognitionLanguages
                 result.meanRecognitionConfidence = recognized.meanConfidence
                 result.appliedOCROrientation = recognized.orientation
+                result.visualAssessment = postVisual
+                result.suggestedPreviewRotation = recognized.suggestedRotationDegrees
+                if let degrees = recognized.suggestedRotationDegrees { result.warnings.append("Possible page orientation issue (OCR direction may be ambiguous): verify a \(degrees)° preview correction. Original PDF is unchanged.") }
             }
         } catch is CancellationError {
             result.status = .cancelled; result.warnings.append("OCR cancelled; staged original retained.")
@@ -165,18 +178,5 @@ public enum PDFTextExtractor {
         context.drawPDFPage(ref)
         guard let image = context.makeImage() else { throw OCRRecognitionError.renderingFailed }
         return image
-    }
-    private static func appearsBlank(_ image: CGImage) -> Bool {
-        guard let data = image.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return false }
-        let step = max(1, min(image.width, image.height) / 300)
-        var ink = 0; var samples = 0
-        for y in stride(from: 0, to: image.height, by: step) {
-            for x in stride(from: 0, to: image.width, by: step) {
-                let offset = y * image.bytesPerRow + x * 4
-                if bytes[offset] < 245 || bytes[offset + 1] < 245 || bytes[offset + 2] < 245 { ink += 1 }
-                samples += 1
-            }
-        }
-        return samples > 0 && ink == 0
     }
 }

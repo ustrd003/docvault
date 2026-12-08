@@ -115,7 +115,7 @@ struct LibraryView: View {
                 if let record = model.selected {
                     Group {
                         if record.migration != nil { MigratedRecordPlaceholder(record: record) }
-                        else { PDFWorkspace(url: model.previewURL) }
+                        else { PDFWorkspace(url: model.previewURL, suggestedRotations: Dictionary(uniqueKeysWithValues: (model.extraction?.pages ?? []).compactMap { page in page.suggestedPreviewRotation.map { (page.number,$0) } })) }
                     }.frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity)
                         .inspector(isPresented: Binding(get: { inspectorVisible && workspaceWidth >= 1120 }, set: { if workspaceWidth >= 1120 { inspectorVisible = $0 } })) {
                             inspector(record).disabled(record.migration != nil).inspectorColumnWidth(min: 280, ideal: 320, max: 420)
@@ -366,6 +366,7 @@ struct LibraryView: View {
     private func processingDetails(_ record: DocumentMetadata) -> some View {
         InspectorSection("Extraction & Analysis", isExpanded: $extractionControlsExpanded) {
             VStack(alignment: .leading, spacing: 10) {
+                if let diagnostic = record.processingDiagnostic { Text(diagnostic.reason).font(.caption).textSelection(.enabled) }
                 if let coverage = record.analysisCoverage { Text(coverage.label).font(.caption.bold()).accessibilityIdentifier("analysisCoverage") }
                 if let extraction = model.extraction { ExtractionResultView(result: extraction, isActive: model.processingID == record.id, showDiagnostics: false) }
                 Picker("Analysis", selection: $model.analysisMode) { ForEach(AnalysisMode.allCases, id: \.self) { Text($0.label).tag($0) } }.accessibilityIdentifier("analysisMode")
@@ -374,6 +375,7 @@ struct LibraryView: View {
                     Button("Extract / Re-extract") { Task { await model.extract() } }.accessibilityIdentifier("extractInboxDocument")
                     if !model.isSaved { Button("Analyze / Reanalyze") { analyze() }.accessibilityIdentifier("analyzeInboxDocument") }
                 }
+                if let diagnostic = record.processingDiagnostic { Text(diagnostic.reason).font(.caption).textSelection(.enabled) }
                 if let coverage = record.analysisCoverage { Text("\(coverage.status.rawValue) · \(coverage.requestCount) requests · \(coverage.durationSeconds, specifier: "%.1f")s. Coverage does not guarantee factual completeness.").font(.caption) }
             }.disabled(model.busy || record.status == .cancelled)
         }

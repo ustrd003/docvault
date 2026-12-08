@@ -4,6 +4,8 @@ public struct MonitoredCaptureFolder: Codable, Sendable, Identifiable {
     public var id = UUID(), name: String, bookmark: Data, displayPath: String
     public var enabled = true, paused = false, autoOCR = false, autoAI = false, moveProcessed = false
     public var error: String?
+    public var ocrDPI: Int?
+    public var effectiveOCRDPI: Int { ocrDPI ?? 200 }
     public init(name: String, bookmark: Data, displayPath: String) { self.name = name; self.bookmark = bookmark; self.displayPath = displayPath }
 }
 public struct CaptureFileSignature: Codable, Equatable, Sendable {
@@ -16,6 +18,7 @@ public struct FolderCaptureEntry: Codable, Sendable, Identifiable {
     public var observedAt: Date, updatedAt: Date, state = "waiting", message = "Waiting for a stable, complete PDF."
     public var sha256: String?, documentID: UUID?, processing = "notRequested", move = "notRequested"
     public var autoOCR = false, autoAI = false, moveProcessed = false
+    public var ocrDPI: Int?
     public init(folderID: UUID, filename: String, signature: CaptureFileSignature, now: Date) { self.folderID = folderID; self.filename = filename; self.signature = signature; observedAt = now; updatedAt = now }
 }
 public struct FolderCaptureState: Codable, Sendable {
@@ -33,5 +36,5 @@ public struct FolderCaptureSnapshot: Sendable {
 }
 
 public enum CaptureFolderOption: Sendable {
-    case name(String), enabled(Bool), paused(Bool), ocr(Bool), ai(Bool), processed(Bool)
+    case name(String), enabled(Bool), paused(Bool), ocr(Bool), ai(Bool), processed(Bool), dpi(Int)
 }

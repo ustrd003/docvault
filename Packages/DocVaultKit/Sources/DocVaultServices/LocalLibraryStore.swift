@@ -1248,3 +1248,11 @@ extension LocalLibraryStore {
         return try verifyCapturedDocument(captureID, expectedSHA256: expectedSHA256)
     }
 }
+
+extension LocalLibraryStore {
+    public func saveProcessingDiagnostic(_ id: UUID, diagnostic: ProcessingDiagnostic, token: UUID) throws -> UUID {
+        try requireTagReady(); var record = try processingRecord(id,token:token)
+        record.processingDiagnostic = diagnostic; record.recordRevision(); try persistProcessingRecord(record)
+        return record.revision.id
+    }
+}

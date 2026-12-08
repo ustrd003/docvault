@@ -47,6 +47,7 @@ public struct LongDocumentAnalyzer: Sendable {
         run.aiInstructions = snapshot.provenance
         run.notebookCatalog = notebooks; run.notebookCatalogRevision = notebookCatalogRevision
         run.status = .processing
+        if !run.warnings.contains(extraction.coverageDescription) { run.warnings.append(extraction.coverageDescription) }
         let previousDuration = run.durationSeconds
         func stamp(_ run: inout AnalysisRun) { run.modifiedAt = Date(); run.durationSeconds = previousDuration + Date().timeIntervalSince(began) }
         try await checkpoint(run)

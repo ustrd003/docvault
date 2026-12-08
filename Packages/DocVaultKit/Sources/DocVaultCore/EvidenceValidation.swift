@@ -15,12 +15,14 @@ public struct SourceTextPage: Codable, Equatable, Sendable {
     public var renderWidth: Int?
     public var renderHeight: Int?
     public var appliedOCROrientation: String?
+    public var visualAssessment: PageVisualAssessment?
+    public var suggestedPreviewRotation: Int?
     public init(number: Int, text: String, method: ExtractionMethod = .nativeText, status: ExtractionPageStatus? = nil, warnings: [String] = []) {
         self.number = number; self.text = text; self.method = method
         self.status = status ?? (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .skipped : .completed)
         self.warnings = warnings
     }
-    enum CodingKeys: String, CodingKey { case number, text, method, status, warnings, nativeQuality, nativeDurationSeconds, ocrDurationSeconds, extractedAt, recognitionLanguages, meanRecognitionConfidence, renderWidth, renderHeight, appliedOCROrientation }
+    enum CodingKeys: String, CodingKey { case number, text, method, status, warnings, nativeQuality, nativeDurationSeconds, ocrDurationSeconds, extractedAt, recognitionLanguages, meanRecognitionConfidence, renderWidth, renderHeight, appliedOCROrientation, visualAssessment, suggestedPreviewRotation }
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         number = try c.decode(Int.self, forKey: .number); text = try c.decode(String.self, forKey: .text)
@@ -33,6 +35,8 @@ public struct SourceTextPage: Codable, Equatable, Sendable {
         meanRecognitionConfidence = try c.decodeIfPresent(Double.self, forKey: .meanRecognitionConfidence)
         renderWidth = try c.decodeIfPresent(Int.self, forKey: .renderWidth); renderHeight = try c.decodeIfPresent(Int.self, forKey: .renderHeight)
         appliedOCROrientation = try c.decodeIfPresent(String.self, forKey: .appliedOCROrientation)
+        visualAssessment = try c.decodeIfPresent(PageVisualAssessment.self, forKey:.visualAssessment)
+        suggestedPreviewRotation = try c.decodeIfPresent(Int.self, forKey:.suggestedPreviewRotation)
     }
 }
 

@@ -10,10 +10,10 @@ public actor FolderCaptureService {
     private var scanning = false, saved: Data?
     private var processingTask: Task<Void,Never>?
     private let stableInterval: TimeInterval
-    private let processor: @Sendable (UUID, Bool, Bool) async throws -> Void
+    private let processor: @Sendable (UUID, Bool, Bool, Int) async throws -> Void
     private let changed: @Sendable () -> Void
     private let fault: (@Sendable (FolderCaptureCheckpoint) throws -> Void)?
-    private init(store: LocalLibraryStore, state: FolderCaptureState, stableInterval: TimeInterval, processor: @escaping @Sendable (UUID,Bool,Bool) async throws -> Void, changed: @escaping @Sendable () -> Void, fault: (@Sendable (FolderCaptureCheckpoint) throws -> Void)?) {
+    private init(store: LocalLibraryStore, state: FolderCaptureState, stableInterval: TimeInterval, processor: @escaping @Sendable (UUID,Bool,Bool,Int) async throws -> Void, changed: @escaping @Sendable () -> Void, fault: (@Sendable (FolderCaptureCheckpoint) throws -> Void)?) {
         self.store = store; self.state = state; self.stableInterval = stableInterval; self.processor = processor; self.changed = changed; self.fault = fault
     }
     public static func open(store: LocalLibraryStore, stableInterval: TimeInterval = 3, processor: (@Sendable (UUID,Bool,Bool) async throws -> Void)? = nil, changed: @escaping @Sendable () -> Void = { }) async throws -> FolderCaptureService {
@@ -22,9 +22,10 @@ public actor FolderCaptureService {
     static func open(store: LocalLibraryStore, stableInterval: TimeInterval = 3, processor: (@Sendable (UUID,Bool,Bool) async throws -> Void)? = nil, changed: @escaping @Sendable () -> Void = { }, fault: (@Sendable (FolderCaptureCheckpoint) throws -> Void)?) async throws -> FolderCaptureService {
         var state = try await store.loadFolderCaptureState()
         for index in state.history.indices where state.history[index].processing == "running" { state.history[index].processing = "interrupted"; state.history[index].message = "Automatic processing was interrupted. Review or analyze manually in Inbox." }
-        let service = FolderCaptureService(store:store,state:state,stableInterval:stableInterval,processor:processor ?? { id,ocr,ai in
+        let service = FolderCaptureService(store:store,state:state,stableInterval:stableInterval,processor: { id,ocr,ai,dpi in
+            if let processor { try await processor(id,ocr,ai); return }
             let notified = ExtractionCancellation()
-            try await InboxProcessor(store:store,configurationStore:.shared).process(id,configuration:.init(mode:ocr ? .automatic : .existingTextOnly),extractOnly:!ai,progress:{ _ in if !notified.isCancelled { notified.cancel(); changed() } })
+            try await InboxProcessor(store:store,configurationStore:.shared).process(id,configuration:.init(mode:ocr ? .automatic : .existingTextOnly, renderDPI:dpi, maximumPixelDimension:dpi == 300 ? 3200 : 2400),extractOnly:!ai,allowPartialAnalysis:true,progress:{ _ in if !notified.isCancelled { notified.cancel(); changed() } })
         },changed:changed,fault:fault)
         try await service.save(); return service
     }
@@ -151,7 +152,7 @@ public actor FolderCaptureService {
                     guard try completePDF(file), try signature(file) == sig else { state.history[index].message = "Waiting for a complete PDF (header, final EOF and readable structure)."; try await save(); continue }
                     let hash = try LocalLibraryStore.checksum(of:file)
                     guard try signature(file) == sig else { observations[id] = nil; continue }
-                    state.history[index].sha256 = hash; state.history[index].state = "importing"; state.history[index].autoOCR = folder.autoOCR; state.history[index].autoAI = folder.autoAI; state.history[index].moveProcessed = folder.moveProcessed
+                    state.history[index].sha256 = hash; state.history[index].state = "importing"; state.history[index].ocrDPI = folder.effectiveOCRDPI; state.history[index].autoOCR = folder.autoOCR; state.history[index].autoAI = folder.autoAI; state.history[index].moveProcessed = folder.moveProcessed
                     state.history[index].processing = folder.autoOCR || folder.autoAI ? "pending" : "notRequested"; state.history[index].move = folder.moveProcessed ? "pending" : "notRequested"
                     try await save(); try fault?(.intent(id))
                     do {
@@ -225,12 +226,13 @@ public actor FolderCaptureService {
             guard ocr || ai else { state.history[index].processing = "cancelled"; try await save(); return }
             state.history[index].processing = "running"; try await save(); changed()
             do {
-                try await processor(id,ocr,ai)
+                try await processor(id,ocr,ai,state.history[index].ocrDPI ?? options?.effectiveOCRDPI ?? 200)
                 let finished = try await store.document(id)
                 if ai && finished.suggested == nil { state.history[index].processing = "manualReview"; state.history[index].message = "Captured safely; AI suggestions unavailable or incomplete. Review manually in Inbox." }
                 else { state.history[index].processing = "completed" }
+                if let diagnostic = finished.processingDiagnostic { state.history[index].message = diagnostic.reason }
             }
-            catch { state.history[index].processing = "failed"; state.history[index].message = "Captured safely; optional OCR/AI did not complete. Review or analyze manually in Inbox." }
+            catch { state.history[index].processing = "failed"; state.history[index].message = (try? await store.document(id).processingDiagnostic?.reason) ?? "Captured safely; optional OCR/AI did not complete. Review or analyze manually in Inbox." }
             state.history[index].updatedAt = now; try await save(); changed()
         }
     }
@@ -254,6 +256,8 @@ extension FolderCaptureService {
         case .paused(let value): state.folders[index].paused = value
         case .ocr(let value): state.folders[index].autoOCR = value
         case .ai(let value): state.folders[index].autoAI = value
+        case .dpi(let value):
+            guard [200,300].contains(value) else { throw LibraryError.invalidState }; state.folders[index].ocrDPI = value
         case .processed(let value): state.folders[index].moveProcessed = value
         }
         try await save()

@@ -64,6 +64,8 @@ private struct CaptureFolderSettingsRow: View {
                 Text(folder.displayPath).font(.caption).textSelection(.enabled)
                 HStack { Toggle("Enabled",isOn:binding(folder.enabled,{ .enabled($0) })); Button(folder.paused ? "Resume" : "Pause") { update(.paused(!folder.paused)) }; Spacer(); Button("Remove…",role:.destructive,action:remove) }
                 Toggle("Automatically extract text / OCR",isOn:binding(folder.autoOCR,{ .ocr($0) }))
+                Picker("OCR resolution",selection:Binding(get:{ folder.effectiveOCRDPI },set:{ update(.dpi($0)) })) { Text("200 DPI").tag(200); Text("300 DPI").tag(300) }.disabled(!folder.autoOCR)
+                Text("Resolution is bounded by the existing image-size safety limit. Usable partial text may receive AI suggestions with coverage warnings.").font(.caption)
                 Toggle("Automatically suggest metadata with on-device AI",isOn:binding(folder.autoAI,{ .ai($0) }))
                 Text("AI uses existing text unless OCR is also enabled. AI unavailability never prevents capture; instructions, context limits and manual approval are unchanged.").font(.caption)
                 Toggle("Move verified captures into Processed",isOn:binding(folder.moveProcessed,{ .processed($0) }))

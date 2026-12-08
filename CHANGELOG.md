@@ -1,5 +1,12 @@
 # Changelog
 
+## V0.5.2 — ScanSnap capture processing corrections
+
+- Permit automatic suggestions from usable partial text with explicit coverage; retain manual approval and validation.
+- Distinguish blank, image-only and failed OCR pages; detect likely orientation and offer preview rotation/separate corrected export.
+- Add per-folder 200/300 DPI and persistent processing diagnostics. Evidence and remaining validation: docs/FolderCapture.md.
+
+
 ## V0.5.1 — Universal Scanner Integration and Monitored Folders
 
 - Accept V0.4.3/close V0.4 at 4ea9ba6; add native Scanner & Capture Settings with named scoped folders, enable/pause/remove, Scan Now and persistent capture/error history.

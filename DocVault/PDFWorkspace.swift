@@ -13,6 +13,19 @@ final class PDFViewerState: ObservableObject {
         page = view.flatMap { view in view.currentPage.flatMap { view.document?.index(for: $0) } }.map { $0 + 1 } ?? 0
         ready = count > 0
     }
+    func rotate(_ degrees: Int) {
+        guard let view, let current = view.currentPage else { return }
+        current.rotation = (current.rotation + degrees + 360) % 360
+        view.layoutDocumentView(); fitPage(); objectWillChange.send()
+    }
+    func exportCopy() {
+        guard let document = view?.document, let data = document.dataRepresentation() else { return }
+        let panel = NSSavePanel(); panel.allowedContentTypes = [.pdf]; panel.nameFieldStringValue = "Corrected copy.pdf"
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        do { try data.write(to: destination, options: .withoutOverwriting) }
+        catch { let alert = NSAlert(error: error); alert.runModal() }
+    }
     func go(_ number: Int) { if let view, let page = view.document?.page(at: number - 1) { view.go(to: page) }; update() }
     private func displayedSize(_ page: PDFPage) -> NSSize {
         let size = page.bounds(for: .cropBox).size
@@ -37,6 +50,7 @@ final class PDFViewerState: ObservableObject {
 
 struct PDFWorkspace: View {
     let url: URL?
+    var suggestedRotations: [Int:Int] = [:]
     @StateObject private var viewer = PDFViewerState()
     var body: some View {
         VStack(spacing: 0) {
@@ -44,6 +58,16 @@ struct PDFWorkspace: View {
                 Button { viewer.go(viewer.page - 1) } label: { Image(systemName: "chevron.up").frame(width: 24, height: 24).contentShape(Rectangle()) }.disabled(viewer.page <= 1).help("Previous page").accessibilityLabel("Previous page")
                 Text("\(viewer.page) / \(viewer.count)").font(.caption).monospacedDigit().accessibilityIdentifier("pdfPageCount").accessibilityLabel("Page \(viewer.page) of \(viewer.count)")
                 Button { viewer.go(viewer.page + 1) } label: { Image(systemName: "chevron.down").frame(width: 24, height: 24).contentShape(Rectangle()) }.disabled(viewer.page >= viewer.count).help("Next page").accessibilityLabel("Next page")
+                Menu {
+                    Button("Rotate Preview Left") { viewer.rotate(270) }
+                    Button("Rotate Preview Right") { viewer.rotate(90) }
+                    if let rotation = suggestedRotations[viewer.page] {
+                        Button("Apply Suggested \(rotation)° Rotation") { viewer.rotate(rotation) }
+                    }
+                    Divider()
+                    Text("Preview changes leave the original unchanged")
+                    Button("Export Corrected Copy…") { viewer.exportCopy() }
+                } label: { Image(systemName: "rotate.right") }.menuStyle(.borderlessButton).fixedSize().help("Page orientation — preview only; export a separate corrected copy")
                 Spacer(minLength: 2)
                 Menu {
                     Button("Zoom In") { viewer.view?.zoomIn(nil) }

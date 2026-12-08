@@ -18,7 +18,7 @@ public struct ExtractionConfiguration: Codable, Equatable, Sendable {
     public let qualityHeuristicsVersion: Int
     public init(mode: ExtractionMode = .automatic, recognitionLanguages: [String] = ["en-US"], renderDPI: Int = 200, maximumPixelDimension: Int = 2400) {
         self.mode = mode; self.recognitionLanguages = recognitionLanguages; self.renderDPI = renderDPI
-        self.maximumPixelDimension = maximumPixelDimension; qualityHeuristicsVersion = 1
+        self.maximumPixelDimension = maximumPixelDimension; qualityHeuristicsVersion = 2
     }
     public var isValid: Bool {
         (72...300).contains(renderDPI) && (600...3200).contains(maximumPixelDimension) &&

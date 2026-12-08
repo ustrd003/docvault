@@ -28,8 +28,10 @@ public struct OCRRecognition: Sendable {
     public let text: String
     public let meanConfidence: Double?
     public let orientation: String
-    public init(text: String, meanConfidence: Double?, orientation: String = "up") {
-        self.text = text; self.meanConfidence = meanConfidence; self.orientation = orientation
+    public let suggestedRotationDegrees: Int?
+    public let blankAssessment: PageVisualAssessment?
+    public init(text: String, meanConfidence: Double?, orientation: String = "up", suggestedRotationDegrees: Int? = nil, blankAssessment: PageVisualAssessment? = nil) {
+        self.text = text; self.meanConfidence = meanConfidence; self.orientation = orientation; self.suggestedRotationDegrees = suggestedRotationDegrees; self.blankAssessment = blankAssessment
     }
 }
 public protocol PageOCRRecognizing: Sendable {
@@ -45,7 +47,7 @@ public struct VisionOCRRecognizer: PageOCRRecognizing {
         let v = ProcessInfo.processInfo.operatingSystemVersion
         let pdfVersion = Bundle(for: PDFDocument.self).object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unavailable"
         let visionVersion = Bundle(for: VNRequest.self).object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unavailable"
-        return "DocVaultExtraction/2.1 orientation+tiles; PDFKit \(pdfVersion); Vision \(visionVersion) VNRecognizeTextRequest revision \(requestRevision); macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
+        return "DocVaultExtraction/2.2 blank+logical-direction+tiles; PDFKit \(pdfVersion); Vision \(visionVersion) VNRecognizeTextRequest revision \(requestRevision); macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
     }
     public static func supportedLanguages() throws -> [String] {
         let request = VNRecognizeTextRequest(); request.revision = requestRevision; request.recognitionLevel = .accurate
@@ -56,12 +58,13 @@ public struct VisionOCRRecognizer: PageOCRRecognizing {
         var bounds: CGRect
         let confidence: Double
         let upright: Bool
+        let direction: Int?
     }
     private func lines(in image: CGImage, orientation: CGImagePropertyOrientation, configuration: ExtractionConfiguration,
-                       cancellation: ExtractionCancellation, progress: @escaping @Sendable (Double) -> Void) throws -> [Line] {
+                       cancellation: ExtractionCancellation, progress: @escaping @Sendable (Double) -> Void, minimumTextHeight: Float = 0) throws -> [Line] {
         if cancellation.isCancelled { throw CancellationError() }
         let request = VNRecognizeTextRequest()
-        request.revision = Self.requestRevision; request.recognitionLevel = .accurate; request.minimumTextHeight = 0
+        request.revision = Self.requestRevision; request.recognitionLevel = .accurate; request.minimumTextHeight = minimumTextHeight
         request.recognitionLanguages = configuration.recognitionLanguages; request.usesLanguageCorrection = true
         request.automaticallyDetectsLanguage = configuration.recognitionLanguages.count > 1
         request.progressHandler = { _, fraction, _ in progress(fraction) }
@@ -74,8 +77,21 @@ public struct VisionOCRRecognizer: PageOCRRecognizing {
             let box = try? candidate.boundingBox(for: candidate.string.startIndex..<candidate.string.endIndex)
             let dx = (box?.topRight.x ?? observation.boundingBox.maxX) - (box?.topLeft.x ?? observation.boundingBox.minX)
             let dy = (box?.topRight.y ?? observation.boundingBox.maxY) - (box?.topLeft.y ?? observation.boundingBox.maxY)
-            return Line(text: candidate.string, bounds: observation.boundingBox, confidence: Double(candidate.confidence), upright: dx > abs(dy) * 2)
+            let direction: Int?
+            if candidate.string.count >= 8,
+               let first = try? candidate.boundingBox(for:candidate.string.startIndex..<candidate.string.index(candidate.string.startIndex,offsetBy:3)),
+               let last = try? candidate.boundingBox(for:candidate.string.index(candidate.string.endIndex,offsetBy:-3)..<candidate.string.endIndex) {
+                let x = last.boundingBox.midX-first.boundingBox.midX, y = last.boundingBox.midY-first.boundingBox.midY
+                direction = Self.readingRotation(dx:x,dy:y)
+            } else { direction = nil }
+            return Line(text:candidate.string,bounds:observation.boundingBox,confidence:Double(candidate.confidence),upright:direction.map { $0 == 0 } ?? (dx > abs(dy)*2),direction:direction)
         }
+    }
+    static func readingRotation(dx: Double, dy: Double) -> Int? {
+        guard hypot(dx,dy) >= 0.01 else { return nil }
+        if abs(dx) > abs(dy)*2 { return dx > 0 ? 0 : 180 }
+        if abs(dy) > abs(dx)*2 { return dy > 0 ? 90 : 270 }
+        return nil
     }
     public func recognize(_ image: CGImage, configuration: ExtractionConfiguration, cancellation: ExtractionCancellation,
                           progress: @escaping @Sendable (Double) -> Void) throws -> OCRRecognition {
@@ -84,8 +100,18 @@ public struct VisionOCRRecognizer: PageOCRRecognizing {
         let orientations: [(CGImagePropertyOrientation, String)] = [(.up, "up"), (.right, "right"), (.down, "down"), (.left, "left")]
         var selected: [Line] = []; var selectedOrientation = CGImagePropertyOrientation.up; var selectedName = "up"
         var bestScore = -1.0
+        var suggestedRotation: Int?
         for (orientation, name) in orientations {
             let candidate = try lines(in: image, orientation: orientation, configuration: configuration, cancellation: cancellation, progress: progress)
+            if name == "up" {
+                let orientationLines = try lines(in:image,orientation:.up,configuration:configuration,cancellation:cancellation,progress:progress,minimumTextHeight:0.03125)
+                let votes = orientationLines.compactMap(\.direction)
+                if let winner = Dictionary(grouping:votes.filter { $0 != 0 },by:{ $0 }).max(by:{ $0.value.count < $1.value.count }), winner.key != 0, winner.value.count >= 2, Double(winner.value.count)/Double(max(1,votes.count)) >= 0.25 { suggestedRotation = winner.key }
+                if candidate.isEmpty {
+                    let blank = PageVisualInspector.assess(image,noRecognizedText:true)
+                    if blank.confidentlyBlank { return .init(text:"",meanConfidence:nil,blankAssessment:blank) }
+                }
+            }
             let upright = candidate.filter(\.upright).count
             let ratio = candidate.isEmpty ? 0 : Double(upright) / Double(candidate.count)
             // Geometric direction is not a confidence/accuracy score. It prevents reversed reading order.
@@ -135,6 +161,6 @@ public struct VisionOCRRecognizer: PageOCRRecognizing {
         }
         let ordered = rows.flatMap { $0.sorted { $0.bounds.minX < $1.bounds.minX } }
         let mean = ordered.isEmpty ? nil : ordered.map(\.confidence).reduce(0, +) / Double(ordered.count)
-        return .init(text: ordered.map(\.text).joined(separator: "\n"), meanConfidence: mean, orientation: selectedName)
+        return .init(text: ordered.map(\.text).joined(separator: "\n"), meanConfidence: mean, orientation: selectedName, suggestedRotationDegrees: suggestedRotation)
     }
 }

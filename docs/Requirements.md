@@ -236,3 +236,7 @@ Provide native File → Import from Evernote with multiple files/export-director
 ## V0.5.1 — Scanner & Capture
 
 Provide native named monitored folders with persistent scoped access, enable/disable/pause/remove, Scan Now, capture/error history, optional existing OCR/AI suggestions and manual approval. Wait for stable complete PDFs, preserve sources by default, acknowledge only verified durable Inbox copies, prevent duplicate/recursive loops, and recover interrupted captures. Optional Processed moves follow verification without overwrite. Monitoring runs only while the app is open; no daemon/login item, native scanner drivers, ImageCaptureCore, iPhone capture or production iCloud is included. Evidence/limitations: [FolderCapture.md](FolderCapture.md).
+
+### V0.5.2 — hardware processing corrections
+
+Distinguish confidently blank pages from image-only/failed extraction; blank pages do not make extraction incomplete. Automatic AI may use available partial text only with explicit coverage warnings and preserved evidence/manual approval. Offer likely-orientation correction without modifying originals, configurable 200/300 DPI per folder within safety limits, and clear persisted reasons for skipped/failed automatic processing. Implementation/evidence: FolderCapture.md.

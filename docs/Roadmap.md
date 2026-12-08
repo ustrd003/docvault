@@ -1,6 +1,6 @@
 # Roadmap and backlog
 
-Current state: V0.4.3 accepted and V0.4 closed at `4ea9ba6`. V0.5.1 universal folder-based scanner capture is implemented and awaiting review. See [FolderCapture.md](FolderCapture.md) for stability, scoped access, persistent capture/recovery, focused evidence and limits. Prior incomplete UI/accessibility findings remain. Later V0.5 work, hardware drivers/ImageCaptureCore, iPhone capture and production iCloud remain gated.
+Current state: V0.5.1 baseline `9c8454b`; V0.5.2 hardware processing corrections authorized and implemented for review. Scope, focused evidence and remaining checks: [FolderCapture.md](FolderCapture.md). Prior incomplete UI/accessibility findings remain. No later capture milestone, drivers, daemon, mobile or production iCloud is authorized.
 
 | Priority | Item | Status / gate |
 |---|---|---|
