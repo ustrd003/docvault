@@ -538,3 +538,18 @@ extension LibraryViewModel {
         } catch { storageMessage = error.localizedDescription }
     }
 }
+
+extension LibraryViewModel {
+    func reviewMetadataConflict(_ id:UUID) async throws -> MetadataConflictRecoveryPlan {
+        guard let store, !busy, !storageBusy, processingID == nil else { throw LibraryError.invalidState }
+        return try await store.reviewMetadataConflict(id)
+    }
+    func resolveMetadataAncestors(_ plan:MetadataConflictRecoveryPlan) async {
+        guard let store, !busy, !storageBusy else { return }
+        storageBusy = true; defer { storageBusy = false }
+        do {
+            try await store.resolveMetadataAncestors(plan); try await refresh()
+            storageMessage = "Verified older conflict versions resolved and retained, including private recovery copies. Originals and drafts preserved. Retry analysis explicitly."
+        } catch { storageMessage = error.localizedDescription }
+    }
+}

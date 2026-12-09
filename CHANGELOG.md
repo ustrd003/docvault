@@ -1,5 +1,11 @@
 # Changelog
 
+## Production metadata ancestor-conflict recovery
+
+- Add explicit review/confirmation for resolving iCloud metadata conflict versions only when exact payload hashes and revision identities prove they are strictly older ancestors in an unbranched receipt chain.
+- Preserve verified private copies, original NSFileVersion copies, receipts and drafts; refuse competing or uncertain histories. No automatic production recovery or AI requests.
+- Two focused synthetic proof tests passed. Live conflict resolution remains for manual acceptance.
+
 ## 1.0.0-rc.2 — production analysis recovery
 
 - Withdraw only this Mac’s unpublished revision receipt after a failed coordinated metadata write, retaining its payload privately; prevent false branch conflicts during failure recovery.

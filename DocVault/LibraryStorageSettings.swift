@@ -13,6 +13,9 @@ struct LibraryStorageSettings: View {
     @State private var name = "DocVault Library"
     @State private var kind = LibraryStorageKind.privateProduction
     @State private var transfer = false
+    @State private var conflictID = ""
+    @State private var recoveryPlan: MetadataConflictRecoveryPlan?
+    @State private var confirmRecovery = false
     var body: some View {
         Section("Active library") {
             Text(model.libraryLabel).font(.headline)
@@ -25,6 +28,21 @@ struct LibraryStorageSettings: View {
             Button("Show Library in Finder") { model.revealLibrary() }.disabled(!model.isOpen)
             Text("Downloaded documents remain local. Waiting cloud items and conflicts are reported; conflicting revisions are never silently overwritten. Close editors before explicitly reloading revisions for writing.").font(.caption)
         }
+        Section("Metadata conflict recovery") {
+            TextField("Affected document UUID",text:$conflictID)
+            Button("Review Ancestor Conflict…") {
+                Task {
+                    do {
+                        guard let id = UUID(uuidString:conflictID.trimmingCharacters(in:.whitespacesAndNewlines)) else { throw LibraryStorageError.invalid("Enter the complete document UUID from the warning or diagnostic.") }
+                        recoveryPlan = try await model.reviewMetadataConflict(id); confirmRecovery = true
+                    } catch { model.storageMessage = error.localizedDescription }
+                }
+            }.disabled(!model.libraryKind.isProduction || model.busy || model.storageBusy)
+            Text("Read-only review refuses competing or unproven revisions. Resolution requires confirmation and retains every version and draft.").font(.caption)
+        }.confirmationDialog("Resolve only verified older ancestor versions?",isPresented:$confirmRecovery,titleVisibility:.visible) {
+            Button("Preserve Versions and Resolve Ancestors") { if let recoveryPlan { Task { await model.resolveMetadataAncestors(recoveryPlan) } } }
+            Button("Cancel",role:.cancel) { recoveryPlan = nil }
+        } message: { Text("Document: \(recoveryPlan?.documentID.uuidString ?? ""). \(recoveryPlan?.conflictSHA256.count ?? 0) older versions will be marked resolved after revalidation and verified private copies. Current metadata is not replaced; original revisions remain. This changes iCloud conflict status and may publish interrupted-job recovery. No AI runs.") }
         Section("Create a separate production library") {
             TextField("New folder name",text:$name)
             Picker("Library type",selection:$kind) { Text("Private").tag(LibraryStorageKind.privateProduction); Text("Shared").tag(LibraryStorageKind.sharedProduction) }

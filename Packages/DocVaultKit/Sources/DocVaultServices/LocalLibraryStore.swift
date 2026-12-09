@@ -1623,3 +1623,17 @@ private extension LocalLibraryStore {
 extension LocalLibraryStore {
     func failNextProductionPublicationForTesting() { productionFiles?.failNextPublication = true }
 }
+
+extension LocalLibraryStore {
+    public func reviewMetadataConflict(_ id:UUID) throws -> MetadataConflictRecoveryPlan {
+        try checkOpen(); guard let productionFiles else { throw LibraryError.invalidState }
+        return try productionFiles.reviewMetadataConflict(id)
+    }
+    public func resolveMetadataAncestors(_ plan:MetadataConflictRecoveryPlan) throws {
+        try checkOpen(); guard let productionFiles else { throw LibraryError.invalidState }
+        try productionFiles.resolveMetadataAncestors(plan)
+        // Only recover this device's interrupted processing, after its conflict is resolved.
+        _ = try reloadSynchronizedChanges(adoptForWriting:true)
+        try loadProductionRecords(recoverOwnedJobs:true)
+    }
+}
