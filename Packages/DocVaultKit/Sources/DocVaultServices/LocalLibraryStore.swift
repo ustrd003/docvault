@@ -49,7 +49,7 @@ public enum LibraryError: Error, LocalizedError, Equatable, Sendable {
 
 private typealias LibraryManifest = LibraryDescriptor
 
-enum SaveCheckpoint: Sendable { case beforePublication, afterPublication }
+enum SaveCheckpoint: Sendable { case beforePublication, afterPublication, publicationFile(Int) }
 
 /// Single-writer, local-test-only repository. JSON and original bytes are authoritative.
 public actor LocalLibraryStore {
@@ -60,11 +60,13 @@ public actor LocalLibraryStore {
     private var productionMigrationAuthorized = false
     private var pendingProcessingFailures: [UUID:DocumentMetadata] = [:]
     private var localStateRoot: URL?
+    private var localWorkRoot: URL?
     private var syncFingerprint = ""
     private var closed = false
     private var searchIndex: LocalSearchIndex?
     private var records: [UUID: DocumentMetadata] = [:]
     private var savedExtractionIDs: Set<UUID> = []
+    private var incompletePublishedRecords: Set<UUID> = []
     private var warnings: [String] = []
     private var notebooks: [NotebookChoice] = []
     private var notebookCatalog = NotebookCatalog()
@@ -106,9 +108,13 @@ public actor LocalLibraryStore {
                 let fallback = fm.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("DocVault/LibraryDevices/\(descriptor.id)/\(ProductionLibraryFiles.hash(Data(ProductionLibraryFiles.canonicalPath(canonical).utf8)))")
                 let state = localState ?? fallback
                 productionFiles = try ProductionLibraryFiles(root:canonical,localState:state); localStateRoot = state
+                let work = state.appendingPathComponent("work/\(descriptor.id)")
+                try fm.createDirectory(at:work,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+                localWorkRoot = work
             }
         }
-        let lockURL = (localStateRoot ?? canonical).appendingPathComponent(".writer.lock")
+        let workLock = localWorkRoot, stateLock = localStateRoot
+        let lockURL = (workLock ?? stateLock ?? canonical).appendingPathComponent(".writer.lock")
         let descriptor = Darwin.open(lockURL.path, O_RDWR | O_CREAT | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw LibraryError.unsafePath }
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { Darwin.close(descriptor); throw LibraryError.alreadyOpen }
@@ -119,7 +125,7 @@ public actor LocalLibraryStore {
                 let values = try marker.resourceValues(forKeys: [.isSymbolicLinkKey])
                 guard values.isSymbolicLink != true else { throw LibraryError.unsafePath }
                 let manifest = try JSONDecoder().decode(LibraryManifest.self, from: Data(contentsOf: marker))
-                guard ([1, 2, 3].contains(manifest.schemaVersion) && manifest.purpose == "local-test-library") || (manifest.schemaVersion == 4 && manifest.purpose == "production-library" && manifest.kind?.isProduction == true) else { throw LibraryError.unsupportedLibrary }
+                guard ([1, 2, 3].contains(manifest.schemaVersion) && manifest.purpose == "local-test-library") || ([4,5].contains(manifest.schemaVersion) && manifest.purpose == "production-library" && manifest.kind?.isProduction == true) else { throw LibraryError.unsupportedLibrary }
                 libraryID = manifest.id
                 notebooks = manifest.notebooks ?? []
             } else {
@@ -130,7 +136,7 @@ public actor LocalLibraryStore {
                 try data.write(to: marker, options: [.withoutOverwriting])
             }
             for name in ["staging", "documents", "transactions"] {
-                let child = canonical.appendingPathComponent(name)
+                let child = (name == "documents" ? canonical : localWorkRoot ?? canonical).appendingPathComponent(name)
                 if let attr = try? fm.attributesOfItem(atPath: child.path) {
                     guard attr[.type] as? FileAttributeType == .typeDirectory else { throw LibraryError.unsafePath }
                 } else {
@@ -158,9 +164,10 @@ public actor LocalLibraryStore {
     func safeURL(_ relative: String) throws -> URL {
         let parts = relative.split(separator: "/", omittingEmptySubsequences: false)
         guard !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\\") && !$0.contains(":") && !$0.contains("\0") }) else { throw LibraryError.unsafePath }
-        var url = root
+        let selectedRoot = (["staging","transactions"].contains(String(parts[0])) ? localWorkRoot : nil) ?? root
+        var url = selectedRoot
         let fm = FileManager.default
-        if let attr = try? fm.attributesOfItem(atPath: root.path), attr[.type] as? FileAttributeType == .typeSymbolicLink { throw LibraryError.unsafePath }
+        if let attr = try? fm.attributesOfItem(atPath: selectedRoot.path), attr[.type] as? FileAttributeType == .typeSymbolicLink { throw LibraryError.unsafePath }
         for part in parts {
             url.appendPathComponent(String(part))
             if let attr = try? fm.attributesOfItem(atPath: url.path), attr[.type] as? FileAttributeType == .typeSymbolicLink { throw LibraryError.unsafePath }
@@ -322,6 +329,7 @@ public actor LocalLibraryStore {
         guard values.isRegularFile == true, values.isSymbolicLink != true else { throw LibraryError.unsafePath }
         guard let size = values.fileSize, size <= 50 * 1024 * 1024 else { throw PDFExtractionError.oversized }
         let hash = try Self.checksum(of: url)
+        if productionFiles != nil { _ = try reloadSynchronizedChanges() }
         let matches = records.values.filter { record in
             guard record.sha256 == hash else { return false }
             if ignoreIncompleteCaptures, record.status == .failed, record.importSource.hasPrefix("folder-capture:"), (try? verify(record, prefix: base(record))) == nil { return false }
@@ -366,6 +374,7 @@ public actor LocalLibraryStore {
         try requireTagReady()
         guard pendingProcessingFailures[id] == nil else { throw LibraryStorageError.pending("Failure recovery is waiting for writable synchronized storage. Reload before retrying.") }
         var record = try document(id)
+        if localWorkRoot != nil, record.status == .approved { throw LibraryStorageError.invalid("Create a local Inbox working copy before extracting a saved production document.") }
         let saved = record.status == .approved && extractingSavedDocument
         guard [.readyForAnalysis, .awaitingReview, .failed].contains(record.status) || saved else { throw LibraryError.invalidState }
         guard records[id]?.migration == nil, record.sourceFormat == "pdf" else { throw LibraryError.invalidState }
@@ -397,6 +406,7 @@ public actor LocalLibraryStore {
         let prefix = try base(record)
         let url = try safeURL("\(prefix)/\(name)")
         try ExtractionCodec.encode(artifact).write(to: url, options: [.withoutOverwriting])
+        try synchronizeLocalArtifact(url)
         record.extractedTextPath = name
         record.extractedTextSHA256 = try Self.checksum(of: url)
         record.extractionSummary = artifact.summary
@@ -496,6 +506,7 @@ public actor LocalLibraryStore {
         let url = try safeURL("\(base(record))/\(name)")
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]; encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(run).write(to: url, options: [.withoutOverwriting])
+        try synchronizeLocalArtifact(url)
         record.analysisPath = name; record.analysisSHA256 = try Self.checksum(of: url); record.analysisCoverage = run.coverage
         record.recordRevision(); try persistProcessingRecord(record); return record.revision.id
     }
@@ -588,6 +599,7 @@ public actor LocalLibraryStore {
         guard fields.validationIssues.isEmpty else { throw LibraryError.invalidMetadata(fields.validationIssues) }
         let source = try documentURL(id)
         let destination = try directory(id, saved: true)
+        if productionFiles != nil, let resumed = try resumeApprovedPublication(id,expectedRevision:expectedRevision,fields:fields) { return resumed }
         guard !FileManager.default.fileExists(atPath: destination.path) else { throw LibraryError.destinationExists }
         let transactionID = UUID()
         let transactionPrefix = "transactions/\(transactionID.uuidString)"
@@ -629,6 +641,9 @@ public actor LocalLibraryStore {
         }
         _ = try verify(record, prefix: transactionPrefix)
         try writeRecord(record, at: "\(transactionPrefix)/metadata.json")
+        if productionFiles != nil {
+            return try publishApprovedTransaction(transactionPrefix,record:record)
+        }
         try fault?(.beforePublication)
         do { try FileManager.default.moveItem(at:transaction,to:destination) }
         catch {
@@ -1051,7 +1066,7 @@ extension LocalLibraryStore {
         // Version 3 prevents older PDF-only binaries from modifying migrated records.
         let marker = try safeURL("library.json")
         var manifest = try JSONSerialization.jsonObject(with: readLibraryData(marker)) as? [String:Any] ?? [:]
-        manifest["schemaVersion"] = storageKind.isProduction ? 4 : 3; try migrationWrite(JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]), to: marker)
+        manifest["schemaVersion"] = storageKind.isProduction ? max(4,manifest["schemaVersion"] as? Int ?? 4) : 3; try migrationWrite(JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]), to: marker)
         for index in checkpoint.entries.indices {
             defer { progress(.init(completed: index + 1, total: checkpoint.entries.count, stage: "Reconciling notes")) }
             var entry = checkpoint.entries[index]
@@ -1516,8 +1531,8 @@ public extension LocalLibraryStore {
             if let localStateRoot { try? FileManager.default.removeItem(at:localStateRoot.appendingPathComponent("processing-recovery/\(id).json")) }
         }
         let fingerprint = try productionFiles.fingerprint()
-        guard fingerprint != syncFingerprint || adoptForWriting else { return false }
-        if !adoptForWriting, try !productionFiles.hasExternalMetadataChanges() {
+        guard fingerprint != syncFingerprint || adoptForWriting || !incompletePublishedRecords.isEmpty else { return false }
+        if !adoptForWriting, incompletePublishedRecords.isEmpty, try !productionFiles.hasExternalMetadataChanges() {
             // Local checkpoints and upload-status changes are not remote metadata edits.
             // Verify originals without replacing live processing state or drafts.
             for record in records.values { _ = try verify(record,prefix:base(record),includingCompanions:false) }
@@ -1532,6 +1547,7 @@ public extension LocalLibraryStore {
         guard !records.values.contains(where:{ $0.status == .processing || $0.status == .pendingImport }), !tagRecoveryRequired else { throw LibraryStorageError.pending("Finish active processing or recover interrupted operations before backup.") }
         try productionFiles?.checkConflicts()
         for record in records.values { _ = try documentURL(record.id) }
+        if let localWorkRoot { return try backupWithLocalWork(localWorkRoot,to:destination,progress:progress) }
         return try LibraryBackupService.create(source:root,destination:destination,progress:progress)
     }
     func copyTestLibrary(toNewProduction target:URL,kind:LibraryStorageKind) throws -> URL {
@@ -1545,15 +1561,18 @@ public extension LocalLibraryStore {
     func localDeviceStateURL() -> URL? { localStateRoot }
 }
 private extension LocalLibraryStore {
-    func readLibraryData(_ url:URL) throws -> Data { if let productionFiles { return try productionFiles.read(url) }; return try Data(contentsOf:url) }
+    func readLibraryData(_ url:URL) throws -> Data { if let productionFiles, !isLocalWork(url) { return try productionFiles.read(url) }; return try Data(contentsOf:url) }
     func writeLibraryData(_ data:Data,to url:URL,logical:String? = nil) throws {
-        if let productionFiles { try productionFiles.write(data,to:url,logicalPath:logical) } else { try data.write(to:url,options:.atomic) }
+        if let productionFiles, !isLocalWork(url) { try productionFiles.write(data,to:url,logicalPath:logical) } else {
+            try data.write(to:url,options:.atomic)
+            try synchronizeLocalArtifact(url)
+        }
     }
     func loadForOpen() throws {
         if let productionFiles {
             try productionFiles.seed()
             let recovery = try recoverProductionPublications()
-            try loadProductionRecords(recoverOwnedJobs:true); try loadNotebookCatalog(); try loadTagCatalog(); warnings += recovery
+            try loadProductionRecords(recoverOwnedJobs:true); try loadNotebookCatalog(); try loadTagCatalog(); warnings += recovery; try reportLegacyPending()
             syncFingerprint = try productionFiles.fingerprint()
             do { try productionFiles.checkConflicts() } catch { warnings.append(error.localizedDescription) }
         } else { try recover(); try loadNotebookCatalog(); try loadTagCatalog() }
@@ -1568,8 +1587,9 @@ private extension LocalLibraryStore {
                 do {
                     var record = try readRecord("\(prefix)/metadata.json")
                     guard record.id == id else { throw LibraryError.integrityFailure }
+                    if directory == "documents" { try verifyPublishedPackage(record,prefix:prefix) }
                     _ = try verify(record,prefix:prefix,includingCompanions:false)
-                    if recoverOwnedJobs, record.processingDeviceID == productionFiles?.deviceIdentifier,
+                    if recoverOwnedJobs, directory == "staging",
                        record.status == .processing || record.extractionSummary?.status == .processing {
                         var recovered = record
                         if recovered.status == .processing { recovered.status = .readyForAnalysis }
@@ -1579,7 +1599,8 @@ private extension LocalLibraryStore {
                         do { try writeRecord(recovered,at:"\(prefix)/metadata.json"); record = recovered } catch { notices.append(error.localizedDescription) }
                     }
                     loaded[id] = record
-                } catch { notices.append("\(id.uuidString.prefix(8)): waiting for coherent downloaded files or integrity/conflict review. Last verified state, if available, is retained. \(error.localizedDescription)") }
+                    if directory == "documents" { incompletePublishedRecords.remove(id) }
+                } catch { if directory == "documents" { incompletePublishedRecords.insert(id) }; notices.append("\(id.uuidString.prefix(8)): waiting for coherent downloaded files or integrity/conflict review. Last verified state, if available, is retained. \(error.localizedDescription)") }
             }
         }
         if !(try entries("transactions")).isEmpty { notices.append("Unpublished save transactions are retained. Do not remove them; back up before recovery. Another Mac may still be publishing.") }
@@ -1591,32 +1612,16 @@ private extension LocalLibraryStore {
     /// A fully verified publication already carries explicit approval. Completing that identical
     /// transaction is idempotent; stale or incomplete approvals remain untouched for recovery.
     func recoverProductionPublications() throws -> [String] {
-        var result:[String] = []
+        var notices:[String] = []
         for name in try entries("transactions") {
             guard UUID(uuidString:name) != nil else { continue }
-            let prefix = "transactions/\(name)"
+            if FileManager.default.fileExists(atPath:try safeURL("transactions/\(name)/publication-complete.json").path) { continue }
             do {
-                try productionFiles?.checkConflicts()
-                let record = try readRecord("\(prefix)/metadata.json")
-                guard record.status == .approved, record.approved?.filename == record.storedFilePath else { throw LibraryError.invalidState }
-                _ = try verify(record,prefix:prefix)
-                let stagedURL = try safeURL("staging/\(record.id)/metadata.json")
-                try ProductionLibraryFiles.available(stagedURL,current:true)
-                let staged = try readRecord("staging/\(record.id)/metadata.json")
-                guard staged.sha256 == record.sha256, staged.revision.id == record.revision.parentID else { throw LibraryError.staleRevision }
-                let target = try directory(record.id,saved:true)
-                guard !FileManager.default.fileExists(atPath:target.path) else { continue }
-                var coordination:NSError?, failure:Error?
-                NSFileCoordinator().coordinate(writingItemAt:root,options:.forMerging,error:&coordination) { _ in
-                    do { guard !FileManager.default.fileExists(atPath:target.path) else { throw LibraryError.destinationExists }; try FileManager.default.moveItem(at:self.root.appendingPathComponent(prefix),to:target) }
-                    catch { failure = error }
-                }
-                if let coordination { throw coordination }; if let failure { throw failure }
-                if let productionFiles { _ = try productionFiles.read(target.appendingPathComponent("metadata.json")) }
-                result.append("Completed a verified interrupted approval for \(record.id.uuidString.prefix(8)); original bytes were preserved.")
-            } catch { result.append("Unpublished transaction retained: \(error.localizedDescription)") }
+                let prefix = "transactions/\(name)", record = try readRecord("transactions/\(name)/metadata.json")
+                _ = try publishApprovedTransaction(prefix,record:record)
+            } catch { notices.append("Approved local transaction retained for retry: \(name). \(error.localizedDescription)") }
         }
-        return result
+        return notices
     }
 }
 
@@ -1635,5 +1640,216 @@ extension LocalLibraryStore {
         // Only recover this device's interrupted processing, after its conflict is resolved.
         _ = try reloadSynchronizedChanges(adoptForWriting:true)
         try loadProductionRecords(recoverOwnedJobs:true)
+    }
+}
+
+// Production processing uses the same staging paths/implementation as the local library;
+// only path resolution differs. Synchronized authority contains approved packages/catalogs.
+private extension LocalLibraryStore {
+    func synchronizeLocalArtifact(_ url:URL) throws {
+        guard isLocalWork(url) else { return }
+        let handle = try FileHandle(forWritingTo:url); try handle.synchronize(); try handle.close()
+        try syncMigrationDirectory(url.deletingLastPathComponent())
+    }
+    func isLocalWork(_ url:URL) -> Bool {
+        guard let localWorkRoot else { return false }
+        return ProductionLibraryFiles.canonicalPath(url).hasPrefix(ProductionLibraryFiles.canonicalPath(localWorkRoot)+"/")
+    }
+    func verifyPublishedPackage(_ record:DocumentMetadata,prefix:String) throws {
+        guard record.status == .approved else { throw LibraryError.invalidState }
+        try DocumentPublication.verify(record,folder:safeURL(prefix),libraryID:libraryID)
+        if record.migration != nil { try verifyMigrationFiles(record,prefix:prefix) }
+    }
+    func resumeApprovedPublication(_ id:UUID,expectedRevision:UUID,fields:FilingMetadata) throws -> DocumentMetadata? {
+        for name in try entries("transactions") where UUID(uuidString:name) != nil {
+            let prefix = "transactions/\(name)"
+            guard let pending = try? readRecord("\(prefix)/metadata.json"), pending.id == id else { continue }
+            guard pending.revision.parentID == expectedRevision else { throw LibraryError.staleRevision }
+            // A previously approved transaction must finish before approving different edits.
+            var requested = fields; requested.filename = FilenamePolicy.sanitize(fields.filename,fileExtension:pending.sourceFormat)
+            let mapped = try bindTagFields(requested,create:false)
+            guard pending.approved == mapped else { throw LibraryStorageError.pending("A prior approved publication is retained. Retry its original approval or reopen to resume it before changing filing fields.") }
+            return try publishApprovedTransaction(prefix,record:pending)
+        }
+        return nil
+    }
+    func publishApprovedTransaction(_ prefix:String,record input:DocumentMetadata) throws -> DocumentMetadata {
+        guard let productionFiles else { throw LibraryError.invalidState }
+        var record = input
+        guard record.status == .approved, let approved = record.approved,
+              record.storedFilePath == approved.filename, approved.filename == FilenamePolicy.sanitize(approved.filename,fileExtension:record.sourceFormat) else { throw LibraryError.invalidState }
+        let staged = try readRecord("staging/\(record.id)/metadata.json")
+        guard staged.sha256 == record.sha256, staged.revision.id == record.revision.parentID else {
+            // An already verified identical package can be acknowledged without rewriting it.
+            let saved = try readRecord("documents/\(record.id)/metadata.json")
+            guard saved.revision.id == record.revision.id, saved.sha256 == record.sha256 else { throw LibraryError.staleRevision }
+            try verifyPublishedPackage(saved,prefix:"documents/\(record.id)"); records[record.id] = saved; return saved
+        }
+        let transaction = try safeURL(prefix)
+        _ = try verify(record,prefix:prefix)
+        if record.publication == nil {
+            // Final record omits device-only drafts/progress; those remain in retained local staging.
+            record.schemaVersion = 2; record.reviewDraft = nil; record.processingDiagnostic = nil; record.processingDeviceID = nil
+            let approval = transaction.appendingPathComponent("approval.json")
+            let approvalBytes = try MetadataCodec.encode(record)
+            if FileManager.default.fileExists(atPath:approval.path) {
+                guard try Data(contentsOf:approval) == approvalBytes else { throw LibraryError.integrityFailure }
+            } else { try approvalBytes.write(to:approval,options:.withoutOverwriting) }
+            let manifestURL = transaction.appendingPathComponent("publication.json")
+            let manifest:DocumentPublicationManifest, bytes:Data
+            if FileManager.default.fileExists(atPath:manifestURL.path) {
+                bytes = try Data(contentsOf:manifestURL); manifest = try JSONDecoder().decode(DocumentPublicationManifest.self,from:bytes)
+                guard manifest.files == (try DocumentPublication.inventory(transaction)), manifest.documentID == record.id, manifest.libraryID == libraryID else { throw LibraryError.integrityFailure }
+            } else {
+                manifest = .init(id:UUID(),libraryID:libraryID,documentID:record.id,files:try DocumentPublication.inventory(transaction))
+                bytes = try JSONEncoder().encode(manifest); try bytes.write(to:manifestURL,options:.withoutOverwriting)
+            }
+            record.publication = .init(id:manifest.id,sha256:ProductionLibraryFiles.hash(bytes))
+            try writeRecord(record,at:"\(prefix)/metadata.json")
+        }
+        try DocumentPublication.verify(record,folder:transaction,libraryID:libraryID)
+        // Retain schema-4 libraries on read. Explicit approval upgrades their writer gate;
+        // schema-2 document metadata also makes older binaries refuse partial new records.
+        let descriptor = try LibraryStorageService.descriptor(at:root)
+        if descriptor.schemaVersion < 5 {
+            try writeLibraryData(JSONEncoder().encode(LibraryDescriptor(schemaVersion:5,id:libraryID,notebooks:descriptor.notebooks,kind:storageKind)),to:root.appendingPathComponent("library.json"))
+        }
+        try productionFiles.checkConflicts()
+        try fault?(.beforePublication)
+        let destination = try directory(record.id,saved:true)
+        try FileManager.default.createDirectory(at:destination,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        if FileManager.default.fileExists(atPath:destination.appendingPathComponent("metadata.json").path) {
+            let existing = try readRecord("documents/\(record.id)/metadata.json")
+            guard existing.sha256 == record.sha256, existing.publication == record.publication else { throw LibraryError.destinationExists }
+            if existing.revision.id != record.revision.id {
+                try verifyPublishedPackage(existing,prefix:"documents/\(record.id)")
+                records[record.id] = existing
+                try MetadataCodec.encode(existing).write(to:transaction.appendingPathComponent("publication-complete.json"),options:.atomic)
+                return existing // a later approved edit is never replaced by this transaction
+            }
+        }
+        let files = try LibraryBackupService.files(in:transaction,requireCurrent:true).filter { $0.lastPathComponent != "publication-complete.json" }
+        var copied = 0
+        for source in files where source.lastPathComponent != "metadata.json" || source.deletingLastPathComponent() != transaction {
+            let relative = try ProductionLibraryFiles.relativePath(source,under:transaction)
+            let target = try ProductionLibraryFiles.safe(relative,under:destination)
+            try FileManager.default.createDirectory(at:target.deletingLastPathComponent(),withIntermediateDirectories:true)
+            var coordination:NSError?, failure:Error?
+            NSFileCoordinator().coordinate(writingItemAt:target,options:[],error:&coordination) { coordinated in
+                do {
+                    if FileManager.default.fileExists(atPath:coordinated.path) {
+                        try ProductionLibraryFiles.available(coordinated,current:true)
+                        guard try Self.checksum(of:coordinated) == Self.checksum(of:source) else { throw LibraryError.destinationExists }
+                    } else {
+                        let transfers = root.appendingPathComponent("publication-transfers/\(record.publication!.id)")
+                        try FileManager.default.createDirectory(at:transfers,withIntermediateDirectories:true)
+                        let partial = transfers.appendingPathComponent("\(UUID()).partial")
+                        try FileManager.default.copyItem(at:source,to:partial)
+                        let handle = try FileHandle(forWritingTo:partial); try handle.synchronize(); try handle.close()
+                        guard try Self.checksum(of:partial) == Self.checksum(of:source) else { throw LibraryError.integrityFailure }
+                        try FileManager.default.moveItem(at:partial,to:coordinated)
+                    }
+                    let handle = try FileHandle(forWritingTo:coordinated); try handle.synchronize(); try handle.close()
+                    guard try Self.checksum(of:coordinated) == Self.checksum(of:source) else { throw LibraryError.integrityFailure }
+                } catch { failure = error }
+            }
+            if let coordination { throw coordination }; if let failure { throw failure }
+            copied += 1; try fault?(.publicationFile(copied))
+        }
+        try DocumentPublication.verify(record,folder:destination,libraryID:libraryID)
+        let metadata = destination.appendingPathComponent("metadata.json"), data = try MetadataCodec.encode(record)
+        if FileManager.default.fileExists(atPath:metadata.path) {
+            guard try productionFiles.read(metadata) == data else { throw LibraryError.destinationExists }
+        } else { try productionFiles.write(data,to:metadata) } // one final metadata + receipt
+        try fault?(.afterPublication)
+        let saved = try readRecord("documents/\(record.id)/metadata.json")
+        guard saved.revision.id == record.revision.id, saved.publication == record.publication else { throw LibraryError.integrityFailure }
+        try verifyPublishedPackage(saved,prefix:"documents/\(record.id)"); _ = try verify(saved,prefix:"documents/\(record.id)")
+        records[record.id] = saved
+        try MetadataCodec.encode(saved).write(to:transaction.appendingPathComponent("publication-complete.json"),options:.atomic)
+        // Retain transaction, original, drafts and checkpoints. No repeated synchronized writes.
+        return saved
+    }
+    func reportLegacyPending() throws {
+        let legacy = root.appendingPathComponent("staging")
+        if (try? FileManager.default.contentsOfDirectory(atPath:legacy.path).contains(where:{ UUID(uuidString:$0) != nil })) == true {
+            warnings.append("Legacy synchronized Inbox packages are retained unchanged. New captures process locally. Use explicit legacy Inbox recovery before reanalyzing old pending documents; unresolved competing versions require review.")
+        }
+    }
+}
+
+private extension LocalLibraryStore {
+    func backupWithLocalWork(_ work:URL,to destination:URL,progress:@Sendable(String)->Void) throws -> URL {
+        let fm = FileManager.default, temporary = fm.temporaryDirectory.appendingPathComponent("DocVault-BackupSnapshot-\(UUID())")
+        defer { try? fm.removeItem(at:temporary) }
+        try fm.createDirectory(at:temporary,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        let before = try LibraryBackupService.inventory(root)
+        for file in before {
+            let from = try ProductionLibraryFiles.safe(file.path,under:root), to = try ProductionLibraryFiles.safe(file.path,under:temporary)
+            try fm.createDirectory(at:to.deletingLastPathComponent(),withIntermediateDirectories:true)
+            try fm.copyItem(at:from,to:to)
+            guard try Self.checksum(of:to) == file.sha256 else { throw LibraryError.integrityFailure }
+        }
+        guard try before == LibraryBackupService.inventory(root) else { throw LibraryError.staleRevision }
+        // Keep any legacy cloud staging separately; never replace it with this device's work.
+        for area in ["staging","transactions"] {
+            let old = temporary.appendingPathComponent(area)
+            if fm.fileExists(atPath:old.path) { try fm.moveItem(at:old,to:temporary.appendingPathComponent("legacy-\(area)")) }
+            let local = work.appendingPathComponent(area)
+            if fm.fileExists(atPath:local.path) { try fm.copyItem(at:local,to:old) }
+        }
+        return try LibraryBackupService.create(source:temporary,destination:destination,progress:progress)
+    }
+}
+public extension LocalLibraryStore {
+    /// Explicit read/copy only. The cloud source, versions, receipts and originals remain unchanged.
+    func copyLegacyInboxToLocal(_ id:UUID) throws {
+        try checkOpen(); guard let localWorkRoot, let productionFiles, records[id] == nil else { throw LibraryError.invalidState }
+        let source = try ProductionLibraryFiles.safe("staging/\(id)",under:root), metadata = source.appendingPathComponent("metadata.json")
+        let bytes:Data
+        do { bytes = try ProductionLibraryFiles.coordinatedRead(metadata) }
+        catch {
+            // A stale ancestor can be copied safely without resolving its cloud conflict flag.
+            let proof = try productionFiles.reviewMetadataConflict(id)
+            bytes = try Data(contentsOf:metadata)
+            guard ProductionLibraryFiles.hash(bytes) == proof.currentSHA256 else { throw LibraryError.staleRevision }
+        }
+        var record = try MetadataCodec.decode(bytes)
+        guard record.id == id, record.status != .approved else { throw LibraryError.invalidState }
+        let temporary = localWorkRoot.appendingPathComponent("legacy-recovery/\(UUID())")
+        try FileManager.default.createDirectory(at:temporary,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        for file in try LibraryBackupService.files(in:source,requireCurrent:false) {
+            let path = try ProductionLibraryFiles.relativePath(file,under:source), target = try ProductionLibraryFiles.safe(path,under:temporary)
+            try FileManager.default.createDirectory(at:target.deletingLastPathComponent(),withIntermediateDirectories:true)
+            if path == "metadata.json" { try bytes.write(to:target,options:.withoutOverwriting) }
+            else {
+                try ProductionLibraryFiles.available(file,current:false)
+                try FileManager.default.copyItem(at:file,to:target)
+                guard try Self.checksum(of:target) == Self.checksum(of:file) else { throw LibraryError.integrityFailure }
+            }
+        }
+        guard try Data(contentsOf:metadata) == bytes else { throw LibraryError.staleRevision }
+        let original = try ProductionLibraryFiles.safe(record.storedFilePath,under:temporary)
+        guard try Self.checksum(of:original) == record.sha256, Int64(try original.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? -1) == record.fileSize else { throw LibraryError.integrityFailure }
+        if let path = record.extractedTextPath { guard try Self.checksum(of:ProductionLibraryFiles.safe(path,under:temporary)) == record.extractedTextSHA256 else { throw LibraryError.integrityFailure } }
+        if let path = record.analysisPath { guard try Self.checksum(of:ProductionLibraryFiles.safe(path,under:temporary)) == record.analysisSHA256 else { throw LibraryError.integrityFailure } }
+        try bytes.write(to:temporary.appendingPathComponent("legacy-metadata.json"),options:.withoutOverwriting)
+        if record.status == .processing || record.status == .pendingImport {
+            record.status = .readyForAnalysis; record.extractionSummary = record.extractionSummary?.replacingStatus(.partial)
+        }
+        record.processingDeviceID = nil; record.recordRevision()
+        try MetadataCodec.encode(record).write(to:temporary.appendingPathComponent("metadata.json"),options:.atomic)
+        for file in try LibraryBackupService.files(in:temporary,requireCurrent:true) { let handle = try FileHandle(forWritingTo:file); try handle.synchronize(); try handle.close() }
+        let target = try safeURL("staging/\(id)")
+        guard !FileManager.default.fileExists(atPath:target.path) else { throw LibraryError.destinationExists }
+        try FileManager.default.moveItem(at:temporary,to:target)
+        records[id] = record
+    }
+    func createLocalExtractionCopy(_ id:UUID) throws -> DocumentMetadata {
+        let saved = try document(id)
+        guard storageKind.isProduction, saved.status == .approved, saved.sourceFormat == "pdf" else { throw LibraryError.invalidState }
+        let copy = try importPDF(from:documentURL(id),importSource:"saved-document-working-copy:\(id)",retainDuplicate:true)
+        if let fields = saved.approved { try saveDraft(copy.id,draft:fields) }
+        return try document(copy.id)
     }
 }

@@ -264,3 +264,5 @@ Support explicit user-selected private/shared production libraries, persisted sc
 ## Version 1 Package 3 — release candidate
 
 The existing migration wizard may target the active production library only after explicit destination selection and final mapping confirmation. Preserve source archives, immutable originals, reconciliation and restart checkpoints; no personal migration is performed by development. Release version 1.0.0 preserves bundle identity/entitlements/icon and installs independently of Xcode. Debug defaults/preferences and production access are isolated. Setup/update procedure: [Version1Setup.md](Version1Setup.md). Final acceptance and v1.0.0 tag remain gated.
+
+Version 1 storage correction: production processing/drafts/checkpoints remain device-local; only explicit approval publishes verified complete packages to shared iCloud authority. Preserve local replay state, completeness-gated receiving views, approved-edit conflict checks and staging-aware backups. See ProductionStorage.md; legacy pending data requires explicit non-destructive local copy.

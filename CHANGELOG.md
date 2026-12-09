@@ -1,5 +1,12 @@
 # Changelog
 
+## Local processing and approval-only iCloud publication
+
+- Keep production captures, drafts and OCR/AI checkpoints in durable device-local staging; preserve iCloud/shared authority for approved documents.
+- Publish immutable payloads with checksum completeness manifests and final metadata; retain local sources/transactions for verified, idempotent recovery. Gate receiving-device visibility on complete verified content.
+- Include this device’s staging in backups; provide explicit legacy Inbox copy recovery without changing the cloud source. New approvals use library schema 5 and metadata schema 2; older records remain readable.
+- Three focused deterministic integrity tests passed; no AI/OCR, personal-library access or full regressions.
+
 ## Production metadata ancestor-conflict recovery
 
 - Add explicit review/confirmation for resolving iCloud metadata conflict versions only when exact payload hashes and revision identities prove they are strictly older ancestors in an unbranched receipt chain.

@@ -117,7 +117,7 @@ public struct RevisionInformation: Codable, Equatable, Sendable {
 }
 
 public struct DocumentMetadata: Identifiable, Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
     public var schemaVersion: Int = currentSchemaVersion
     public let id: UUID
     public let originalFilename: String
@@ -148,6 +148,7 @@ public struct DocumentMetadata: Identifiable, Codable, Equatable, Sendable {
     public var failureCode: String?
     public var aiTagCatalogRevision: UUID?
     public var aiInstructions: AIInstructionProvenance?
+    public var publication: DocumentPublicationReference?
     public var processingDeviceID: UUID?
     public var processingDiagnostic: ProcessingDiagnostic?
     public var note: NoteContentReference?
@@ -177,7 +178,7 @@ public enum MetadataCodingError: Error, Equatable { case unsupportedSchema(Int),
 
 public enum MetadataCodec {
     public static func encode(_ metadata: DocumentMetadata) throws -> Data {
-        guard metadata.schemaVersion == DocumentMetadata.currentSchemaVersion else { throw MetadataCodingError.unsupportedSchema(metadata.schemaVersion) }
+        guard [1,2].contains(metadata.schemaVersion), metadata.publication == nil || metadata.schemaVersion == 2 else { throw MetadataCodingError.unsupportedSchema(metadata.schemaVersion) }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]; encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(metadata)
     }
@@ -185,7 +186,7 @@ public enum MetadataCodec {
         struct Header: Decodable { let schemaVersion: Int }
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
         let version = try decoder.decode(Header.self, from: data).schemaVersion
-        guard version == DocumentMetadata.currentSchemaVersion else { throw MetadataCodingError.unsupportedSchema(version) }
+        guard [1,2].contains(version) else { throw MetadataCodingError.unsupportedSchema(version) }
         let value = try decoder.decode(DocumentMetadata.self, from: data)
         guard value.fileSize >= 0, value.sha256.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil,
               value.revision.number > 0, value.revision.number < Int.max, (value.sourceFormat == "pdf" || (value.sourceFormat == "enml" && value.migration?.schemaVersion == 1) || (value.sourceFormat == "txt" && value.note?.schemaVersion == 1)) else { throw MetadataCodingError.invalidRecord }

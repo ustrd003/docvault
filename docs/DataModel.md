@@ -164,3 +164,7 @@ Schema-4 `library.json` retains UUID and adds storage kind; legacy test descript
 ### Version 1 release candidate migration
 
 Production migration retains schema-4 descriptors rather than downgrading them to legacy schema 3. Production wizard/checkpoint JSON may contain `_storageRevision`, a unique publication UUID ignored by existing decoders, ensuring repeated operational states remain distinct in immutable revision chains. Existing note/export/attachment and plan schemas remain unchanged. Authorization is session-local and destination-UUID-bound, never inferred from imported paths or persisted source content.
+
+### Local staging and approved publication
+
+Metadata schema 2 adds optional publication UUID/manifest SHA-256; schema-1 records remain readable/writable. Library schema 5 gates the approval-publication workflow; schema 4 is read without automatic upgrade. Immutable publication manifests list required payload paths, sizes and SHA-256 including an approval snapshot. Current metadata remains separately revisioned for approved edits. Local work is associated with destination UUID/root; backups include that device's staging and preserve legacy cloud staging separately. See ProductionStorage.md for visibility, compatibility and recovery semantics.

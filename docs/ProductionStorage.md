@@ -1,4 +1,18 @@
-# Production storage and backup — Package 2
+# Production storage and backup
+
+## Current Version 1 workflow — local processing, approval-only publication
+
+This section supersedes earlier synchronized-staging behavior below. Production Inbox originals, drafts, extraction/AI checkpoints and approval transactions use durable Application Support device state keyed by destination library UUID and selected root. SQLite stays local. Capture and processing reuse the local repository paths and do not write synchronized document metadata. Re-extracting a saved production PDF creates a separate local Inbox working copy, preserving the saved record/manual fields.
+
+Approval prepares a local immutable transaction, copies checksum-verified payloads through unique transfer files, and writes final metadata/receipt only after destination verification. A publication manifest gates receiving-device visibility even if iCloud delivers metadata first; later payload arrival triggers revalidation. Successful saving means the coordinated local iCloud copy was verified, not proof that another device has downloaded it. Local originals/drafts/transactions remain retained. Interrupted approved transactions resume idempotently on reopen, without another AI request; mismatched existing destination bytes are never overwritten. Subsequent approved edits and notebook/tag changes retain existing coordinated revision/conflict protection.
+
+The first new publication upgrades the library descriptor to schema 5; published records use schema 2 to make old binaries refuse new records even during out-of-order synchronization. Update every participating Mac before approving. Existing schema-4 libraries and schema-1 records remain readable; opening does not automatically upgrade or repair them. Do not move the selected library while pending work exists; work remains retained in its original device-state namespace.
+
+Legacy synchronized Inbox packages remain untouched. In Library Settings enter a full document UUID and choose **Copy Legacy Inbox to Local Staging**. It verifies a local snapshot and preserves source metadata, drafts and checkpoints; cloud conflict status is unchanged. Only proven ancestor conflicts may be copied; competing/unproven versions are refused. Existing synchronized transactions are retained and not automatically republished. Backups include saved authority and this device's local staging/transactions, retaining any legacy cloud staging separately. Restoring into a separate library does not automatically upload pending work: use the explicit legacy-copy action to resume it locally. Other devices' unpublished work must be backed up on those devices.
+
+Manual retest: import a fresh synthetic PDF into the selected production library; run Deep and review locally, then Approve. Confirm saved content after restart and on the other updated Mac. For old pending work, explicitly copy the UUID locally first; do not re-run conflict resolution just to process the local copy. Three focused deterministic integrity tests and the Release build passed; installation/signature/executable verification passed. Actual iCloud/shared Apple-ID behavior and native UI remain manual acceptance; no production library is touched by development.
+
+## Historical implementation and prior corrections
 
 Library Settings creates or opens an explicitly selected private/shared production folder, persists security-scoped access, and labels production/test/demonstration workspaces. Choose an iCloud Drive folder in Finder; sharing and invitations (including separate Apple IDs) are managed by macOS. A private label does not revoke folder sharing. Default launch remains the local test library until a production library is selected. An unavailable remembered library reports an error rather than silently opening another library.
 

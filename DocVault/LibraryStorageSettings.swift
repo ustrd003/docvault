@@ -38,6 +38,11 @@ struct LibraryStorageSettings: View {
                     } catch { model.storageMessage = error.localizedDescription }
                 }
             }.disabled(!model.libraryKind.isProduction || model.busy || model.storageBusy)
+            Button("Copy Legacy Inbox to Local Staging") {
+                if let id = UUID(uuidString:conflictID.trimmingCharacters(in:.whitespacesAndNewlines)) { Task { await model.copyLegacyInboxToLocal(id) } }
+                else { model.storageMessage = "Enter the complete legacy document UUID first." }
+            }.disabled(!model.libraryKind.isProduction || model.busy || model.storageBusy)
+            Text("Copying preserves the cloud source and its conflict status. Unproven competing versions are refused.").font(.caption)
             Text("Read-only review refuses competing or unproven revisions. Resolution requires confirmation and retains every version and draft.").font(.caption)
         }.confirmationDialog("Resolve only verified older ancestor versions?",isPresented:$confirmRecovery,titleVisibility:.visible) {
             Button("Preserve Versions and Resolve Ancestors") { if let recoveryPlan { Task { await model.resolveMetadataAncestors(recoveryPlan) } } }

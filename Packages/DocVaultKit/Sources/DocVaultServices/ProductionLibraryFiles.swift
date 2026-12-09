@@ -83,7 +83,7 @@ final class ProductionLibraryFiles {
     private func relative(_ url:URL) throws -> String { try Self.relativePath(url,under:root) }
     private func metadataFiles() throws -> [URL] {
         let all = try LibraryBackupService.files(in:root,requireCurrent:false)
-        return try all.filter { url in let path = try relative(url); return url.lastPathComponent == "metadata.json" || ["library.json","notebooks.json","tags.json","tag-operation.json"].contains(path) }
+        return try all.filter { url in let path = try relative(url); return ((!path.hasPrefix("staging/") && !path.hasPrefix("transactions/")) && url.lastPathComponent == "metadata.json") || ["library.json","notebooks.json","tags.json","tag-operation.json"].contains(path) }
     }
     func fingerprint() throws -> String {
         let urls = try LibraryBackupService.files(in:root,requireCurrent:false)

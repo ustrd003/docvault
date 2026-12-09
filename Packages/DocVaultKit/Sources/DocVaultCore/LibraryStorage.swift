@@ -22,3 +22,17 @@ public struct LibraryBackupManifest: Codable, Sendable {
     public let id:UUID, libraryID:UUID, createdAt:Date, files:[LibraryBackupFile]
     public init(id:UUID = UUID(),libraryID:UUID,createdAt:Date = Date(),files:[LibraryBackupFile]) { self.id = id; self.libraryID = libraryID; self.createdAt = createdAt; self.files = files }
 }
+
+public struct DocumentPublicationReference: Codable, Equatable, Sendable {
+    public let id: UUID
+    public let sha256: String
+    public init(id:UUID,sha256:String) { self.id = id; self.sha256 = sha256 }
+}
+public struct DocumentPublicationManifest: Codable, Sendable {
+    public var schemaVersion = 1
+    public let id: UUID
+    public let libraryID: UUID
+    public let documentID: UUID
+    public let files: [LibraryBackupFile]
+    public init(id:UUID,libraryID:UUID,documentID:UUID,files:[LibraryBackupFile]) { self.id = id; self.libraryID = libraryID; self.documentID = documentID; self.files = files }
+}

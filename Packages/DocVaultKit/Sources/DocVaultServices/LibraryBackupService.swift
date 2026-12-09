@@ -2,7 +2,7 @@ import Foundation
 import DocVaultCore
 
 public enum LibraryBackupService {
-    private static let omitted:Set<String> = ["cache","capture","maintenance",".writer.lock",".DS_Store"]
+    private static let omitted:Set<String> = ["cache","capture","maintenance",".writer.lock",".DS_Store","publication-transfers"]
     static func files(in root:URL,requireCurrent:Bool) throws -> [URL] {
         var enumerationFailure: Error?
         guard let enumerator = FileManager.default.enumerator(at:root,includingPropertiesForKeys:[.isDirectoryKey,.isSymbolicLinkKey],options:[],errorHandler:{ _,error in enumerationFailure = error; return false }) else { throw LibraryError.unsafePath }
@@ -26,7 +26,7 @@ public enum LibraryBackupService {
         if let enumerationFailure { throw enumerationFailure }
         return result.sorted { $0.path < $1.path }
     }
-    private static func inventory(_ root:URL) throws -> [LibraryBackupFile] {
+    static func inventory(_ root:URL) throws -> [LibraryBackupFile] {
         try files(in:root,requireCurrent:true).map { url in
             .init(path:try ProductionLibraryFiles.relativePath(url,under:root),sha256:try LocalLibraryStore.checksum(of:url),bytes:Int64(try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? -1))
         }
@@ -111,7 +111,7 @@ public enum LibraryBackupService {
             try data.write(to:url,options:.atomic)
         }
         let old = try LibraryStorageService.descriptor(at:staging)
-        let descriptor = LibraryDescriptor(id:newIdentity ? UUID() : old.id,notebooks:old.notebooks,kind:kind)
+        let descriptor = LibraryDescriptor(schemaVersion:max(4,old.schemaVersion),id:newIdentity ? UUID() : old.id,notebooks:old.notebooks,kind:kind)
         try JSONEncoder().encode(descriptor).write(to:staging.appendingPathComponent("library.json"),options:.atomic)
         // Restored packages keep document IDs/history; only an explicitly requested transfer gets a new library identity.
         try fm.moveItem(at:staging,to:target); return target
@@ -126,6 +126,7 @@ public enum LibraryBackupService {
         for file in files where file.path.hasSuffix("/metadata.json") && (file.path.hasPrefix("documents/") || file.path.hasPrefix("staging/") || file.path.hasPrefix("transactions/")) {
             let record = try MetadataCodec.decode(Data(contentsOf:ProductionLibraryFiles.safe(file.path,under:root)))
             let prefix = String(file.path.dropLast("metadata.json".count))
+            if record.publication != nil { try DocumentPublication.verify(record,folder:ProductionLibraryFiles.safe(String(prefix.dropLast()),under:root),libraryID:LibraryStorageService.descriptor(at:root).id) }
             guard (file.path.hasPrefix("transactions/") || file.path.split(separator:"/").dropFirst().first.map(String.init) == record.id.uuidString),
                   let original = byPath[prefix+record.storedFilePath], original.sha256 == record.sha256, original.bytes == record.fileSize else { throw LibraryError.integrityFailure }
             if let path = record.extractedTextPath { guard byPath[prefix+path]?.sha256 == record.extractedTextSHA256 else { throw LibraryError.integrityFailure } }
@@ -151,7 +152,7 @@ public enum LibraryStorageService {
             throw LibraryStorageError.pending("Library marker is missing or not downloaded. Select an existing DocVault library or retry synchronization.")
         }
         let descriptor = try JSONDecoder().decode(LibraryDescriptor.self,from:ProductionLibraryFiles.coordinatedRead(url))
-        guard ([1,2,3].contains(descriptor.schemaVersion) && descriptor.purpose == "local-test-library") || (descriptor.schemaVersion == 4 && descriptor.purpose == "production-library" && descriptor.kind?.isProduction == true) else { throw LibraryError.unsupportedLibrary }
+        guard ([1,2,3].contains(descriptor.schemaVersion) && descriptor.purpose == "local-test-library") || ([4,5].contains(descriptor.schemaVersion) && descriptor.purpose == "production-library" && descriptor.kind?.isProduction == true) else { throw LibraryError.unsupportedLibrary }
         return descriptor
     }
     public static func create(at root:URL,kind:LibraryStorageKind) throws {

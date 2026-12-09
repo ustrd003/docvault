@@ -57,3 +57,5 @@ Package 1 is accepted for development. Package 2 implements production library s
 ## Version 1 release candidate — Package 3
 
 Packages 1 and 2 are accepted for development. Package 3 enables confirmed production migration and prepares standalone 1.0.0 installation. `v1.0.0-rc.1` preserves this baseline; final `v1.0.0` waits for manual acceptance. Stop here, with no personal migration. Setup and deferred Version 2 backlog: [Version1Setup.md](Version1Setup.md). Earlier milestone gates are historical; live iCloud/Apple-ID/NAS and prior incomplete UI/accessibility acceptance remain outstanding.
+
+Version 1 release remains in manual acceptance with local-processing/approval-only iCloud publication correction. Pending cloud data is preserved, not automatically migrated. No Version 2 begins; current resume state is DevelopmentCheckpoint.md.

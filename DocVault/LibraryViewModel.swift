@@ -225,7 +225,12 @@ final class LibraryViewModel: ObservableObject {
     func extract() async { await runProcessing(extractOnly: true, allowPartialAnalysis: false) }
     func cancelProcessing() { cancellationRequested = true; extractionCancellation?.cancel(); processingTask?.cancel() }
     private func runProcessing(extractOnly: Bool, allowPartialAnalysis: Bool) async {
-        guard let store, let id = selectedID, !busy, selected?.migration == nil else { return }
+        guard let store, let selectedID, !busy, selected?.migration == nil else { return }
+        let id:UUID
+        if libraryKind.isProduction, extractOnly, selected?.status == .approved {
+            do { id = try await store.createLocalExtractionCopy(selectedID).id; try await refresh(); await select(id) }
+            catch { show(error); return }
+        } else { id = selectedID }
         draftChanged()
         busy = true; cancellationRequested = false; errorMessage = nil; processingID = id; extractionProgress = nil; analysisProgress = nil
         let cancellation = ExtractionCancellation(); extractionCancellation = cancellation
@@ -551,5 +556,14 @@ extension LibraryViewModel {
             try await store.resolveMetadataAncestors(plan); try await refresh()
             storageMessage = "Verified older conflict versions resolved and retained, including private recovery copies. Originals and drafts preserved. Retry analysis explicitly."
         } catch { storageMessage = error.localizedDescription }
+    }
+}
+
+extension LibraryViewModel {
+    func copyLegacyInboxToLocal(_ id:UUID) async {
+        guard let store, !busy, !storageBusy else { return }
+        storageBusy = true; defer { storageBusy = false }
+        do { try await store.copyLegacyInboxToLocal(id); try await refresh(); storageMessage = "Verified legacy Inbox copy recovered locally. Cloud source remains unchanged. Select the recovered document and retry explicitly." }
+        catch { storageMessage = error.localizedDescription }
     }
 }
