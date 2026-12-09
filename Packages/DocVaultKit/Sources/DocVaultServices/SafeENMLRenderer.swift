@@ -20,21 +20,26 @@ public enum SafeENMLRenderer {
         parser.shouldProcessNamespaces = true; parser.shouldResolveExternalEntities = false; parser.externalEntityResolvingPolicy = .never; parser.delegate = delegate
         guard parser.parse(), delegate.root else { throw LibraryStorageError.invalid("ENML cannot be safely rendered. Plain Text and original attachments remain available.") }
         let csp = "default-src 'none'; script-src 'none'; connect-src 'none'; img-src docvault-note:; style-src 'unsafe-inline'; font-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'"
-        let html = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(csp)\"><style>html{color-scheme:light}body{margin:12px;font:15px -apple-system,BlinkMacSystemFont,sans-serif;color:#222;background:white;overflow-wrap:break-word}img{max-width:100%;height:auto}table{max-width:100%}p{margin:.45em 0}h1,h2,h3,h4,h5,h6{margin:.6em 0 .25em} .attachment-placeholder{display:inline-block;border:1px solid #888;padding:3px;color:#444}</style></head><body>" + delegate.output + "</body></html>"
+        let html = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(csp)\"><style>html{color-scheme:light}body{margin:12px;font:15px -apple-system,BlinkMacSystemFont,sans-serif;color:#222;background:white;overflow-wrap:break-word}img{max-width:100%;height:auto}ul,ol{padding-inline-start:1.75em;list-style-position:outside;margin-block:.5em}li{padding-inline-start:.15em}hr{max-width:100%;box-sizing:border-box}table{max-width:100%}p{margin:.45em 0}h1,h2,h3,h4,h5,h6{margin:.6em 0 .25em} .attachment-placeholder{display:inline-block;border:1px solid #888;padding:3px;color:#444}</style></head><body>" + delegate.output + "</body></html>"
         return .init(html:html,images:delegate.assets,warnings:delegate.warnings.sorted())
     }
     static func escaped(_ value:String) -> String { value.replacingOccurrences(of:"&",with:"&amp;").replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:">",with:"&gt;").replacingOccurrences(of:"\"",with:"&quot;").replacingOccurrences(of:"'",with:"&#39;") }
     static func safeStyle(_ source:String) -> String {
         guard source.count <= 8192 else { return "" }
-        let allowed:Set<String> = ["font","font-family","font-size","font-weight","font-style","font-variant","line-height","letter-spacing","word-spacing","text-align","text-decoration","text-transform","text-indent","white-space","vertical-align","color","background-color","background","border","border-top","border-bottom","border-left","border-right","border-width","border-style","border-color","border-collapse","border-spacing","border-radius","padding","padding-top","padding-bottom","padding-left","padding-right","margin","margin-top","margin-bottom","margin-left","margin-right","width","height","min-width","max-width","min-height","max-height","table-layout","display","float","clear","column-count","column-width","column-gap","column-rule","columns","break-inside","box-sizing","overflow-wrap","word-break","list-style-type","list-style-position","opacity","flex","flex-direction","flex-wrap","justify-content","align-items","gap","grid-template-columns","grid-template-rows","grid-column","grid-row"]
+        let allowed:Set<String> = ["font","font-family","font-size","font-weight","font-style","font-variant","line-height","letter-spacing","word-spacing","text-align","text-decoration","text-transform","text-indent","white-space","vertical-align","color","background-color","background","border","border-top","border-bottom","border-left","border-right","border-width","border-style","border-color","border-collapse","border-spacing","border-radius","padding","padding-top","padding-bottom","padding-left","padding-right","margin","margin-top","margin-bottom","margin-left","margin-right","width","height","min-width","max-width","min-height","max-height","table-layout","display","float","clear","column-count","column-width","column-gap","column-rule","columns","break-inside","box-sizing","overflow-wrap","word-break","list-style","list-style-type","list-style-position","padding-inline-start","padding-inline-end","padding-block-start","padding-block-end","margin-inline-start","margin-inline-end","margin-block-start","margin-block-end","border-top-width","border-bottom-width","border-left-width","border-right-width","border-top-style","border-bottom-style","border-left-style","border-right-style","border-top-color","border-bottom-color","border-left-color","border-right-color","border-top-left-radius","border-top-right-radius","border-bottom-left-radius","border-bottom-right-radius","box-shadow","opacity","flex","flex-direction","flex-wrap","justify-content","align-items","gap","grid-template-columns","grid-template-rows","grid-column","grid-row"]
         let functions = try! NSRegularExpression(pattern:"([A-Za-z-]+)\\s*\\(")
         return source.split(separator:";").compactMap { declaration -> String? in
             let parts = declaration.split(separator:":",maxSplits:1).map { $0.trimmingCharacters(in:.whitespacesAndNewlines) }
-            guard parts.count == 2, allowed.contains(parts[0].lowercased()), !parts[1].isEmpty,
-                  parts[1].range(of:"^[A-Za-z0-9\\s#.,%()'\"/+:_-]+$",options:.regularExpression) != nil else { return nil }
-            let value = parts[1], ns = value as NSString
+            guard parts.count == 2 else { return nil }
+            let aliases = ["-webkit-box-shadow":"box-shadow","-webkit-border-radius":"border-radius"]
+            let property = aliases[parts[0].lowercased()] ?? parts[0].lowercased()
+            let priority = parts[1].range(of:"\\s*!\\s*important\\s*$",options:[.regularExpression,.caseInsensitive])
+            let value = priority.map { String(parts[1][..<($0.lowerBound)]).trimmingCharacters(in:.whitespacesAndNewlines) } ?? parts[1]
+            guard allowed.contains(property), !value.isEmpty,
+                  value.range(of:"^[A-Za-z0-9\\s#.,%()'\"/+:_-]+$",options:.regularExpression) != nil else { return nil }
+            let ns = value as NSString
             guard functions.matches(in:value,range:NSRange(location:0,length:ns.length)).allSatisfy({ ["rgb","rgba","hsl","hsla","calc","min","max","clamp","repeat"].contains(ns.substring(with:$0.range(at:1)).lowercased()) }) else { return nil }
-            return parts[0].lowercased()+":"+value
+            return property+":"+value+(priority == nil ? "" : " !important")
         }.joined(separator:";")
     }
 }
@@ -43,6 +48,7 @@ private final class HTMLMarkup:NSObject,XMLParserDelegate {
     let images:[String:Data]
     private var stack:[String] = [], blocked = 0, nodes = 0, tokens:[String:String] = [:]
     private var decodedPixels = 0
+    private var dimensions:[String:(Int,Int)] = [:]
     private let allowed:Set<String> = ["div","span","p","br","hr","h1","h2","h3","h4","h5","h6","b","strong","i","em","u","s","strike","del","ins","sub","sup","small","big","font","blockquote","pre","code","ul","ol","li","dl","dt","dd","table","thead","tbody","tfoot","tr","td","th","caption","colgroup","col","center","a"]
     private let dangerous:Set<String> = ["script","style","iframe","frame","frameset","object","embed","svg","math","form","input","button","select","textarea","link","meta","base","audio","video","source","canvas","applet","template","en-crypt"]
     init(images:[String:Data]) { self.images = images }
@@ -60,7 +66,12 @@ private final class HTMLMarkup:NSObject,XMLParserDelegate {
         guard let destination = CGImageDestinationCreateWithData(png,UTType.png.identifier as CFString,1,nil) else { return nil }
         CGImageDestinationAddImage(destination,image,nil)
         guard CGImageDestinationFinalize(destination), png.length <= 64_000_000 else { return nil }
-        let token = UUID().uuidString.lowercased(); assets[token] = png as Data; tokens[hash] = token; return token
+        let properties = CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any] ?? [:]
+        var width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? image.width
+        var height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? image.height
+        if let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue, [5,6,7,8].contains(orientation) { swap(&width,&height) }
+        let token = UUID().uuidString.lowercased(); assets[token] = png as Data; tokens[hash] = token
+        dimensions[token] = (max(1,width),max(1,height)); return token
     }
     func parser(_ parser:XMLParser,didStartElement name:String,namespaceURI:String?,qualifiedName:String?,attributes:[String:String]) {
         nodes += 1; if nodes > 50_000 { parser.abortParsing(); return }
@@ -77,12 +88,46 @@ private final class HTMLMarkup:NSObject,XMLParserDelegate {
         if tag == "en-media" || tag == "img" {
             let hash = (attributes["hash"] ?? "").lowercased()
             if tag == "en-media", let token = image(hash) {
-                emitted = "img"; output += "<img src=\"docvault-note://resource/\(token)\" alt=\"Embedded note image\"" + safeAttributes(attributes,tag:"img") + ">"
+                emitted = "img"; output += "<img src=\"docvault-note://resource/\(token)\" alt=\"Embedded note image\"" + safeAttributes(imageLayout(attributes,token:token),tag:"img") + ">"
             } else { output += "<span class=\"attachment-placeholder\">[Attachment or unavailable image — use Original Attachments]</span>"; warnings.insert("External, missing, ambiguous or unsupported images are placeholders; no resources are fetched.") }
         } else if tag == "en-todo" { output += attributes["checked"] == "true" ? "☑ " : "☐ " }
         else if allowed.contains(mapped) { emitted = mapped; output += "<\(mapped)" + safeAttributes(attributes,tag:mapped) + ">" }
         else { warnings.insert("Unsupported ENML elements/attributes were omitted while retaining readable content.") }
         stack.append(["br","hr","col","img"].contains(emitted) ? "" : emitted)
+    }
+    /// ENML display dimensions are hints; fixed heights must not stretch a verified image
+    /// when its width is reduced by the preview pane. No source bytes are changed.
+    private func imageLayout(_ attributes:[String:String],token:String) -> [String:String] {
+        var result = attributes
+        guard let (width,height) = dimensions[token] else { return result }
+        let style = SafeENMLRenderer.safeStyle(attributes["style"] ?? "")
+        var declarations:[String:String] = [:]
+        for item in style.split(separator:";") {
+            let pair = item.split(separator:":",maxSplits:1)
+            if pair.count == 2 { declarations[String(pair[0])] = String(pair[1]).replacingOccurrences(of:" !important",with:"") }
+        }
+        func length(_ value:String?) -> String? {
+            guard let value, value.range(of:"^[0-9]+(?:[.][0-9]+)?(?:px|%|em|rem)?$",options:.regularExpression) != nil else { return nil }
+            return Double(value) == nil ? value : value+"px"
+        }
+        var preferred = declarations["width"]
+        if preferred == nil || preferred == "auto" {
+            preferred = length(attributes["width"])
+            if preferred == nil {
+                let explicitHeight = declarations["height"] ?? attributes["height"] ?? ""
+                let numeric = explicitHeight.replacingOccurrences(of:"px",with:"")
+                if let requested = Double(numeric), requested > 0 { preferred = String(requested * Double(width) / Double(height))+"px" }
+                else { preferred = "\(width)px" }
+            }
+        }
+        let cap = length(declarations["max-width"]).map { "min(100%,\($0))" } ?? "100%"
+        let rest = style.split(separator:";").filter { item in
+            let key = String(item.split(separator:":",maxSplits:1)[0])
+            return !["width","height","min-width","max-width","min-height","max-height"].contains(key)
+        }.joined(separator:";")
+        result["style"] = rest+";width:\(preferred!);max-width:\(cap) !important;min-width:0 !important;height:auto !important;min-height:0 !important;max-height:none !important"
+        result["width"] = String(width); result["height"] = String(height)
+        return result
     }
     private func safeAttributes(_ values:[String:String],tag:String) -> String {
         var result = ""
@@ -91,6 +136,7 @@ private final class HTMLMarkup:NSObject,XMLParserDelegate {
         for key in numeric.sorted() {
             if let value = values[key], value.count <= 7, value.range(of:"^[0-9]{1,5}%?$",options:.regularExpression) != nil { result += " \(key)=\"\(value)\"" }
         }
+        if tag == "hr", values["noshade"] != nil { result += " noshade" }
         for key in ["align","valign","bgcolor","color","face","type"] {
             if let value = values[key], value.count <= 200, value.range(of:"^[A-Za-z0-9 #,.'_-]+$",options:.regularExpression) != nil { result += " \(key)=\"\(SafeENMLRenderer.escaped(value))\"" }
         }

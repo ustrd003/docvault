@@ -1,5 +1,11 @@
 # Changelog
 
+## Original Formatting layout refinement
+
+- Preserve safe list-style shorthand/priority and logical indentation; add marker spacing defaults while respecting source none/inside/outside settings.
+- Keep verified image proportions during responsive scaling, honoring width and height-only sizing where practical. Preserve additional safe border variants, rounded corners, shadows and divider attributes.
+- Extended the existing synthetic recipe and security tests; both passed, including actual WebKit normal/narrow layout checks. One Release build and verified installation passed. No production data, AI/OCR or full regressions.
+
 ## Installer rollback and application registration
 
 - Keep only the canonical app in Applications; store one verified previous app as a ZIP outside Applications, stage replacements privately and preserve rollback on installation failure.
