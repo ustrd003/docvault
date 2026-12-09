@@ -13,6 +13,14 @@ final class ProductionLibraryFiles {
     private let device:UUID
     var deviceIdentifier:UUID { device }
     private var known:[String:String] = [:]
+    var failNextPublication = false
+    func hasExternalMetadataChanges() throws -> Bool {
+        for url in try metadataFiles() {
+            let path = try relative(url), data = try Self.coordinatedRead(url)
+            if known[path] != Self.hash(data) { return true }
+        }
+        return false
+    }
     private var journalCache:[String:LibraryRevisionCopy] = [:]
     init(root:URL,localState:URL) throws {
         self.root = root; self.localState = localState
@@ -143,8 +151,23 @@ final class ProductionLibraryFiles {
                 let revision = LibraryRevisionCopy(id:UUID(),device:device,path:logicalPath ?? path,parent:logicalPath.map { known[$0] ?? "missing" } ?? actual,sha256:hash,data:data)
                 let folder = try Self.safe("revisions",under:root)
                 try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-                try JSONEncoder().encode(revision).write(to:folder.appendingPathComponent("\(revision.id).json"),options:.withoutOverwriting)
-                try data.write(to:target,options:.atomic)
+                let receipt = folder.appendingPathComponent("\(revision.id).json")
+                try JSONEncoder().encode(revision).write(to:receipt,options:.withoutOverwriting)
+                do {
+                    if failNextPublication { failNextPublication = false; throw CocoaError(.fileWriteNoPermission) }
+                    try data.write(to:target,options:.atomic)
+                } catch {
+                    // A rejected write is not a committed branch. Retain its receipt privately,
+                    // then withdraw only our own unpublished proposal while coordination is held.
+                    let current = FileManager.default.fileExists(atPath:target.path) ? try Self.hash(Data(contentsOf:target)) : "missing"
+                    if current == actual {
+                        let rejected = localState.appendingPathComponent("failed-publications")
+                        try FileManager.default.createDirectory(at:rejected,withIntermediateDirectories:true)
+                        try FileManager.default.copyItem(at:receipt,to:rejected.appendingPathComponent(receipt.lastPathComponent))
+                        try FileManager.default.removeItem(at:receipt)
+                    }
+                    throw error
+                }
                 let handle = try FileHandle(forWritingTo:target); try handle.synchronize(); try handle.close()
                 known[path] = hash
             } catch { failure = error }

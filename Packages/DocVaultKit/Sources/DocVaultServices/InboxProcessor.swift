@@ -92,7 +92,7 @@ public struct InboxProcessor: Sendable {
             try await store.finishProcessing(id, report: report, token: writer.token)
         } catch {
             let reason = error is AIConfigurationError ? "AI configuration or prompt capacity validation failed; safeguards were not bypassed." : error is AnalysisError ? "AI context planning or structured-output validation failed; inspect analysis diagnostics." : error is PDFExtractionError ? "PDF extraction could not complete; inspect page/configuration diagnostics." : "Processing failed during extraction or an on-device model request; original retained."
-            try? await writer.note(.init(state:cancellation.isCancelled ? "cancelled" : "failed",reason:reason,extraction:try? await store.extractedText(id)))
+            try? await writer.note(.init(state:cancellation.isCancelled ? "cancelled" : "failed",reason:reason + " Error code: \((error as NSError).domain)/\((error as NSError).code).",extraction:try? await store.extractedText(id)))
             if cancellation.isCancelled { try? await store.finishExtractionOnly(id, token: writer.token) }
             else { try? await store.failProcessing(id, code: "processing-failed", token: writer.token) }
             throw error

@@ -12,8 +12,9 @@ private actor PageStub: PageAnalysisProvider {
     nonisolated let analysisProviderID = "deterministic-page-test"
     var requests = 0
     let fail: Bool
+    let publicationFailureStore: LocalLibraryStore?
     let identifyAt: Int
-    init(fail: Bool = false, identifyAt: Int = 1) { self.fail = fail; self.identifyAt = identifyAt }
+    init(fail: Bool = false, identifyAt: Int = 1, publicationFailureStore:LocalLibraryStore? = nil) { self.fail = fail; self.identifyAt = identifyAt; self.publicationFailureStore = publicationFailureStore }
     func readiness() -> ModelReadiness { .init(isAvailable: true, message: "Test") }
     func runSyntheticDiagnostic() -> DiagnosticReport { .init(readiness: readiness(), outcome: "Test") }
     func analyze(_ input: DocumentAnalysisInput) -> DiagnosticReport { runSyntheticDiagnostic() }
@@ -21,6 +22,7 @@ private actor PageStub: PageAnalysisProvider {
     func countAnalysisPrompt(slices: [AnalysisSlice], pages: [SourceTextPage], mode: AnalysisMode) throws -> Int { try slices.reduce(20) { try $0 + $1.text(in: pages).count + 10 } }
     func analyzeChunk(slices: [AnalysisSlice], pages: [SourceTextPage], mode: AnalysisMode) async throws -> ChunkFindings {
         requests += 1
+        if let publicationFailureStore { await publicationFailureStore.failNextProductionPublicationForTesting() }
         if fail { throw AnalysisError.invalidOutput }
         let identified = slices.contains { $0.page == identifyAt }
         return .init(identified: identified, filename: identified ? "Fictional reference.pdf" : nil, documentType: "Manual", summary: "Fictional reference material.")
@@ -202,4 +204,56 @@ private func source(_ count: Int = 12) -> DocumentExtractionResult {
     var legacy = first; legacy.notebookCatalog = nil; legacy.notebookCatalogRevision = nil
     let fresh = try await analyzer.analyze(extraction: extraction, documentID: id, sourceSHA256: "source", extractionArtifact: "extraction.json", extractionSHA256: "text", resume: legacy, notebooks: choices, notebookCatalogRevision: revision)
     #expect(fresh.id != legacy.id)
+}
+
+@Test func productionDeepAnalysisWithPollingRetainsRecoverableState() async throws {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("ProductionAnalysis-\(UUID())")
+    defer { try? FileManager.default.removeItem(at:base) }
+    let root = base.appendingPathComponent("library")
+    try LibraryStorageService.create(at:root,kind:.sharedProduction)
+    let store = try await LocalLibraryStore.openProduction(at:root,localState:base.appendingPathComponent("device"))
+    let pdf = try makePDF(["Synthetic bill page one. Amount due 42 dollars.","Synthetic bill page two. Billing details."])
+    defer { try? FileManager.default.removeItem(at:pdf) }
+    let record = try await store.importPDF(from:pdf)
+    let polling = Task { for _ in 0..<30 { #expect(try await !store.reloadSynchronizedChanges()); try await Task.sleep(for:.milliseconds(5)) } }
+    do { try await InboxProcessor(store:store,provider:PageStub()).process(record.id,analysisMode:.deep) }
+    catch { Issue.record("Underlying processing error: \(String(reflecting:error))") }
+    try await polling.value
+    let result = try await store.document(record.id)
+    #expect(result.status != .processing)
+    #expect(try await store.analysisRun(record.id)?.coverage.analyzedPages == [1,2])
+    #expect(try LocalLibraryStore.checksum(of:await store.documentURL(record.id)) == record.sha256)
+    await store.close()
+}
+
+@Test func productionCheckpointWriteFailureDoesNotCreateConflictOrStrandProcessing() async throws {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("ProductionFailure-\(UUID())")
+    defer { try? FileManager.default.removeItem(at:base) }
+    let root = base.appendingPathComponent("library")
+    try LibraryStorageService.create(at:root,kind:.sharedProduction)
+    let store = try await LocalLibraryStore.openProduction(at:root,localState:base.appendingPathComponent("device"))
+    let pdf = try makePDF(["Synthetic first page of a bill.","Synthetic second page of a bill."])
+    defer { try? FileManager.default.removeItem(at:pdf) }
+    let record = try await store.importPDF(from:pdf)
+    var draft = record.editableFields; draft.summary = "Manual draft must survive"
+    try await store.saveDraft(record.id,draft:draft)
+    let savedDraft = try await store.document(record.id).reviewDraft
+    do {
+        try await InboxProcessor(store:store,provider:PageStub(publicationFailureStore:store)).process(record.id,analysisMode:.deep)
+        Issue.record("Injected checkpoint publication failure was not reported")
+    } catch { #expect((error as NSError).code == NSFileWriteNoPermissionError) }
+    let failed = try await store.document(record.id)
+    #expect(failed.status == .failed)
+    #expect(failed.reviewDraft == savedDraft)
+    #expect(try await store.extractedText(record.id)?.pages.count == 2)
+    #expect(try await !store.reloadSynchronizedChanges())
+    #expect(try LocalLibraryStore.checksum(of:await store.documentURL(record.id)) == record.sha256)
+    await store.close()
+    let reopened = try await LocalLibraryStore.openProduction(at:root,localState:base.appendingPathComponent("device"))
+    #expect(try await reopened.document(record.id).status == .failed)
+    try await InboxProcessor(store:reopened,provider:PageStub()).process(record.id,analysisMode:.deep)
+    #expect(try await reopened.document(record.id).status == .awaitingReview)
+    #expect(try await reopened.document(record.id).reviewDraft == savedDraft)
+    #expect(try await reopened.analysisRun(record.id)?.coverage.analyzedPages == [1,2])
+    await reopened.close()
 }

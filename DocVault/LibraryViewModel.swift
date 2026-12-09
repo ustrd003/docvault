@@ -350,7 +350,8 @@ final class LibraryViewModel: ObservableObject {
         else if let error = error as? LibraryError { errorMessage = error.localizedDescription }
         else if let error = error as? PDFExtractionError { errorMessage = error.localizedDescription }
         else if error is MetadataCodingError { errorMessage = "Metadata could not be safely decoded. Files have been preserved." }
-        else { errorMessage = "The operation could not be completed. Files have been retained; check local permissions and available disk space." }
+        else if let storage = error as? LibraryStorageError { errorMessage = storage.localizedDescription }
+        else { let value = error as NSError; errorMessage = "The operation failed (\(value.domain), code \(value.code)). Files are retained. Retry after checking storage access and synchronization." }
     }
 }
 

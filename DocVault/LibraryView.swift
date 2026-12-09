@@ -115,7 +115,7 @@ struct LibraryView: View {
                 if model.libraryKind.isProduction, let status = model.storageMessage { Text(status).font(.caption).textSelection(.enabled).padding(8) }
                 if let error = model.errorMessage { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.callout).padding(10).textSelection(.enabled) }
                 if !model.libraryWarnings.isEmpty {
-                    DisclosureGroup("Library warnings (\(model.libraryWarnings.count))") { ForEach(model.libraryWarnings, id: \.self) { Text($0).font(.caption).textSelection(.enabled) } }.padding(10)
+                    DisclosureGroup("Library warnings (\(model.libraryWarnings.count))") { ScrollView { ForEach(Array(model.libraryWarnings.enumerated()), id: \.offset) { _, warning in Text(warning).font(.caption).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true) } }.frame(maxHeight:100) }.frame(maxWidth:480,alignment:.leading).padding(10)
                 }
                 if model.busy { processingBanner }
                 if let record = model.selected {

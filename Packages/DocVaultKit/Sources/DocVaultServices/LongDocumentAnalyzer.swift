@@ -64,7 +64,7 @@ public struct LongDocumentAnalyzer: Sendable {
                 } catch {
                     if cancellation.isCancelled || Task.isCancelled || error is CancellationError { run.chunks[i].status = .pending; break }
                     // Do not persist raw framework errors, which may contain source text.
-                    run.chunks[i].status = .failed; run.chunks[i].warning = "Bounded on-device request failed; retry this analysis or file manually."
+                    run.chunks[i].status = .failed; run.chunks[i].warning = "Bounded on-device request failed (\((error as NSError).domain), code \((error as NSError).code)); retry this analysis or file manually."
                 }
                 run.chunks[i].durationSeconds = Date().timeIntervalSince(start)
                 stamp(&run); try await checkpoint(run); progress?(.init(run: run))

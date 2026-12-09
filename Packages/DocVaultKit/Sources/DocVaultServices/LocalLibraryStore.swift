@@ -58,6 +58,7 @@ public actor LocalLibraryStore {
     private var storageKind: LibraryStorageKind = .test
     private var productionFiles: ProductionLibraryFiles?
     private var productionMigrationAuthorized = false
+    private var pendingProcessingFailures: [UUID:DocumentMetadata] = [:]
     private var localStateRoot: URL?
     private var syncFingerprint = ""
     private var closed = false
@@ -363,6 +364,7 @@ public actor LocalLibraryStore {
 
     public func beginProcessing(_ id: UUID, configuration: ExtractionConfiguration? = nil, extractingSavedDocument: Bool = false) throws -> UUID {
         try requireTagReady()
+        guard pendingProcessingFailures[id] == nil else { throw LibraryStorageError.pending("Failure recovery is waiting for writable synchronized storage. Reload before retrying.") }
         var record = try document(id)
         let saved = record.status == .approved && extractingSavedDocument
         guard [.readyForAnalysis, .awaitingReview, .failed].contains(record.status) || saved else { throw LibraryError.invalidState }
@@ -543,7 +545,20 @@ public actor LocalLibraryStore {
         if record.status != .approved { record.status = .failed }
         savedExtractionIDs.remove(id); record.failureCode = code
         record.reviewWarnings = [code == "ocr-required" ? "Some pages have no usable extracted text. Retry in Automatic or Force OCR, or file manually." : "Processing failed. Retry or file manually; the staged original is preserved."]
-        record.recordRevision(); try persistProcessingRecord(record)
+        record.processingDeviceID = nil
+        record.recordRevision()
+        do { try persistProcessingRecord(record) }
+        catch {
+            guard let localStateRoot else { throw error }
+            // Cloud access may remain unavailable. Keep a recoverable display state and
+            // private durable intent rather than silently leaving a finished task Processing.
+            let folder = localStateRoot.appendingPathComponent("processing-recovery")
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            try MetadataCodec.encode(record).write(to:folder.appendingPathComponent("\(id).json"),options:.atomic)
+            pendingProcessingFailures[id] = record; records[id] = record
+            warnings.append("Processing stopped. Failure state is retained on this Mac; library synchronization must recover before retrying.")
+            throw error
+        }
     }
     public func saveDraft(_ id: UUID, draft: FilingMetadata, expectedRevision:UUID? = nil) throws {
         try requireTagReady()
@@ -1495,8 +1510,19 @@ public extension LocalLibraryStore {
         guard let productionFiles else { return false }
         try checkOpen()
         try productionFiles.checkConflicts()
+        for (id,record) in pendingProcessingFailures {
+            try persistProcessingRecord(record)
+            pendingProcessingFailures[id] = nil
+            if let localStateRoot { try? FileManager.default.removeItem(at:localStateRoot.appendingPathComponent("processing-recovery/\(id).json")) }
+        }
         let fingerprint = try productionFiles.fingerprint()
         guard fingerprint != syncFingerprint || adoptForWriting else { return false }
+        if !adoptForWriting, try !productionFiles.hasExternalMetadataChanges() {
+            // Local checkpoints and upload-status changes are not remote metadata edits.
+            // Verify originals without replacing live processing state or drafts.
+            for record in records.values { _ = try verify(record,prefix:base(record),includingCompanions:false) }
+            syncFingerprint = fingerprint; return false
+        }
         if adoptForWriting { try productionFiles.seed() }; verifiedMigrationArchives = []
         try loadProductionRecords(); try loadNotebookCatalog(); try loadTagCatalog()
         syncFingerprint = try productionFiles.fingerprint(); return true
@@ -1592,4 +1618,8 @@ private extension LocalLibraryStore {
         }
         return result
     }
+}
+
+extension LocalLibraryStore {
+    func failNextProductionPublicationForTesting() { productionFiles?.failNextPublication = true }
 }

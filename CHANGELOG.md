@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-rc.2 — production analysis recovery
+
+- Withdraw only this Mac’s unpublished revision receipt after a failed coordinated metadata write, retaining its payload privately; prevent false branch conflicts during failure recovery.
+- Distinguish local checkpoints/upload status from external metadata changes, retain recoverable failure state, bound expanded warnings and expose content-free error domain/code.
+- Two deterministic synthetic regressions cover Deep Analysis/polling and injected checkpoint failure/retry with source/draft preservation. The initiating real iCloud/model error remains unconfirmed; no personal library or actual AI requests used.
+
 ## 1.0.0-rc.1 — Package 3
 
 - Enable explicitly confirmed production Evernote wizard destinations with durable resume/reconciliation, coordinated plan reads and preserved schema-4 identity.
