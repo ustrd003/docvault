@@ -1,5 +1,11 @@
 # Changelog
 
+## Publication warning and notebook usability
+
+- Classify retained local transactions using verified completion markers and published package integrity; keep incomplete/unverifiable warnings and all retained files.
+- Place New Notebook directly after New Notebook Group; add saved-document context-menu and multi-selection notebook drag moves with valid-target highlighting and revision-pinned conflict protection.
+- Two focused deterministic tests and one Release build passed; installed bundle/signature verified. No AI/OCR/regression reruns. Native menu/drag interaction remains manual acceptance.
+
 ## Local processing and approval-only iCloud publication
 
 - Keep production captures, drafts and OCR/AI checkpoints in durable device-local staging; preserve iCloud/shared authority for approved documents.

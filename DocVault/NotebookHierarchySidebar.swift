@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import DocVaultCore
 
 private enum OrganizationEditorAction: Identifiable {
@@ -17,6 +18,7 @@ private enum OrganizationEditorAction: Identifiable {
 struct NotebookHierarchySidebar: View {
     @ObservedObject var model: LibraryViewModel
     @Binding var destination: String
+    @State private var documentDropTarget: UUID?
     @State private var collapsed: Set<UUID> = []
     @State private var action: OrganizationEditorAction?
     @State private var deleting: NotebookCatalogEntry?
@@ -30,6 +32,8 @@ struct NotebookHierarchySidebar: View {
                 .dropDestination(for: String.self) { items, _ in drop(items, parent: nil) }
             Button { action = .group(nil) } label: { Label("New Notebook Group…", systemImage: "folder.badge.plus") }
                 .buttonStyle(.plain).disabled(model.busy || !model.isOpen).accessibilityIdentifier("newNotebookGroup")
+            Button { action = .notebook(nil) } label: { Label("New Notebook…", systemImage: "plus") }
+                .buttonStyle(.plain).disabled(!model.isOpen || model.busy).accessibilityIdentifier("newNotebookSidebar")
         } header: {
             HStack {
                 Text("Notebook Groups").foregroundStyle(Color(nsColor: .labelColor))
@@ -77,6 +81,9 @@ struct NotebookHierarchySidebar: View {
                 Text(entry.isGroup ? model.groupCounts[entry.id, default: 0] : model.notebookCount(entry.id), format: .number).monospacedDigit()
             }
         } icon: { Image(systemName: entry.isGroup ? "folder" : "book.closed") }
+            .padding(.vertical,2)
+            .background(documentDropTarget == entry.id ? Color.accentColor.opacity(0.2) : Color.clear, in: RoundedRectangle(cornerRadius:5))
+            .onDrop(of:[UTType.docvaultNotebookDocuments.identifier],delegate:NotebookDocumentDrop(model:model,target:entry.isGroup ? nil : entry.id,highlight:$documentDropTarget))
             .help("Saved and pending assignments included; cancelled imports excluded. Drop onto a group to nest; drop onto a notebook to place before it in manual order.")
     }
     private func rowName(_ entry: NotebookCatalogEntry) -> String {
@@ -167,5 +174,33 @@ private struct OrganizationEditor: View {
         case .move(let entry): success = await model.organizeNotebooks(.move(entry.id, isGroup: entry.isGroup, parent: parent, before: nil))
         }
         if success { close() } else { error = model.errorMessage }
+    }
+}
+
+extension UTType {
+    static let docvaultNotebookDocuments = UTType(exportedAs:"local.docvault.notebook-documents")
+}
+@MainActor private struct NotebookDocumentDrop: DropDelegate {
+    let model:LibraryViewModel
+    let target:UUID?
+    @Binding var highlight:UUID?
+    func validateDrop(info:DropInfo) -> Bool {
+        guard let target else { return false }
+        return info.hasItemsConforming(to:[UTType.docvaultNotebookDocuments.identifier]) && model.canMoveDocuments(model.documentNotebookDrag,to:target)
+    }
+    func dropEntered(info:DropInfo) { if validateDrop(info:info) { highlight = target } }
+    func dropExited(info:DropInfo) { if highlight == target { highlight = nil } }
+    func dropUpdated(info:DropInfo) -> DropProposal? { validateDrop(info:info) ? .init(operation:.move) : .init(operation:.forbidden) }
+    func performDrop(info:DropInfo) -> Bool {
+        guard validateDrop(info:info), let target, let provider = info.itemProviders(for:[UTType.docvaultNotebookDocuments.identifier]).first else { return false }
+        highlight = nil
+        provider.loadDataRepresentation(forTypeIdentifier:UTType.docvaultNotebookDocuments.identifier) { data,_ in
+            Task { @MainActor in
+                defer { model.documentNotebookDrag = nil }
+                guard let data, let request = try? NotebookDocumentMove.decode(data), model.canMoveDocuments(request,to:target) else { model.errorMessage = "The dragged documents changed or belong to another library. Reload before retrying."; return }
+                await model.moveDocuments(request,to:target)
+            }
+        }
+        return true
     }
 }

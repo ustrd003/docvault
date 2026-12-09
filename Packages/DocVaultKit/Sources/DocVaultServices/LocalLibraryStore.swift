@@ -1603,7 +1603,13 @@ private extension LocalLibraryStore {
                 } catch { if directory == "documents" { incompletePublishedRecords.insert(id) }; notices.append("\(id.uuidString.prefix(8)): waiting for coherent downloaded files or integrity/conflict review. Last verified state, if available, is retained. \(error.localizedDescription)") }
             }
         }
-        if !(try entries("transactions")).isEmpty { notices.append("Unpublished save transactions are retained. Do not remove them; back up before recovery. Another Mac may still be publishing.") }
+        for name in try entries("transactions") {
+            do {
+                guard try completedLocalPublication("transactions/\(name)") else {
+                    notices.append("Unfinished local save transaction retained: \(name). Reopen to retry publication; original and draft copies are preserved."); continue
+                }
+            } catch { notices.append("Retained local save transaction completion could not be verified: \(name). Back up before recovery. \(error.localizedDescription)") }
+        }
         records = loaded; warnings = notices
     }
 }
@@ -1615,7 +1621,12 @@ private extension LocalLibraryStore {
         var notices:[String] = []
         for name in try entries("transactions") {
             guard UUID(uuidString:name) != nil else { continue }
-            if FileManager.default.fileExists(atPath:try safeURL("transactions/\(name)/publication-complete.json").path) { continue }
+            if FileManager.default.fileExists(atPath:try safeURL("transactions/\(name)/publication-complete.json").path) {
+                // A completion marker is evidence only after payload/identity verification.
+                do { guard try completedLocalPublication("transactions/\(name)") else { throw LibraryError.integrityFailure } }
+                catch { notices.append("Retained completed transaction requires integrity review: \(name). \(error.localizedDescription)") }
+                continue
+            }
             do {
                 let prefix = "transactions/\(name)", record = try readRecord("transactions/\(name)/metadata.json")
                 _ = try publishApprovedTransaction(prefix,record:record)
@@ -1851,5 +1862,22 @@ public extension LocalLibraryStore {
         let copy = try importPDF(from:documentURL(id),importSource:"saved-document-working-copy:\(id)",retainDuplicate:true)
         if let fields = saved.approved { try saveDraft(copy.id,draft:fields) }
         return try document(copy.id)
+    }
+}
+
+private extension LocalLibraryStore {
+    func completedLocalPublication(_ prefix:String) throws -> Bool {
+        let marker = try safeURL("\(prefix)/publication-complete.json")
+        guard FileManager.default.fileExists(atPath:marker.path) else { return false }
+        let transaction = try readRecord("\(prefix)/metadata.json")
+        let completed = try MetadataCodec.decode(Data(contentsOf:marker))
+        let saved = try readRecord("documents/\(transaction.id)/metadata.json")
+        guard transaction.status == .approved, completed.status == .approved, saved.status == .approved,
+              transaction.publication != nil, transaction.id == completed.id, transaction.id == saved.id,
+              transaction.sha256 == completed.sha256, transaction.sha256 == saved.sha256,
+              transaction.publication == completed.publication, transaction.publication == saved.publication else { throw LibraryError.integrityFailure }
+        try verifyPublishedPackage(saved,prefix:"documents/\(saved.id)")
+        _ = try verify(saved,prefix:"documents/\(saved.id)")
+        return true
     }
 }

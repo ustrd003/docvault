@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import PDFKit
 import DocVaultCore
 
@@ -68,8 +69,6 @@ struct LibraryView: View {
                 } header: { Text("Library").foregroundStyle(Color(nsColor: .labelColor)) }
                 NotebookHierarchySidebar(model: model, destination: $destination)
                 TagSidebar(model: model, selected: $selectedTags, match: $tagMatch, manage: { managingTags = true })
-                Button { notebookAction = .create(assign: false) } label: { Label("New Notebook…", systemImage: "plus") }
-                    .buttonStyle(.plain).disabled(!model.isOpen || model.busy).accessibilityIdentifier("newNotebookSidebar")
             }
             .listStyle(.sidebar).navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
             .safeAreaInset(edge: .bottom) {
@@ -104,6 +103,20 @@ struct LibraryView: View {
                     ForEach(records) { record in
                         DocumentRow(record: record, notebook: model.notebooks.first { $0.id == fields(record).notebookID }.map { model.notebookLabel($0) } ?? (fields(record).notebookID == nil ? nil : "Unresolved notebook"),
                                     processing: model.processingID == record.id, model: model).tag(record.id)
+                            .contextMenu {
+                                Menu("Move to Notebook") {
+                                    Button("No Notebook") { moveDocumentsFromRow(record,to:nil) }
+                                    ForEach(model.notebooks) { notebook in Button(model.notebookLabel(notebook)) { moveDocumentsFromRow(record,to:notebook.id) } }
+                                }.disabled(model.notebookMove(moveSelection(record)) == nil)
+                            }
+                            .onDrag {
+                                let provider = NSItemProvider()
+                                if let request = model.notebookMove(moveSelection(record)), let data = try? request.encode() {
+                                    model.documentNotebookDrag = request
+                                    provider.registerDataRepresentation(forTypeIdentifier:UTType.docvaultNotebookDocuments.identifier,visibility:.ownProcess) { completion in completion(data,nil); return nil }
+                                }
+                                return provider
+                            }
                     }
                 }.listStyle(.inset).accessibilityLabel("Documents").accessibilityIdentifier("persistentDocuments")
                 if records.isEmpty { Text(query.isEmpty ? (model.notebooks.contains { $0.id.uuidString == destination } ? "This notebook is empty" : "No documents here") : "No matching documents").foregroundStyle(.primary).font(.callout).padding() }
@@ -274,6 +287,12 @@ struct LibraryView: View {
                 Button("Done") { showingCleanup = false }.keyboardShortcut(.defaultAction)
             }.padding(24).frame(width: 560)
         }
+    }
+    private func moveSelection(_ record:DocumentMetadata) -> Set<UUID> {
+        selectedDocuments.contains(record.id) ? selectedDocuments : [record.id]
+    }
+    private func moveDocumentsFromRow(_ record:DocumentMetadata,to notebook:UUID?) {
+        if let request = model.notebookMove(moveSelection(record)) { Task { await model.moveDocuments(request,to:notebook) } }
     }
     private func toggleInspector() {
         if workspaceWidth < 1120 { compactInspector.toggle() } else { inspectorVisible.toggle() }

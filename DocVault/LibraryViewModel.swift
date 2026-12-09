@@ -30,6 +30,7 @@ final class LibraryViewModel: ObservableObject {
     @Published var previewURL: URL?
     @Published var extraction: ExtractedPDF?
     @Published var extractionConfiguration = ExtractionConfiguration()
+    @Published var documentNotebookDrag: NotebookDocumentMove?
     @Published var analysisMode: AnalysisMode = .quick
     @Published var analysisRun: AnalysisRun?
     @Published var analysisProgress: AnalysisProgress?
@@ -565,5 +566,29 @@ extension LibraryViewModel {
         storageBusy = true; defer { storageBusy = false }
         do { try await store.copyLegacyInboxToLocal(id); try await refresh(); storageMessage = "Verified legacy Inbox copy recovered locally. Cloud source remains unchanged. Select the recovered document and retry explicitly." }
         catch { storageMessage = error.localizedDescription }
+    }
+}
+
+extension LibraryViewModel {
+    func notebookMove(_ ids:Set<UUID>) -> NotebookDocumentMove? {
+        guard let libraryID, !busy, !storageBusy else { return nil }
+        let selected = documents.filter { ids.contains($0.id) }
+        guard selected.count == ids.count, !selected.isEmpty, selected.allSatisfy({ $0.status == .approved }) else { return nil }
+        return .init(libraryID:libraryID,items:selected.map { .init(id:$0.id,revision:$0.revision.id) })
+    }
+    func canMoveDocuments(_ request:NotebookDocumentMove?,to target:UUID?) -> Bool {
+        guard !busy, !storageBusy, let request, request.isValid(libraryID:libraryID,documents:documents) else { return false }
+        return target == nil || notebooks.contains { $0.id == target }
+    }
+    func moveDocuments(_ request:NotebookDocumentMove,to target:UUID?) async {
+        guard let store, canMoveDocuments(request,to:target) else { errorMessage = "Only current saved documents from this library can be moved. Reload if they changed."; return }
+        busy = true; errorMessage = nil; defer { busy = false; documentNotebookDrag = nil }
+        var successes = 0, failures = 0
+        for item in request.items {
+            do { try await store.moveApprovedDocument(item.id,to:target,expectedRevision:item.revision); successes += 1 }
+            catch { failures += 1 }
+        }
+        do { try await refresh(); if let id = selectedID { loadedID = nil; await select(id) } } catch { show(error) }
+        if failures > 0 { errorMessage = "Assigned \(successes) of \(request.items.count) documents; \(failures) could not move. Files are preserved. Reload changed documents before retrying." }
     }
 }
