@@ -112,10 +112,34 @@ final class ProductionLibraryFiles {
             // Operational plan lifecycles may legitimately delete/recreate this one path.
             // Its snapshots stay retained; authoritative document/catalog branches are checked normally.
             if entry.path == "tag-operation.json" { continue }
-            let parent = entry.path+":"+entry.parent
-            if let prior = heads[parent], prior != entry.sha256 { throw LibraryStorageError.conflict("Divergent revisions for \(entry.path). Both versions remain in revisions; resolve with verified copies before further editing.") }
+            let identity = try revisionIdentity(path:entry.path,data:entry.data)
+            let parent = identity+":"+entry.parent
+            if let prior = heads[parent], prior != entry.sha256 { throw LibraryStorageError.conflict("Divergent revisions for \(identity). Both versions remain in revisions; resolve with verified copies before further editing.") }
             heads[parent] = entry.sha256
         }
+    }
+    /// Migration work paths are reused after publication/purge. Their record UUID, not
+    /// the ordinal staging path, identifies the metadata revision stream. Legacy receipts
+    /// stay byte-for-byte retained; malformed bindings and same-document branches fail closed.
+    private func revisionIdentity(path:String,data:Data) throws -> String {
+        let parts=path.split(separator:"/").map(String.init)
+        guard parts.count == 5, parts[0] == "migrations", parts[2] == "work", parts[4] == "metadata.json" else { return path }
+        let record=try MetadataCodec.decode(data)
+        guard parts[1].range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil,
+              let ordinal=Int(parts[3]), ordinal > 0, String(ordinal) == parts[3],
+              record.status == .approved, record.sourceFormat == "enml", record.storedFilePath == "content.enml",
+              let migration=record.migration, migration.schemaVersion == 1, migration.exportSHA256 == parts[1], migration.noteOrdinal == ordinal,
+              migration.archivePath == "migrations/\(parts[1])/source.enex",
+              migration.files.contains(where:{ $0.path == "content.enml" && $0.sha256 == record.sha256 && $0.bytes == record.fileSize }),
+              migration.files.contains(where:{ $0.path == "source-note.xml" && $0.sha256 == migration.fingerprint }) else { throw LibraryError.integrityFailure }
+        return "documents/\(record.id)/metadata.json"
+    }
+    func didPublishMigrationWork(from source:URL,to destination:URL) throws {
+        let sourcePath=try relative(source), data=try Self.coordinatedRead(destination)
+        let identity=try revisionIdentity(path:sourcePath,data:data)
+        guard identity == (try relative(destination)), !FileManager.default.fileExists(atPath:source.path), known[sourcePath] == Self.hash(data) else { throw LibraryError.integrityFailure }
+        // Only retire our verified moved working-file baseline, never authoritative baselines.
+        known[sourcePath]=nil; known[identity]=Self.hash(data)
     }
     func remove(_ url:URL) throws {
         try checkConflicts()
@@ -148,7 +172,9 @@ final class ProductionLibraryFiles {
                     throw LibraryStorageError.conflict("\(path) changed since it was loaded. Your attempted revision is retained in this Mac’s private conflict folder.")
                 }
                 if actual == hash { return }
-                let revision = LibraryRevisionCopy(id:UUID(),device:device,path:logicalPath ?? path,parent:logicalPath.map { known[$0] ?? "missing" } ?? actual,sha256:hash,data:data)
+                let identity:String
+                if let logicalPath { identity=logicalPath } else { identity=try revisionIdentity(path:path,data:data) }
+                let revision = LibraryRevisionCopy(id:UUID(),device:device,path:identity,parent:logicalPath.map { known[$0] ?? "missing" } ?? actual,sha256:hash,data:data)
                 let folder = try Self.safe("revisions",under:root)
                 try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
                 let receipt = folder.appendingPathComponent("\(revision.id).json")

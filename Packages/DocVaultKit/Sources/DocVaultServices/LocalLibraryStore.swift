@@ -1133,7 +1133,8 @@ extension LocalLibraryStore {
                     entry.state="unresolved"; entry.diagnostics=["Deletion recovery is incomplete or this reimport decision has already been consumed. Confirm a fresh plan decision."]
                     checkpoint.entries[index]=entry; try writeMigrationCheckpoint(&checkpoint); continue
                 }
-                entry.id=choice.replacementID; entry.state="prepared"; entry.record=nil
+                if entry.id != choice.replacementID { entry.record=nil }
+                entry.id=choice.replacementID; entry.state="prepared"
                 checkpoint.entries[index]=entry; try writeMigrationCheckpoint(&checkpoint)
             }
             let destination="documents/\(entry.id.uuidString)"
@@ -1205,6 +1206,13 @@ extension LocalLibraryStore {
                 var record = DocumentMetadata(id: entry.id, originalFilename: checkpoint.originalFilename, sourceFormat: "enml", fileSize: files[0].bytes, sha256: files[0].sha256, importSource: "Evernote ENEX migration")
                 record.status = .approved; record.storedFilePath = "content.enml"; record.approved = fields; record.reviewWarnings = warnings
                 record.migration = .init(exportSHA256: checkpoint.exportSHA256, archivePath: "\(prefix)/source.enex", noteOrdinal: ordinal, fingerprint: fingerprint, kind: kind, sourceCreated: entry.note.created, sourceUpdated: entry.note.updated, sourceTags: entry.note.tags, sourceAttributes: entry.note.attributes, resources: entry.note.resources, files: files, potentialDuplicateIDs: candidates)
+                if let prepared=entry.record {
+                    // Reusing the exact durable proposal keeps interrupted/rebuilt publication
+                    // idempotent instead of inventing a fresh revision for the same document.
+                    guard prepared.id == entry.id, prepared.approved == fields, prepared.migration?.files == files,
+                          prepared.migration?.exportSHA256 == checkpoint.exportSHA256, prepared.migration?.noteOrdinal == ordinal else { throw LibraryError.staleRevision }
+                    record=prepared
+                }
                 // The prepared record, stable UUID and original source archive are durable first.
                 entry.record = record; entry.state = "prepared"; entry.diagnostics = []
                 checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint)
@@ -1216,6 +1224,7 @@ extension LocalLibraryStore {
                 try verifyMigrationFiles(record, prefix: workPath)
                 try fault?(.beforePublication(ordinal))
                 try fm.moveItem(at: safeURL(workPath), to: safeURL(destination)); try syncMigrationDirectory(safeURL("documents")); try syncMigrationDirectory(safeURL("\(prefix)/work"))
+                try productionFiles?.didPublishMigrationWork(from:safeURL("\(workPath)/metadata.json"),to:safeURL("\(destination)/metadata.json"))
                 records[entry.id] = record; imported.insert(entry.id)
             } catch let error as LibraryError {
                 entry.state = error == .integrityFailure ? "failed" : "unresolved"; entry.diagnostics = [error == .integrityFailure ? "Staged file integrity failed; source and staging preserved." : "Mapping, media validation or publication requires review; source preserved."]

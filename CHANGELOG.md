@@ -1,5 +1,10 @@
 # Changelog
 
+## Migration working-metadata revision identity
+
+- Reproduced the reported shared-library reimport conflict: different document UUIDs were journaled at the same reusable migration work path. Track validated migration metadata by document UUID; interpret legacy receipts without deleting or rewriting them. Same-document branches remain protected.
+- Retire only verified moved work-file baselines and reuse the durable prepared proposal on retry. Two focused synthetic shared-library/legacy-recovery/integrity/conflict tests, one Release build and guarded install/signature verification passed. No production data or AI/OCR.
+
 ## Explicit Evernote deleted-note recovery
 
 - Distinguish recoverable Trash from permanently deleted notes in migration review/reconciliation. Confirm Restore or Reimport Previously Deleted Notes for all eligible notes in a plan, with affected-document counts.
