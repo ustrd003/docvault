@@ -16,3 +16,17 @@ public struct SafeNoteContent: Sendable {
     public var text: String { runs.map(\.text).joined() }
     public init(runs:[NoteTextRun],warnings:[String] = []) { self.runs = runs; self.warnings = warnings }
 }
+
+/// Presentation only: never changes imported content or the current edited revision.
+public enum NoteAttachmentPresentation {
+    public static func supportsInline(_ mime:String) -> Bool {
+        mime.lowercased() == "application/pdf" || ["image/png","image/jpeg","image/tiff","image/gif","image/bmp","image/heic","image/heif","image/webp"].contains(mime.lowercased())
+    }
+    public static func defaultAttachment(kind:MigratedRecordKind,resources:[MigratedResource],hasEditedNote:Bool) -> Int? {
+        guard !hasEditedNote, resources.count == 1, kind == .pdf || kind == .image, supportsInline(resources[0].mime) else { return nil }
+        return 0
+    }
+    public static func label(_ resource:MigratedResource,index:Int) -> String {
+        resource.originalFilename.isEmpty ? "Attachment \(index+1) (\(resource.mime))" : resource.originalFilename
+    }
+}

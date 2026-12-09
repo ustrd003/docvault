@@ -67,3 +67,5 @@ Document dragging is disabled for V1. Manual acceptance found an initial failed 
 Safe read-only rich migrated-note viewing is included in V1. Advanced rich editing remains V2; no other V2 work begins.
 
 V1 Trash/deletion and empty notebook/group management implemented for manual acceptance before bulk Evernote migration. Use disposable data and updated clients; no production deletion/migration was performed. Native/shared-cloud checks remain manual; no V2 begins.
+
+V1 imported-note attachment defaults/selector and safe inline attachment controls implemented for manual acceptance. Advanced rich editing remains V2.

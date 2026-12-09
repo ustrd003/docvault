@@ -5,9 +5,11 @@ import WebKit
 @MainActor public final class OfflineRichNoteWebView:WKWebView,WKNavigationDelegate {
     public private(set) var previewReady = false
     public private(set) var previewError:String?
+    private let attachmentSelected:@MainActor (Int)->Void
+    private let attachmentLinks:[String:Int]
     private let failed:@MainActor (String)->Void
-    public init(preview:RichNotePreview,failed:@escaping @MainActor (String)->Void) {
-        self.failed = failed
+    public init(preview:RichNotePreview,failed:@escaping @MainActor (String)->Void,attachmentSelected:@escaping @MainActor (Int)->Void = { _ in }) {
+        self.failed = failed; self.attachmentSelected = attachmentSelected; self.attachmentLinks = preview.attachments
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
@@ -28,6 +30,9 @@ import WebKit
     }
     public required init?(coder:NSCoder) { nil }
     public func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping @MainActor (WKNavigationActionPolicy)->Void) {
+        if action.navigationType == .linkActivated, let url = action.request.url, url.scheme == "docvault-attachment", url.host == "preview", url.pathComponents.count == 2, url.query == nil, url.fragment == nil, let index = attachmentLinks[url.lastPathComponent] {
+            decisionHandler(.cancel); attachmentSelected(index); return
+        }
         decisionHandler(action.request.url?.absoluteString == "about:blank" && action.navigationType == .other && action.targetFrame?.isMainFrame != false ? .allow : .cancel)
     }
     public func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!) { previewReady = true }

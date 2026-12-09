@@ -1,5 +1,10 @@
 # Changelog
 
+## Imported-note attachment viewing
+
+- Default unedited attachment-only PDF/image notes to the native preview; keep mixed notes in Original Formatting and edited notes on their current revision. Add an attachment selector and file-specific inline controls through opaque resource tokens.
+- Preserve checksum-verified copies, original formatting/plain text/attachment access, missing/download/unsupported distinctions and offline rendering restrictions. Two focused synthetic tests, one Release build and verified guarded installation passed; native interaction and live iCloud availability remain manual acceptance.
+
 ## V1 Trash and document deletion
 
 - Add confirmed multi-document Move to Trash (context/Document menu, Command-Delete), Trash sidebar/count, read-only viewing, Restore, permanent deletion and Empty Trash. Allow only empty notebook/group deletion.

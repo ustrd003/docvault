@@ -1942,7 +1942,7 @@ public extension LocalLibraryStore {
             else { images[hash] = data }
         }
         for hash in ambiguous { images[hash] = nil }
-        return try SafeENMLRenderer.render(String(contentsOf:url,encoding:.utf8),images:images)
+        return try SafeENMLRenderer.render(String(contentsOf:url,encoding:.utf8),images:images,resources:migration.resources)
     }
 }
 
