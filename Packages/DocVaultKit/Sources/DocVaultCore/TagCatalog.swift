@@ -106,7 +106,7 @@ public struct TagCatalog: Codable, Equatable, Sendable {
     }
     public func counts(_ documents: [DocumentMetadata]) -> [UUID: Int] {
         var result: [UUID: Int] = [:]
-        for document in documents where document.status != .cancelled {
+        for document in documents where document.status != .cancelled && document.status != .trashed {
             for id in identifiers(in: document.approved ?? document.editableFields) { result[id, default: 0] += 1 }
         }
         return result

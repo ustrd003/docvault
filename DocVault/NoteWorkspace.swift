@@ -47,7 +47,7 @@ struct NoteDocumentWorkspace: View {
     @State private var external: Int?
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
-            HStack { Text(record.displayTitle).font(.title2.bold()).textSelection(.enabled); Spacer(); Button("Edit Note…") { editing = true }.disabled(content == nil || record.status == .cancelled) }
+            HStack { Text(record.displayTitle).font(.title2.bold()).textSelection(.enabled); Spacer(); Button("Edit Note…") { editing = true }.disabled(content == nil || (record.status == .cancelled || record.status == .trashed)) }
             if record.migration != nil {
                 Picker("Note view",selection:$mode) {
                     Text("Original Formatting").tag("rich")

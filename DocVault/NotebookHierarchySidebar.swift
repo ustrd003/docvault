@@ -47,9 +47,9 @@ struct NotebookHierarchySidebar: View {
         .onChange(of: model.libraryID) { restoreExpansion() }
         .onChange(of: collapsed) { WorkspacePreferences.store.set(collapsed.map(\.uuidString), forKey: preferenceKey) }
         .sheet(item: $action) { action in OrganizationEditor(action: action, model: model) { self.action = nil } }
-        .confirmationDialog("Delete empty Notebook Group?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+        .confirmationDialog("Delete empty notebook or Notebook Group?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             if let deleting {
-                Button("Delete \(deleting.name)", role: .destructive) { Task { _ = await model.organizeNotebooks(.deleteGroup(deleting.id)); self.deleting = nil } }
+                Button("Delete \(deleting.name)", role: .destructive) { Task { if deleting.isGroup { _ = await model.organizeNotebooks(.deleteGroup(deleting.id)) } else { await model.deleteEmptyNotebook(deleting.id) }; self.deleting = nil } }
             }
             Button("Cancel", role: .cancel) { deleting = nil }
         } message: { Text("Only an empty group can be deleted. No notebooks or documents will be deleted.") }
@@ -97,6 +97,10 @@ struct NotebookHierarchySidebar: View {
         Divider()
         Button("Move Up · Manual Order") { Task { _ = await model.organizeNotebooks(.reorder(entry.id, offset: -1)) } }.disabled(model.busy)
         Button("Move Down · Manual Order") { Task { _ = await model.organizeNotebooks(.reorder(entry.id, offset: 1)) } }.disabled(model.busy)
+        if !entry.isGroup {
+            Divider()
+            Button("Delete Empty Notebook…",role:.destructive) { deleting=entry }.disabled(model.busy || model.documents.contains(where:{ ($0.approved ?? $0.reviewDraft ?? $0.suggested)?.notebookID == entry.id }))
+        }
         if entry.isGroup {
             Divider()
             Button("Delete Empty Group…", role: .destructive) { deleting = entry }

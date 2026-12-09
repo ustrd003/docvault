@@ -96,10 +96,21 @@ public enum LibraryBackupService {
             guard try LocalLibraryStore.checksum(of:destination) == file.sha256 else { throw LibraryError.integrityFailure }
         }
         try validatePortableLibrary(staging,files:manifest.files)
+        // Trash lifecycle protects the exact metadata revision. Do not normalize an
+        // archived extraction flag inside a trashed record and invalidate its restore basis.
+        var protectedTrash:Set<UUID>=[]
+        for name in ["trash-state.json","local-trash-state.json"] {
+            let url=staging.appendingPathComponent(name)
+            if fm.fileExists(atPath:url.path) {
+                let catalog=try JSONDecoder().decode(DocumentTrashCatalog.self,from:Data(contentsOf:url))
+                protectedTrash.formUnion(catalog.entries.values.filter { $0.state != .active }.map(\.id))
+            }
+        }
         // Only this new restore namespace is changed; backup and active library remain byte-identical.
         for file in manifest.files where file.path.hasSuffix("/metadata.json") && (file.path.hasPrefix("documents/") || file.path.hasPrefix("staging/")) {
             let url = try ProductionLibraryFiles.safe(file.path,under:staging)
             var record = try MetadataCodec.decode(Data(contentsOf:url))
+            guard !protectedTrash.contains(record.id) else { continue }
             guard record.status == .processing || record.extractionSummary?.status == .processing else { continue }
             if record.status == .processing { record.status = .readyForAnalysis }
             record.processingDeviceID = nil; record.extractionSummary = record.extractionSummary?.replacingStatus(.partial)
@@ -113,12 +124,26 @@ public enum LibraryBackupService {
         let old = try LibraryStorageService.descriptor(at:staging)
         let descriptor = LibraryDescriptor(schemaVersion:max(4,old.schemaVersion),id:newIdentity ? UUID() : old.id,notebooks:old.notebooks,kind:kind)
         try JSONEncoder().encode(descriptor).write(to:staging.appendingPathComponent("library.json"),options:.atomic)
+        if newIdentity {
+            for name in ["trash-state.json","local-trash-state.json"] {
+                let url=staging.appendingPathComponent(name)
+                if fm.fileExists(atPath:url.path) {
+                    let oldCatalog=try JSONDecoder().decode(DocumentTrashCatalog.self,from:Data(contentsOf:url))
+                    var migrated=DocumentTrashCatalog(libraryID:descriptor.id); migrated.revision=oldCatalog.revision; migrated.entries=oldCatalog.entries
+                    try JSONEncoder().encode(migrated).write(to:url,options:.atomic)
+                }
+            }
+        }
         // Restored packages keep document IDs/history; only an explicitly requested transfer gets a new library identity.
         try fm.moveItem(at:staging,to:target); return target
     }
     static func validatePortableLibrary(_ root:URL,files:[LibraryBackupFile]) throws {
         let byPath = Dictionary(uniqueKeysWithValues:files.map { ($0.path,$0) })
-        _ = try LibraryStorageService.descriptor(at:root)
+        let descriptor = try LibraryStorageService.descriptor(at:root)
+        if descriptor.schemaVersion >= 6 {
+            let trash = try JSONDecoder().decode(DocumentTrashCatalog.self,from:Data(contentsOf:ProductionLibraryFiles.safe("trash-state.json",under:root)))
+            try trash.validate(for:descriptor.id)
+        }
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
         guard byPath["notebooks.json"] != nil, byPath["tags.json"] != nil else { throw LibraryStorageError.invalid("Required notebook/tag catalogs are missing; open the source library before making a new backup.") }
         try decoder.decode(NotebookCatalog.self,from:Data(contentsOf:ProductionLibraryFiles.safe("notebooks.json",under:root))).validate()
@@ -152,7 +177,7 @@ public enum LibraryStorageService {
             throw LibraryStorageError.pending("Library marker is missing or not downloaded. Select an existing DocVault library or retry synchronization.")
         }
         let descriptor = try JSONDecoder().decode(LibraryDescriptor.self,from:ProductionLibraryFiles.coordinatedRead(url))
-        guard ([1,2,3].contains(descriptor.schemaVersion) && descriptor.purpose == "local-test-library") || ([4,5].contains(descriptor.schemaVersion) && descriptor.purpose == "production-library" && descriptor.kind?.isProduction == true) else { throw LibraryError.unsupportedLibrary }
+        guard ([1,2,3].contains(descriptor.schemaVersion) && descriptor.purpose == "local-test-library") || ([4,5,6].contains(descriptor.schemaVersion) && descriptor.purpose == "production-library" && descriptor.kind?.isProduction == true) else { throw LibraryError.unsupportedLibrary }
         return descriptor
     }
     public static func create(at root:URL,kind:LibraryStorageKind) throws {

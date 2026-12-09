@@ -211,7 +211,7 @@ enum DocumentListProjection {
         func fields(_ record: DocumentMetadata) -> FilingMetadata { record.approved ?? record.editableFields }
         func date(_ record: DocumentMetadata) -> String { fields(record).billingPeriod ?? fields(record).documentDate?.value ?? "" }
         let filtered = records.filter { record in
-            guard !Task.isCancelled else { return false }
+            guard !Task.isCancelled, record.status != .trashed || destination == "trash" else { return false }
             let matches: Bool
             switch destination {
             case "inbox": matches = record.status != .approved && record.status != .cancelled
@@ -219,6 +219,7 @@ enum DocumentListProjection {
             case "review": matches = [.awaitingReview, .failed].contains(record.status)
             case "saved": matches = record.status == .approved
             case "cancelled": matches = record.status == .cancelled
+            case "trash": matches = record.status == .trashed
             default: matches = record.status != .cancelled && (groupNotebookIDs.map { ids in fields(record).notebookID.map { ids.contains($0) } ?? false } ?? (fields(record).notebookID?.uuidString == destination))
             }
             return matches && (tags?.matches(record, selected: selectedTags, mode: tagMatch) ?? true) && (query.isEmpty || fields(record).filename.localizedStandardContains(query) || (fields(record).title ?? "").localizedStandardContains(query))
@@ -257,4 +258,12 @@ extension FocusedValues {
 private struct NewNoteActionKey: FocusedValueKey { typealias Value = () -> Void }
 extension FocusedValues {
     var newNote: (() -> Void)? { get { self[NewNoteActionKey.self] } set { self[NewNoteActionKey.self] = newValue } }
+}
+
+private struct TrashDocumentActionKey:FocusedValueKey { typealias Value = @MainActor ()->Void }
+extension FocusedValues {
+    var trashDocumentAction: (@MainActor ()->Void)? {
+        get { self[TrashDocumentActionKey.self] }
+        set { self[TrashDocumentActionKey.self]=newValue }
+    }
 }

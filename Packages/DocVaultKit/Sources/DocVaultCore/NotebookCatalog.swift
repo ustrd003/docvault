@@ -67,7 +67,7 @@ public struct NotebookCatalog: Codable, Equatable, Sendable {
     }
     public static func documentCounts(_ documents: [DocumentMetadata]) -> [UUID: Int] {
         var counts: [UUID: Int] = [:]
-        for document in documents where document.status != .cancelled {
+        for document in documents where document.status != .cancelled && document.status != .trashed {
             if let id = (document.approved ?? document.editableFields).notebookID { counts[id, default: 0] += 1 }
         }
         return counts
@@ -250,6 +250,11 @@ extension NotebookCatalog {
         let previous = self; assignOrders(entries); ordering = .manual; recordChanges(from: previous)
     }
     public mutating func setOrdering(_ value: NotebookOrdering) { guard ordering != value else { return }; ordering = value; advance() }
+    public mutating func deleteEmptyNotebook(_ id:UUID) throws {
+        guard let index=notebooks.firstIndex(where:{ $0.id == id }) else { throw NotebookError.missingNotebook }
+        // Historical versions remain in history; deletion never cascades to documents.
+        notebooks.remove(at:index); revision = .init(parentID:revision.id,number:revision.number+1)
+    }
     public mutating func deleteEmptyGroup(_ id: UUID) throws {
         guard let index = groups.firstIndex(where: { $0.id == id }) else { throw NotebookError.missingGroup }
         guard !groups.contains(where: { $0.parentGroupID == id }), !notebooks.contains(where: { $0.parentGroupID == id }) else { throw NotebookError.groupNotEmpty }

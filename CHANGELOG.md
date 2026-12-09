@@ -1,5 +1,11 @@
 # Changelog
 
+## V1 Trash and document deletion
+
+- Add confirmed multi-document Move to Trash (context/Document menu, Command-Delete), Trash sidebar/count, read-only viewing, Restore, permanent deletion and Empty Trash. Allow only empty notebook/group deletion.
+- Keep recoverable payloads/history until purge. Versioned lifecycle catalogs, immutable revision evidence and device high-water state block stale sync/migration resurrection; permanent deletion journals a tombstone before removing owned copies.
+- Focused synthetic Trash/restore/search/count/backup, conflict, purge-interruption and migration-retry tests passed. Final Release and verified installation completed; legacy Trash restore revisions remain protected. No production documents or AI/OCR used.
+
 ## Original Formatting layout refinement
 
 - Preserve safe list-style shorthand/priority and logical indentation; add marker spacing defaults while respecting source none/inside/outside settings.

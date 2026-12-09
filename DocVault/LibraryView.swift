@@ -28,6 +28,9 @@ struct LibraryView: View {
     @State private var preparingPDF = false
     @State private var confirmingPartialAnalysis = false
     @State private var confirmingCancellation = false
+    @State private var confirmingTrash=false
+    @State private var trashAction:DocumentTrashAction = .moveToTrash
+    @State private var trashRequests:[DocumentTrashSelection]=[]
     @State private var showingCleanup = false
     @State private var extractionControlsExpanded = false
     @State private var workspaceWidth: CGFloat = 1320
@@ -36,10 +39,12 @@ struct LibraryView: View {
     private var destinations: [(String, String, String)] {
         [("inbox", "Inbox", "tray"), ("all", "All Documents", "doc.on.doc"),
          ("review", "Needs Review", "checkmark.bubble"), ("saved", "Saved", "checkmark.seal"),
-         ("cancelled", "Cancelled", "archivebox")]
+         ("cancelled", "Cancelled", "archivebox"), ("trash", "Trash", "trash")]
     }
     private func matches(_ record: DocumentMetadata, destination: String) -> Bool {
-        switch destination {
+        if record.status == .trashed { return destination == "trash" }
+        if destination == "trash" { return false }
+        return switch destination {
         case "inbox": record.status != .approved && record.status != .cancelled
         case "all": record.status != .cancelled
         case "review": [.awaitingReview, .failed].contains(record.status)
@@ -80,6 +85,9 @@ struct LibraryView: View {
                 HStack {
                     Text(destinationTitle).font(.headline)
                     Spacer()
+                    if destination == "trash" {
+                        Button("Empty Trash…",role:.destructive) { requestTrash(.deletePermanently,ids:[],empty:true) }.disabled(model.busy || (!model.documents.contains(where:{ $0.status == .trashed }) && model.pendingPermanentDeletions == 0))
+                    }
                     Menu {
                         Picker("List display", selection: $listDisplay) { Text("Detailed").tag("detailed"); Text("Compact").tag("compact") }
                         Toggle("Hide PDF extensions", isOn: $hideExtension)
@@ -103,12 +111,7 @@ struct LibraryView: View {
                     ForEach(records) { record in
                         DocumentRow(record: record, notebook: model.notebooks.first { $0.id == fields(record).notebookID }.map { model.notebookLabel($0) } ?? (fields(record).notebookID == nil ? nil : "Unresolved notebook"),
                                     processing: model.processingID == record.id, model: model).tag(record.id)
-                            .contextMenu {
-                                Menu("Move to Notebook") {
-                                    Button("No Notebook") { moveDocumentsFromRow(record,to:nil) }
-                                    ForEach(model.notebooks) { notebook in Button(model.notebookLabel(notebook)) { moveDocumentsFromRow(record,to:notebook.id) } }
-                                }.disabled(model.notebookMove(moveSelection(record)) == nil)
-                            }
+                            .contextMenu { documentContextMenu(record) }
 
                     }
                 }.listStyle(.inset).accessibilityLabel("Documents").accessibilityIdentifier("persistentDocuments")
@@ -141,6 +144,7 @@ struct LibraryView: View {
     }
     private var configuredWorkspace: some View {
         workspace
+        .focusedSceneValue(\.trashDocumentAction, moveToTrashCommand)
         .focusedSceneValue(\.newNote, { newNote = true })
         .focusedSceneValue(\.phoneCapture, { phoneCapture = true })
         .focusedSceneValue(\.nativeScan, { nativeScanning = true })
@@ -232,7 +236,7 @@ struct LibraryView: View {
             }
         }
         .task(id: DocumentListQuery(version: model.snapshotVersion, destination: destination, filter: query, sort: sort, tagIDs: selectedTags, tagMatch: tagMatch)) {
-            let matching = await model.fullTextMatches(query)
+            let matching = self.destination == "trash" ? nil : await model.fullTextMatches(query)
             let snapshot = model.documents.filter { matching?.contains($0.id) ?? true }
             let destination = self.destination, query = self.query, sort = self.sort
             let groupIDs = model.groupNotebookIDs(destination)
@@ -262,6 +266,14 @@ struct LibraryView: View {
             Button("Analyze Available Text") { Task { await model.analyze(allowPartialAnalysis: true) } }
             Button("Keep Reviewing", role: .cancel) {}
         } message: { Text("AI will use available text only. Missing pages remain marked; your review draft is preserved.") }
+        .confirmationDialog(trashConfirmation,isPresented:$confirmingTrash,titleVisibility:.visible) {
+            if case .restore = trashAction {
+                Button("Restore") { Task { await model.changeTrash(trashAction,selections:trashRequests) } }
+            } else {
+                Button(trashActionTitle,role:.destructive) { Task { await model.changeTrash(trashAction,selections:trashRequests) } }
+            }
+            Button("Cancel",role:.cancel) { trashRequests=[] }
+        } message: { Text(trashActionTitle == "Delete Permanently" ? "This removes owned document copies and history. Minimal deletion tombstones, source ENEX archives and independent backups remain. This cannot be undone in this library." : "Original documents and assignments remain protected. The action applies only to the confirmed selection.") }
         .confirmationDialog("Cancel this import?", isPresented: $confirmingCancellation) {
             Button("Cancel Import", role: .destructive) { Task { await model.cancelSelected() } }
             Button("Keep Reviewing", role: .cancel) {}
@@ -279,6 +291,33 @@ struct LibraryView: View {
                 }
                 Button("Done") { showingCleanup = false }.keyboardShortcut(.defaultAction)
             }.padding(24).frame(width: 560)
+        }
+    }
+    private var moveToTrashCommand:(@MainActor ()->Void)? {
+        guard !model.busy, !selectedDocuments.isEmpty, destination != "trash" else { return nil }
+        return { requestTrash(.moveToTrash,ids:selectedDocuments) }
+    }
+    @ViewBuilder private func documentContextMenu(_ record:DocumentMetadata) -> some View {
+                                if record.status == .trashed {
+                                    Button("Restore…") { requestTrash(.restore,ids:moveSelection(record)) }
+                                    Button("Delete Permanently…",role:.destructive) { requestTrash(.deletePermanently,ids:moveSelection(record)) }
+                                } else {
+                                Menu("Move to Notebook") {
+                                    Button("No Notebook") { moveDocumentsFromRow(record,to:nil) }
+                                    ForEach(model.notebooks) { notebook in Button(model.notebookLabel(notebook)) { moveDocumentsFromRow(record,to:notebook.id) } }
+                                }.disabled(model.notebookMove(moveSelection(record)) == nil)
+                                Divider()
+                                Button("Move to Trash…",role:.destructive) { requestTrash(.moveToTrash,ids:moveSelection(record)) }.disabled(model.busy || record.status == .processing)
+                                }
+    }
+    private var trashActionTitle:String {
+        switch trashAction { case .moveToTrash:"Move to Trash"; case .restore:"Restore"; case .deletePermanently:"Delete Permanently" }
+    }
+    private var trashConfirmation:String { "\(trashActionTitle): \(trashRequests.count) document(s)?" }
+    private func requestTrash(_ action:DocumentTrashAction,ids:Set<UUID>,empty:Bool = false) {
+        Task {
+            do { trashRequests=try await model.prepareTrashAction(action,ids:ids,empty:empty); guard !trashRequests.isEmpty else { return }; trashAction=action; confirmingTrash=true }
+            catch { model.errorMessage=error.localizedDescription }
         }
     }
     private func moveSelection(_ record:DocumentMetadata) -> Set<UUID> {
@@ -345,7 +384,7 @@ struct LibraryView: View {
                             if !model.isSaved && record.status != .cancelled {
                                 Button("Use Latest AI Suggestions") { model.useLatestSuggestion() }.disabled(model.busy)
                             }
-                            if model.isSaved { Text("Saved metadata reflects manual approval.").font(.caption) }
+                            if model.isSaved { Text(record.status == .trashed ? "In Trash — restore before editing." : "Saved metadata reflects manual approval.").font(.caption) }
                         } else { Text("No AI suggestions recorded. You can review and file manually.").font(.callout) }
                     }
                     InspectorSection("Evidence & Warnings") {
@@ -381,7 +420,13 @@ struct LibraryView: View {
                 }.padding(16).textFieldStyle(.roundedBorder)
             }.accessibilityIdentifier("metadataInspector")
             Divider()
-            if record.status == .cancelled {
+            if record.status == .trashed {
+                HStack {
+                    Button("Restore…") { requestTrash(.restore,ids:[record.id]) }
+                    Spacer()
+                    Button("Delete Permanently…",role:.destructive) { requestTrash(.deletePermanently,ids:[record.id]) }
+                }.disabled(model.busy).padding(14)
+            } else if record.status == .cancelled {
                 Button("Restore to Inbox") { Task { await model.restoreSelected() } }.disabled(model.busy).padding(14)
             } else if !model.isSaved {
                 VStack(spacing: 10) {
@@ -409,7 +454,7 @@ struct LibraryView: View {
                 }
                 if let diagnostic = record.processingDiagnostic { Text(diagnostic.reason).font(.caption).textSelection(.enabled) }
                 if let coverage = record.analysisCoverage { Text("\(coverage.status.rawValue) · \(coverage.requestCount) requests · \(coverage.durationSeconds, specifier: "%.1f")s. Coverage does not guarantee factual completeness.").font(.caption) }
-            }.disabled(model.busy || record.status == .cancelled)
+            }.disabled(model.busy || record.status == .cancelled || record.status == .trashed)
         }
     }
     private var primaryReview: some View {
@@ -431,9 +476,11 @@ struct LibraryView: View {
             Text(fields.filename).font(.title3.weight(.semibold)).textSelection(.enabled).accessibilityIdentifier("savedFilename")
             if let notebook = model.notebooks.first(where: { $0.id == fields.notebookID }) { Label(model.notebookLabel(notebook), systemImage: "book.closed") }
             else { Text(fields.notebookID == nil ? "Unassigned notebook" : "Unresolved notebook") }
-            Button("Move to Notebook…") {
-                if let record = model.selected { notebookAction = .move(record) }
-            }.disabled(model.busy).accessibilityIdentifier("moveApprovedNotebook")
+            if model.selected?.status != .trashed {
+                Button("Move to Notebook…") {
+                    if let record = model.selected { notebookAction = .move(record) }
+                }.disabled(model.busy).accessibilityIdentifier("moveApprovedNotebook")
+            }
             TagChipControl(tags: .constant(fields.tags), editable: false)
             Text("Summary").font(.caption.weight(.medium))
             Text(fields.summary ?? "No summary recorded.").font(.callout).textSelection(.enabled)

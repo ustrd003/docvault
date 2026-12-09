@@ -36,6 +36,7 @@ struct DocVaultApp: App {
 struct WorkspaceCommands: Commands {
     @FocusedValue(\.newNotebook) private var newNotebook
     @FocusedValue(\.newNote) private var newNote
+    @FocusedValue(\.trashDocumentAction) private var trashDocumentAction
     @FocusedValue(\.nativeScan) private var nativeScan
     @FocusedValue(\.phoneCapture) private var phoneCapture
     @FocusedValue(\.preparePDF) private var preparePDF
@@ -50,6 +51,9 @@ struct WorkspaceCommands: Commands {
             Button("Import from Evernote…") { openWindow(id: "evernote-migration") }
             Button("Inspect ENEX Files…") { openWindow(id: "enex-inspection") }
             Button("New Notebook…") { newNotebook?() }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(newNotebook == nil)
+        }
+        CommandMenu("Document") {
+            Button("Move to Trash…",role:.destructive) { trashDocumentAction?() }.keyboardShortcut(.delete,modifiers:[.command]).disabled(trashDocumentAction == nil)
         }
         CommandGroup(after: .sidebar) {
             Button("Toggle Metadata Inspector") { toggleInspector?() }

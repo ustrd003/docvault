@@ -83,7 +83,7 @@ final class ProductionLibraryFiles {
     private func relative(_ url:URL) throws -> String { try Self.relativePath(url,under:root) }
     private func metadataFiles() throws -> [URL] {
         let all = try LibraryBackupService.files(in:root,requireCurrent:false)
-        return try all.filter { url in let path = try relative(url); return ((!path.hasPrefix("staging/") && !path.hasPrefix("transactions/")) && url.lastPathComponent == "metadata.json") || ["library.json","notebooks.json","tags.json","tag-operation.json"].contains(path) }
+        return try all.filter { url in let path = try relative(url); return ((!path.hasPrefix("staging/") && !path.hasPrefix("transactions/")) && url.lastPathComponent == "metadata.json") || ["library.json","notebooks.json","tags.json","tag-operation.json","trash-state.json"].contains(path) }
     }
     func fingerprint() throws -> String {
         let urls = try LibraryBackupService.files(in:root,requireCurrent:false)
@@ -173,5 +173,20 @@ final class ProductionLibraryFiles {
             } catch { failure = error }
         }
         if let coordination { throw coordination }; if let failure { throw failure }
+    }
+}
+
+extension ProductionLibraryFiles {
+    func verifyTrashHead(_ current:DocumentTrashCatalog) throws {
+        for url in try journalFiles() {
+            let receipt:LibraryRevisionCopy
+            if let cached=journalCache[url.lastPathComponent] { receipt=cached }
+            else { receipt=try JSONDecoder().decode(LibraryRevisionCopy.self,from:Self.coordinatedRead(url)); journalCache[url.lastPathComponent]=receipt }
+            guard receipt.path == "trash-state.json" else { continue }
+            guard Self.hash(receipt.data) == receipt.sha256 else { throw LibraryError.integrityFailure }
+            let historical=try JSONDecoder().decode(DocumentTrashCatalog.self,from:receipt.data)
+            try historical.validate(for:current.libraryID)
+            guard historical.accepts(current) else { throw LibraryStorageError.conflict("Trash state is older than retained revision evidence. Stale document resurrection was blocked.") }
+        }
     }
 }

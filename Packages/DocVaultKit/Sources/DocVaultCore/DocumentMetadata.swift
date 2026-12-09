@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ProcessingStatus: String, Codable, CaseIterable, Sendable {
-    case pendingImport, readyForAnalysis, processing, awaitingReview, approved, failed, cancelled
+    case pendingImport, readyForAnalysis, processing, awaitingReview, approved, failed, cancelled, trashed
     public var label: String {
         switch self {
         case .pendingImport: "Pending import"
@@ -11,6 +11,7 @@ public enum ProcessingStatus: String, Codable, CaseIterable, Sendable {
         case .approved: "Approved"
         case .failed: "Failed"
         case .cancelled: "Cancelled"
+        case .trashed: "Trash"
         }
     }
 }

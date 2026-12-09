@@ -5,6 +5,8 @@ import DocVaultServices
 
 @MainActor
 final class LibraryViewModel: ObservableObject {
+    @Published var trashRevisions:[UUID:UUID] = [:]
+    @Published var pendingPermanentDeletions=0
     @Published var notebooks: [NotebookChoice] = []
     @Published var notebookCatalog = NotebookCatalog()
     @Published var tagCatalog = TagCatalog()
@@ -96,7 +98,7 @@ final class LibraryViewModel: ObservableObject {
     var libraryLabel: String { demonstration ? LibraryStorageKind.demonstration.label : libraryKind.label }
     var isOpen: Bool { store != nil }
     var selected: DocumentMetadata? { documents.first { $0.id == selectedID } }
-    var isSaved: Bool { selected?.status == .approved }
+    var isSaved: Bool { selected?.status == .approved || selected?.status == .trashed }
     var canReview: Bool { !tagRecoveryRequired && selected != nil && !isSaved && selected?.status != .cancelled && selected?.status != .processing && selectedID != processingID }
     var sanitizedFilename: String { FilenamePolicy.sanitize(draft.filename, fileExtension: selected?.sourceFormat ?? "pdf") }
     var duplicateDescription: String {
@@ -148,6 +150,7 @@ final class LibraryViewModel: ObservableObject {
         let generation = UUID(); refreshGeneration = generation
         let snapshot = try await store.snapshot()
         guard refreshGeneration == generation else { return }
+        trashRevisions=snapshot.trashRevisions; pendingPermanentDeletions=snapshot.pendingPermanentDeletions
         tagCatalog = snapshot.tagCatalog; tagCounts = tagCatalog.counts(snapshot.documents); tagRecoveryRequired = snapshot.tagRecoveryRequired
         notebookCatalog = snapshot.notebookCatalog
         groupCounts = notebookCatalog.groupCounts(notebookCounts: NotebookCatalog.documentCounts(snapshot.documents))
@@ -631,5 +634,32 @@ extension LibraryViewModel {
         }
         do { try await refresh(); if let id = selectedID { loadedID = nil; await select(id) } } catch { show(error) }
         if failures > 0 { errorMessage = "Assigned \(successes) of \(request.items.count) documents; \(failures) could not move. Files are preserved. Reload changed documents before retrying." }
+    }
+}
+
+extension LibraryViewModel {
+    func prepareTrashAction(_ action:DocumentTrashAction,ids:Set<UUID>,empty:Bool = false) async throws -> [DocumentTrashSelection] {
+        guard let store, !busy, !storageBusy else { throw LibraryError.invalidState }
+        draftChanged(); await draftWrite?.value
+        guard ensureDraftSaved(selectedID) else { throw LibraryError.staleRevision }
+        if empty { return try await store.trashSelections(includePendingPurges:true) }
+        try await refresh()
+        let selected=documents.filter { ids.contains($0.id) }
+        guard selected.count == ids.count, !selected.isEmpty, selected.allSatisfy({ $0.status != .processing }) else { throw LibraryError.invalidState }
+        return selected.map { .init(id:$0.id,metadataRevision:$0.revision.id,trashRevision:trashRevisions[$0.id]) }
+    }
+    func changeTrash(_ action:DocumentTrashAction,selections:[DocumentTrashSelection]) async {
+        guard let store, !busy else { return }
+        busy=true; defer { busy=false }
+        do {
+            let result=try await store.performTrashAction(action,selections:selections)
+            try await refresh()
+            if let id=selectedID, selections.contains(where:{ $0.id == id }) { loadedID=nil; await select(nil) }
+            if result.failed > 0 || !result.messages.isEmpty { errorMessage="Completed \(result.succeeded) of \(selections.count). " + result.messages.joined(separator:"\n") }
+        } catch { show(error) }
+    }
+    func deleteEmptyNotebook(_ id:UUID) async {
+        guard let store,!busy else { return }; busy=true; defer { busy=false }
+        do { try await store.deleteEmptyNotebook(id); try await refresh() } catch { show(error) }
     }
 }
