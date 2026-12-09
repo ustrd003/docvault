@@ -1883,3 +1883,26 @@ private extension LocalLibraryStore {
         return true
     }
 }
+
+public extension LocalLibraryStore {
+    /// Always the immutable migrated ENML; edited note revisions remain independently selected.
+    func richNotePreview(_ id:UUID) throws -> RichNotePreview {
+        let record = try document(id), prefix = try base(record)
+        guard let migration = record.migration, let enml = migration.files.first(where:{ $0.path == "content.enml" }) else { throw LibraryError.invalidState }
+        let url = try safeURL("\(prefix)/content.enml")
+        if productionFiles != nil { try ProductionLibraryFiles.available(url,current:false) }
+        guard enml.bytes <= 10_000_000, Int64(try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? -1) == enml.bytes, try Self.checksum(of:url) == enml.sha256 else { throw LibraryError.integrityFailure }
+        var images:[String:Data] = [:], ambiguous:Set<String> = []
+        var total:Int64 = 0
+        for (index,resource) in migration.resources.enumerated() where resource.mime.lowercased().hasPrefix("image/") {
+            guard let hash = resource.md5?.lowercased(), hash.range(of:"^[0-9a-f]{32}$",options:.regularExpression) != nil,
+                  let file = resource.file, file.bytes <= 25_000_000, total + file.bytes <= 64_000_000 else { continue }
+            guard images.count < 128, let data = try? Data(contentsOf:attachmentURL(id,index:index)) else { continue }
+            total += Int64(data.count)
+            if let existing = images[hash], existing != data { ambiguous.insert(hash) }
+            else { images[hash] = data }
+        }
+        for hash in ambiguous { images[hash] = nil }
+        return try SafeENMLRenderer.render(String(contentsOf:url,encoding:.utf8),images:images)
+    }
+}

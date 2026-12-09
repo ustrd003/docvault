@@ -1,5 +1,7 @@
 import SwiftUI
 import AppKit
+import WebKit
+import DocVaultServices
 import DocVaultCore
 
 struct NoteEditorWorkspace: View {
@@ -37,6 +39,8 @@ struct NoteDocumentWorkspace: View {
     let record: DocumentMetadata
     @ObservedObject var model: LibraryViewModel
     @State private var content: SafeNoteContent?
+    @State private var rich: RichNotePreview?
+    @State private var mode = "plain"
     @State private var message = ""
     @State private var editing = false
     @State private var preview: AttachmentChoice?
@@ -44,7 +48,19 @@ struct NoteDocumentWorkspace: View {
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             HStack { Text(record.displayTitle).font(.title2.bold()).textSelection(.enabled); Spacer(); Button("Edit Note…") { editing = true }.disabled(content == nil || record.status == .cancelled) }
-            if let content { SafeNoteTextView(content:content); ForEach(Array(content.warnings.enumerated()),id:\.offset) { _,warning in Text(warning).font(.caption) } }
+            if record.migration != nil {
+                Picker("Note view",selection:$mode) {
+                    Text("Original Formatting").tag("rich")
+                    Text(record.note == nil ? "Plain Text" : "Current Revision · Plain Text").tag("plain")
+                }.pickerStyle(.segmented)
+                if record.note != nil, mode == "rich" { Text("Viewing original imported ENML. Your edited note revision remains preserved; select Current Revision to view it.").font(.caption) }
+            }
+            if let content {
+                if mode == "rich", let rich {
+                    RichENMLWebView(preview:rich) { error in message = error; mode = "plain" }.id(rich.id).frame(maxWidth:.infinity,maxHeight:.infinity)
+                    ForEach(Array(rich.warnings.enumerated()),id:\.offset) { _,warning in Text(warning).font(.caption).lineLimit(3) }
+                } else { SafeNoteTextView(content:content); ForEach(Array(content.warnings.enumerated()),id:\.offset) { _,warning in Text(warning).font(.caption) } }
+            }
             else { Text(message.isEmpty ? "Loading note…" : message).textSelection(.enabled); Spacer() }
             if !record.reviewWarnings.isEmpty { DisclosureGroup("Source Warnings (\(record.reviewWarnings.count))") { ForEach(Array(record.reviewWarnings.enumerated()),id:\.offset) { _,warning in Text(warning).font(.caption).textSelection(.enabled) } } }
             if let resources = record.migration?.resources, !resources.isEmpty {
@@ -64,7 +80,20 @@ struct NoteDocumentWorkspace: View {
             }
             if !message.isEmpty, content != nil { Text(message).font(.caption).textSelection(.enabled) }
         }.padding(18)
-        .task(id:record.revision.id) { content = nil; message = ""; do { content = try await model.noteContent(record.id) } catch { message = error.localizedDescription } }
+        .task(id:record.revision.id) {
+            content = nil; rich = nil; message = ""; mode = "plain"
+            do {
+                let plain = try await model.noteContent(record.id)
+                guard !Task.isCancelled else { return }; content = plain
+                if record.migration != nil {
+                    do {
+                        let preview = try await model.richNotePreview(record.id)
+                        guard !Task.isCancelled else { return }; rich = preview
+                        if record.note == nil { mode = "rich" }
+                    } catch { message = "Original rich preview unavailable. Plain Text and attachments remain available. " + error.localizedDescription }
+                }
+            } catch { message = error.localizedDescription }
+        }
         .sheet(isPresented:$editing) { NoteEditorWorkspace(model:model,record:record) }
         .sheet(item:$preview) { choice in AttachmentViewer(choice:choice) }
         .confirmationDialog("Open a verified copy in its default application?",isPresented:Binding(get:{ external != nil },set:{ if !$0 { external = nil } })) {
@@ -104,4 +133,13 @@ private struct AttachmentViewer: View {
             else { ContentUnavailableView("No Safe Inline Preview",systemImage:"doc",description:Text("Use Open Original to view this format in its default application.")) }
         }.frame(minWidth:640,minHeight:500)
     }
+}
+
+/// A new preview identity gets a new isolated web view/resource map.
+private struct RichENMLWebView:NSViewRepresentable {
+    let preview:RichNotePreview
+    let failed:@MainActor (String)->Void
+    func makeNSView(context:Context) -> OfflineRichNoteWebView { OfflineRichNoteWebView(preview:preview,failed:failed) }
+    func updateNSView(_ view:OfflineRichNoteWebView,context:Context) { }
+    static func dismantleNSView(_ view:OfflineRichNoteWebView,coordinator:()) { view.stopLoading(); view.navigationDelegate = nil }
 }

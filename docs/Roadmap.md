@@ -63,3 +63,5 @@ Version 1 release remains in manual acceptance with local-processing/approval-on
 ## V2 backlog — document drag-and-drop defect
 
 Document dragging is disabled for V1. Manual acceptance found an initial failed notebook drop followed by failed drags/context-menu moves and loss of Command+Tab/Dock activation until app restart. Root cause remains uninvestigated. In V2 investigate native drag-session cancellation/completion and activation before re-enabling. Preserve notebook/group organization dragging; use right-click Move to Notebook for V1 single/multiple saved-document reassignment. No V2 work is authorized now.
+
+Safe read-only rich migrated-note viewing is included in V1. Advanced rich editing remains V2; no other V2 work begins.

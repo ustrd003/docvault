@@ -1,0 +1,109 @@
+import Foundation
+#if canImport(FoundationXML)
+import FoundationXML
+#endif
+import CryptoKit
+import ImageIO
+import UniformTypeIdentifiers
+import DocVaultCore
+
+public struct RichNotePreview: Sendable {
+    public let id = UUID()
+    public let html:String
+    public let images:[String:Data] // PNG bytes only, indexed by opaque tokens; never paths.
+    public let warnings:[String]
+}
+public enum SafeENMLRenderer {
+    public static func render(_ enml:String,images:[String:Data] = [:]) throws -> RichNotePreview {
+        guard enml.utf8.count <= 10_000_000, !enml.uppercased().contains("<!ENTITY") else { throw LibraryStorageError.invalid("Rich preview rejected oversized ENML or custom XML entities. Use Plain Text; originals remain retained.") }
+        let delegate = HTMLMarkup(images:images), parser = XMLParser(data:Data(enml.drop(while:{ $0.isWhitespace || $0 == "\u{FEFF}" }).utf8))
+        parser.shouldProcessNamespaces = true; parser.shouldResolveExternalEntities = false; parser.externalEntityResolvingPolicy = .never; parser.delegate = delegate
+        guard parser.parse(), delegate.root else { throw LibraryStorageError.invalid("ENML cannot be safely rendered. Plain Text and original attachments remain available.") }
+        let csp = "default-src 'none'; script-src 'none'; connect-src 'none'; img-src docvault-note:; style-src 'unsafe-inline'; font-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'"
+        let html = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(csp)\"><style>html{color-scheme:light}body{margin:12px;font:15px -apple-system,BlinkMacSystemFont,sans-serif;color:#222;background:white;overflow-wrap:break-word}img{max-width:100%;height:auto}table{max-width:100%}p{margin:.45em 0}h1,h2,h3,h4,h5,h6{margin:.6em 0 .25em} .attachment-placeholder{display:inline-block;border:1px solid #888;padding:3px;color:#444}</style></head><body>" + delegate.output + "</body></html>"
+        return .init(html:html,images:delegate.assets,warnings:delegate.warnings.sorted())
+    }
+    static func escaped(_ value:String) -> String { value.replacingOccurrences(of:"&",with:"&amp;").replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:">",with:"&gt;").replacingOccurrences(of:"\"",with:"&quot;").replacingOccurrences(of:"'",with:"&#39;") }
+    static func safeStyle(_ source:String) -> String {
+        guard source.count <= 8192 else { return "" }
+        let allowed:Set<String> = ["font","font-family","font-size","font-weight","font-style","font-variant","line-height","letter-spacing","word-spacing","text-align","text-decoration","text-transform","text-indent","white-space","vertical-align","color","background-color","background","border","border-top","border-bottom","border-left","border-right","border-width","border-style","border-color","border-collapse","border-spacing","border-radius","padding","padding-top","padding-bottom","padding-left","padding-right","margin","margin-top","margin-bottom","margin-left","margin-right","width","height","min-width","max-width","min-height","max-height","table-layout","display","float","clear","column-count","column-width","column-gap","column-rule","columns","break-inside","box-sizing","overflow-wrap","word-break","list-style-type","list-style-position","opacity","flex","flex-direction","flex-wrap","justify-content","align-items","gap","grid-template-columns","grid-template-rows","grid-column","grid-row"]
+        let functions = try! NSRegularExpression(pattern:"([A-Za-z-]+)\\s*\\(")
+        return source.split(separator:";").compactMap { declaration -> String? in
+            let parts = declaration.split(separator:":",maxSplits:1).map { $0.trimmingCharacters(in:.whitespacesAndNewlines) }
+            guard parts.count == 2, allowed.contains(parts[0].lowercased()), !parts[1].isEmpty,
+                  parts[1].range(of:"^[A-Za-z0-9\\s#.,%()'\"/+:_-]+$",options:.regularExpression) != nil else { return nil }
+            let value = parts[1], ns = value as NSString
+            guard functions.matches(in:value,range:NSRange(location:0,length:ns.length)).allSatisfy({ ["rgb","rgba","hsl","hsla","calc","min","max","clamp","repeat"].contains(ns.substring(with:$0.range(at:1)).lowercased()) }) else { return nil }
+            return parts[0].lowercased()+":"+value
+        }.joined(separator:";")
+    }
+}
+private final class HTMLMarkup:NSObject,XMLParserDelegate {
+    var output = "", root = false, assets:[String:Data] = [:], warnings:Set<String> = []
+    let images:[String:Data]
+    private var stack:[String] = [], blocked = 0, nodes = 0, tokens:[String:String] = [:]
+    private var decodedPixels = 0
+    private let allowed:Set<String> = ["div","span","p","br","hr","h1","h2","h3","h4","h5","h6","b","strong","i","em","u","s","strike","del","ins","sub","sup","small","big","font","blockquote","pre","code","ul","ol","li","dl","dt","dd","table","thead","tbody","tfoot","tr","td","th","caption","colgroup","col","center","a"]
+    private let dangerous:Set<String> = ["script","style","iframe","frame","frameset","object","embed","svg","math","form","input","button","select","textarea","link","meta","base","audio","video","source","canvas","applet","template","en-crypt"]
+    init(images:[String:Data]) { self.images = images }
+    private func image(_ hash:String) -> String? {
+        if let existing = tokens[hash] { return existing }
+        guard assets.count < 128, let data = images[hash], data.count <= 25_000_000,
+              Insecure.MD5.hash(data:data).map({String(format:"%02x",$0)}).joined() == hash,
+              let source = CGImageSourceCreateWithData(data as CFData,nil), let type = CGImageSourceGetType(source),
+              ["public.png","public.jpeg","public.tiff","com.compuserve.gif","com.microsoft.bmp","public.heic","public.heif","org.webmproject.webp"].contains(type as String),
+              let image = CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:4096,kCGImageSourceCreateThumbnailWithTransform:true] as CFDictionary) else { return nil }
+        let pixels = image.width * image.height
+        guard pixels + decodedPixels <= 40_000_000 else { return nil }
+        decodedPixels += pixels
+        let png = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(png,UTType.png.identifier as CFString,1,nil) else { return nil }
+        CGImageDestinationAddImage(destination,image,nil)
+        guard CGImageDestinationFinalize(destination), png.length <= 64_000_000 else { return nil }
+        let token = UUID().uuidString.lowercased(); assets[token] = png as Data; tokens[hash] = token; return token
+    }
+    func parser(_ parser:XMLParser,didStartElement name:String,namespaceURI:String?,qualifiedName:String?,attributes:[String:String]) {
+        nodes += 1; if nodes > 50_000 { parser.abortParsing(); return }
+        let tag = name.lowercased()
+        if blocked > 0 { blocked += 1; stack.append(""); return }
+        if dangerous.contains(tag) {
+            blocked = 1; stack.append(""); warnings.insert("Active content, custom stylesheets and encrypted content are not rendered.")
+            if tag == "en-crypt" { output += "<span class=\"attachment-placeholder\">[Encrypted content retained]</span>" }; return
+        }
+        if tag == "en-note" { guard !root else { parser.abortParsing(); return }; root = true }
+        guard root else { parser.abortParsing(); return }
+        let mapped = tag == "en-note" ? "div" : tag
+        var emitted = ""
+        if tag == "en-media" || tag == "img" {
+            let hash = (attributes["hash"] ?? "").lowercased()
+            if tag == "en-media", let token = image(hash) {
+                emitted = "img"; output += "<img src=\"docvault-note://resource/\(token)\" alt=\"Embedded note image\"" + safeAttributes(attributes,tag:"img") + ">"
+            } else { output += "<span class=\"attachment-placeholder\">[Attachment or unavailable image — use Original Attachments]</span>"; warnings.insert("External, missing, ambiguous or unsupported images are placeholders; no resources are fetched.") }
+        } else if tag == "en-todo" { output += attributes["checked"] == "true" ? "☑ " : "☐ " }
+        else if allowed.contains(mapped) { emitted = mapped; output += "<\(mapped)" + safeAttributes(attributes,tag:mapped) + ">" }
+        else { warnings.insert("Unsupported ENML elements/attributes were omitted while retaining readable content.") }
+        stack.append(["br","hr","col","img"].contains(emitted) ? "" : emitted)
+    }
+    private func safeAttributes(_ values:[String:String],tag:String) -> String {
+        var result = ""
+        if let style = values["style"] { let safe = SafeENMLRenderer.safeStyle(style); if !safe.isEmpty { result += " style=\"\(SafeENMLRenderer.escaped(safe))\"" }; if safe != style { warnings.insert("Only safe inline CSS is retained; external styles, positioning and unsupported declarations are omitted.") } }
+        let numeric:Set<String> = ["colspan","rowspan","width","height","border","cellpadding","cellspacing","start","size","span"]
+        for key in numeric.sorted() {
+            if let value = values[key], value.count <= 7, value.range(of:"^[0-9]{1,5}%?$",options:.regularExpression) != nil { result += " \(key)=\"\(value)\"" }
+        }
+        for key in ["align","valign","bgcolor","color","face","type"] {
+            if let value = values[key], value.count <= 200, value.range(of:"^[A-Za-z0-9 #,.'_-]+$",options:.regularExpression) != nil { result += " \(key)=\"\(SafeENMLRenderer.escaped(value))\"" }
+        }
+        return result
+    }
+    func parser(_ parser:XMLParser,didEndElement name:String,namespaceURI:String?,qualifiedName:String?) {
+        guard let tag = stack.popLast() else { return }
+        if blocked > 0 { blocked -= 1; return }
+        if !tag.isEmpty { output += "</\(tag)>" }
+    }
+    func parser(_ parser:XMLParser,foundCharacters text:String) { if blocked == 0 { output += SafeENMLRenderer.escaped(text) } }
+    func parser(_ parser:XMLParser,foundCDATA data:Data) { if blocked == 0 { output += SafeENMLRenderer.escaped(String(decoding:data,as:UTF8.self)) } }
+    func parser(_ parser:XMLParser,foundInternalEntityDeclarationWithName name:String,value:String?) { parser.abortParsing() }
+    func parser(_ parser:XMLParser,foundExternalEntityDeclarationWithName name:String,publicID:String?,systemID:String?) { parser.abortParsing() }
+    func parser(_ parser:XMLParser,resolveExternalEntityName name:String,systemID:String?) -> Data? { nil }
+}

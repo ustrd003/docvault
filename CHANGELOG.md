@@ -1,5 +1,10 @@
 # Changelog
 
+## V1 rich migrated-note viewing
+
+- Add sanitized offline WebKit preview of original ENML with safe formatting/tables/columns and verified in-position raster images; preserve plain-text revisions, attachment controls and originals.
+- Focused sanitizer and synthetic recipe/native-WebKit integrity tests, one Release build and verified installation passed. Advanced rich editing remains V2.
+
 ## Automatic capture review synchronization
 
 - Track the editor’s loaded draft baseline separately from refreshed list metadata; update clean inspectors with completed capture/AI results without inventing draft edits.

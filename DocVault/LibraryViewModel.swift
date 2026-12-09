@@ -482,6 +482,7 @@ extension LibraryViewModel {
         do { try await store.synchronizeSearchIndex(rebuild:true); searchMessage = "Local search index rebuilt."; snapshotVersion += 1 }
         catch { searchMessage = error.localizedDescription }
     }
+    func richNotePreview(_ id:UUID) async throws -> RichNotePreview { guard let store else { throw LibraryError.closed }; return try await store.richNotePreview(id) }
     func noteContent(_ id:UUID) async throws -> SafeNoteContent { guard let store else { throw LibraryError.closed }; return try await store.noteContent(id) }
     func writeNote(id:UUID?,title:String,text:String,revision:UUID?) async throws {
         guard let store else { throw LibraryError.closed }
