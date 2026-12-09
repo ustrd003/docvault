@@ -109,14 +109,7 @@ struct LibraryView: View {
                                     ForEach(model.notebooks) { notebook in Button(model.notebookLabel(notebook)) { moveDocumentsFromRow(record,to:notebook.id) } }
                                 }.disabled(model.notebookMove(moveSelection(record)) == nil)
                             }
-                            .onDrag {
-                                let provider = NSItemProvider()
-                                if let request = model.notebookMove(moveSelection(record)), let data = try? request.encode() {
-                                    model.documentNotebookDrag = request
-                                    provider.registerDataRepresentation(forTypeIdentifier:UTType.docvaultNotebookDocuments.identifier,visibility:.ownProcess) { completion in completion(data,nil); return nil }
-                                }
-                                return provider
-                            }
+
                     }
                 }.listStyle(.inset).accessibilityLabel("Documents").accessibilityIdentifier("persistentDocuments")
                 if records.isEmpty { Text(query.isEmpty ? (model.notebooks.contains { $0.id.uuidString == destination } ? "This notebook is empty" : "No documents here") : "No matching documents").foregroundStyle(.primary).font(.callout).padding() }

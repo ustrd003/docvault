@@ -30,7 +30,6 @@ final class LibraryViewModel: ObservableObject {
     @Published var previewURL: URL?
     @Published var extraction: ExtractedPDF?
     @Published var extractionConfiguration = ExtractionConfiguration()
-    @Published var documentNotebookDrag: NotebookDocumentMove?
     @Published var analysisMode: AnalysisMode = .quick
     @Published var analysisRun: AnalysisRun?
     @Published var analysisProgress: AnalysisProgress?
@@ -582,7 +581,7 @@ extension LibraryViewModel {
     }
     func moveDocuments(_ request:NotebookDocumentMove,to target:UUID?) async {
         guard let store, canMoveDocuments(request,to:target) else { errorMessage = "Only current saved documents from this library can be moved. Reload if they changed."; return }
-        busy = true; errorMessage = nil; defer { busy = false; documentNotebookDrag = nil }
+        busy = true; errorMessage = nil; defer { busy = false }
         var successes = 0, failures = 0
         for item in request.items {
             do { try await store.moveApprovedDocument(item.id,to:target,expectedRevision:item.revision); successes += 1 }

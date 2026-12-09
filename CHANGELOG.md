@@ -1,5 +1,9 @@
 # Changelog
 
+## V1 document drag mitigation
+
+- Disable document drag sources, notebook document-drop handlers and drag highlighting following a reported drag/activation hang. Preserve notebook/group dragging and right-click Move to Notebook. Defect deferred to V2; one Release build and verified installation completed. No root-cause investigation or unrelated tests.
+
 ## Publication warning and notebook usability
 
 - Classify retained local transactions using verified completion markers and published package integrity; keep incomplete/unverifiable warnings and all retained files.

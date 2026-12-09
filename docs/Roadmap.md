@@ -59,3 +59,7 @@ Package 1 is accepted for development. Package 2 implements production library s
 Packages 1 and 2 are accepted for development. Package 3 enables confirmed production migration and prepares standalone 1.0.0 installation. `v1.0.0-rc.1` preserves this baseline; final `v1.0.0` waits for manual acceptance. Stop here, with no personal migration. Setup and deferred Version 2 backlog: [Version1Setup.md](Version1Setup.md). Earlier milestone gates are historical; live iCloud/Apple-ID/NAS and prior incomplete UI/accessibility acceptance remain outstanding.
 
 Version 1 release remains in manual acceptance with local-processing/approval-only iCloud publication correction. Pending cloud data is preserved, not automatically migrated. No Version 2 begins; current resume state is DevelopmentCheckpoint.md.
+
+## V2 backlog — document drag-and-drop defect
+
+Document dragging is disabled for V1. Manual acceptance found an initial failed notebook drop followed by failed drags/context-menu moves and loss of Command+Tab/Dock activation until app restart. Root cause remains uninvestigated. In V2 investigate native drag-session cancellation/completion and activation before re-enabling. Preserve notebook/group organization dragging; use right-click Move to Notebook for V1 single/multiple saved-document reassignment. No V2 work is authorized now.
