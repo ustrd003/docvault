@@ -1,7 +1,9 @@
-# Resume checkpoint — V1 rich migrated-note viewing
+# Resume checkpoint — installer/launcher cleanup complete
 
-Original ENML now uses XML/tag/CSS sanitization and a nonpersistent offline WKWebView. Verified images are memory-only bounded PNG resources; content JavaScript, network/file schemes and navigation are independently blocked. Originals/migration data unchanged. Edited revisions remain default/current; Original Formatting is separately selectable. Plain fallback/attachment controls remain.
+Application source remains exactly at 2bfcb3e; canonical /Applications/DocVault.app matches the tested Release bundle byte-for-byte and passes signature verification. Only that app remains in Applications and in local.docvault.app Launch Services registrations. Noncanonical developer/trashed registrations were unregistered without deleting developer builds. No rebuild/regressions/AI/OCR or production-library/preferences/configuration changes.
 
-Synthetic fixture: Tests/Fixtures/ENEX/formatted-recipe.enex. Sanitizer test passed (.local/rich-enml-tests.log); native WebKit recipe/integrity test passed (.local/rich-enml-recipe-test.log). No production/AI/OCR/regression runs. SDK/blocker compatibility corrections completed before Release.
+The most recent verified previous app was archived/CRC-tested/extracted/signature-checked/content-compared at ~/Library/Application Support/DocVault Installer/Rollback/DocVault-previous.zip. macOS denied Trash deletion, so the user deleted only the seven verified DocVault backup apps in Finder. No unrelated Trash deletion. One rollback ZIP remains.
 
-One Release build passed (.local/rich-enml-release.log) after an initial permission-review timeout that did not start a build. Installed via Scripts/release-install.sh --install-only; signature/executable verified (.local/rich-enml-install.log). No production launch/modification or AI/OCR. Commit locally; no push or V2. Native personal-note acceptance remains manual; limits: ProductionStorage.md.
+Installer now uses private temporary staging, verified ZIP rollback outside Applications, replacement recovery and unchanged-source no-op. Explicit --cleanup-backups uses verified known app paths and refuses uncertain rollback replacement; denied removal is reported. zsh syntax, cleanup/archive and no-op installation checks passed. Launch Services registration was refreshed only for DocVault. Isolated launch created a UUID test library and visible native window; ApplePersistenceIgnoreState kept existing window state untouched. Only that test instance was closed.
+
+Ready for local script/docs commit; no push. Logs .local/installer-cleanup.log, installer-verification.log, installer-launch*.log. User can reopen the launcher/DocVault normally. No Version 2 begins.

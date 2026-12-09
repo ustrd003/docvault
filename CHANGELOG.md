@@ -1,5 +1,10 @@
 # Changelog
 
+## Installer rollback and application registration
+
+- Keep only the canonical app in Applications; store one verified previous app as a ZIP outside Applications, stage replacements privately and preserve rollback on installation failure.
+- Skip unchanged installations; add explicit verified legacy-backup cleanup and unregister build/retained temporary app paths during installation. Verified archive integrity, installer syntax/no-op, canonical bundle identity/content/signature, targeted registration and isolated launch. No application rebuild or library/settings changes.
+
 ## V1 rich migrated-note viewing
 
 - Add sanitized offline WebKit preview of original ENML with safe formatting/tables/columns and verified in-position raster images; preserve plain-text revisions, attachment controls and originals.
