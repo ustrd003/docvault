@@ -1,5 +1,11 @@
 # Changelog
 
+## Automatic capture review synchronization
+
+- Track the editor’s loaded draft baseline separately from refreshed list metadata; update clean inspectors with completed capture/AI results without inventing draft edits.
+- Retain genuine edits during processing and allow revision rebasing only when the manual-draft basis/source remain unchanged. Competing drafts and approval/publication safeguards remain protected.
+- Two deterministic tests passed for the stale-revision reproduction, local-only persistence and edit/conflict preservation; one Release build and verified installation passed. No AI/OCR reruns; native automatic-capture acceptance remains manual.
+
 ## V1 document drag mitigation
 
 - Disable document drag sources, notebook document-drop handlers and drag highlighting following a reported drag/activation hang. Preserve notebook/group dragging and right-click Move to Notebook. Defect deferred to V2; one Release build and verified installation completed. No root-cause investigation or unrelated tests.

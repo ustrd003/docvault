@@ -20,6 +20,9 @@ final class LibraryViewModel: ObservableObject {
     private var libraryAccessURL: URL?
     private var backupOperation = UUID()
     private var loadedRecordRevision: UUID?
+    private var loadedDraftBase: ReviewDraftBaseline?
+    private var refreshGeneration = UUID()
+    private var draftSaveGeneration = UUID()
     @Published var libraryID: UUID?
     @Published private(set) var notebookLabels: [UUID: String] = [:]
     @Published private(set) var notebookCounts: [UUID: Int] = [:]
@@ -57,6 +60,7 @@ final class LibraryViewModel: ObservableObject {
     private var draftWrite: Task<Void, Never>?
     private var loadedID: UUID?
     private var failedDraftID: UUID?
+    private let retainedDraftMessage = "Your review draft could not be saved. It remains open here. Check storage and permissions, then edit or retry before switching documents or processing."
     private let provider: any LocalAIProvider
     let demonstration: Bool
     private var selectionGeneration = UUID()
@@ -141,14 +145,36 @@ final class LibraryViewModel: ObservableObject {
     }
     private func refresh() async throws {
         guard let store else { return }
+        let generation = UUID(); refreshGeneration = generation
         let snapshot = try await store.snapshot()
+        guard refreshGeneration == generation else { return }
         tagCatalog = snapshot.tagCatalog; tagCounts = tagCatalog.counts(snapshot.documents); tagRecoveryRequired = snapshot.tagRecoveryRequired
         notebookCatalog = snapshot.notebookCatalog
         groupCounts = notebookCatalog.groupCounts(notebookCounts: NotebookCatalog.documentCounts(snapshot.documents))
         libraryKind = snapshot.kind; libraryID = snapshot.libraryID; documents = snapshot.documents; notebookCounts = NotebookCatalog.documentCounts(snapshot.documents); libraryWarnings = snapshot.warnings; notebooks = snapshot.notebooks
         notebookLabels = Dictionary(uniqueKeysWithValues: notebooks.map { ($0.id, $0.classificationName) })
         do { try await store.synchronizeSearchIndex(); searchMessage = nil } catch { searchMessage = "Full-text index unavailable; filename/title filtering remains available. Rebuild from Library Tools." }
+        guard refreshGeneration == generation else { return }
+        await reconcileReviewEditor(snapshot.documents,generation:generation)
+        guard refreshGeneration == generation else { return }
         snapshotVersion += 1
+    }
+    private func reconcileReviewEditor(_ latest:[DocumentMetadata],generation:UUID) async {
+        guard let id = selectedID, loadedID == id, !savingDraft, let baseline = loadedDraftBase,
+              let record = latest.first(where:{ $0.id == id }), baseline.record.revision.id != record.revision.id else { return }
+        if baseline.hasEdits(draft) {
+            // Keep real edits, including those made just before automatic processing began.
+            if canReview { draftChanged() }
+            return
+        }
+        let updated = ReviewDraftBaseline(record)
+        loadedDraftBase = updated; loadedRecordRevision = record.revision.id; draft = updated.fields
+        guard let store else { return }
+        let run = try? await store.analysisRun(id), text = try? await store.extractedText(id)
+        guard refreshGeneration == generation, loadedID == id, selectedID == id,
+              loadedDraftBase?.record.revision.id == record.revision.id else { return }
+        analysisRun = run; extraction = text
+        extractionConfiguration = record.extractionConfiguration ?? text?.configuration ?? .init()
     }
     func select(_ id: UUID?) async {
         // Capture a final field edit before any asynchronous selection work.
@@ -169,7 +195,8 @@ final class LibraryViewModel: ObservableObject {
                 do { text = try await store.extractedText(id) } catch { text = nil; errorMessage = "Verified original is available; extracted text is still synchronizing or needs integrity review. " + error.localizedDescription }
             } else { run = try await store.analysisRun(id); text = try await store.extractedText(id) }
             guard selectionGeneration == generation, selectedID == id else { return }
-            draft = record.status == .approved ? (record.approved ?? record.editableFields) : record.editableFields
+            let baseline = ReviewDraftBaseline(record)
+            loadedDraftBase = baseline; draft = baseline.fields
             loadedID = id; loadedRecordRevision = record.revision.id; previewURL = url; analysisRun = run; extraction = text
             extractionConfiguration = record.extractionConfiguration ?? text?.configuration ?? .init()
         } catch { if selectionGeneration == generation { show(error) } }
@@ -183,12 +210,14 @@ final class LibraryViewModel: ObservableObject {
     }
     func draftChanged() {
         guard (!busy || (processingID != nil && processingID != selectedID)), loadedID == selectedID, let id = selectedID, let store, canReview,
-              draft != selected?.editableFields else { return }
+              let baseline = loadedDraftBase, baseline.record.id == id, baseline.hasEdits(draft) else { return }
         let preceding = draftWrite
         let value = draft
         savingDraft = true
+        let saveGeneration = UUID(); draftSaveGeneration = saveGeneration
         draftWrite = Task {
             await preceding?.value
+            defer { if draftSaveGeneration == saveGeneration { savingDraft = false } }
             do {
                 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("--ui-fail-draft-save"),
@@ -196,12 +225,24 @@ final class LibraryViewModel: ObservableObject {
                     throw CocoaError(.fileWriteNoPermission)
                 }
                 #endif
-                try await store.saveDraft(id, draft: value, expectedRevision:libraryKind.isProduction ? loadedRecordRevision : nil)
-                if loadedID == id { loadedRecordRevision = try await store.document(id).revision.id }
-                if failedDraftID == id { failedDraftID = nil }
+                let basis = loadedDraftBase
+                try await store.saveDraft(id, draft: value, expectedRevision:basis?.record.revision.id,editingBase:basis)
+                let saved = try await store.document(id)
+                if loadedID == id {
+                    loadedRecordRevision = saved.revision.id; loadedDraftBase = ReviewDraftBaseline(saved)
+                    if draft == value { draft = loadedDraftBase!.fields }
+                }
+                if failedDraftID == id { failedDraftID = nil; errorMessage = nil }
+                if errorMessage == retainedDraftMessage { errorMessage = nil }
                 try await refresh()
-            } catch { failedDraftID = id; show(error) }
-            if draft == value { savingDraft = false }
+            } catch {
+                if let latest = try? await store.document(id), latest.status == .processing {
+                    // The capture owns this revision temporarily. Completion refresh will retry
+                    // real edits against their unchanged manual-draft basis.
+                    return
+                }
+                failedDraftID = id; show(error)
+            }
         }
     }
     func importPDF(_ url: URL, retainDuplicate: Bool = false) async {
@@ -344,10 +385,13 @@ final class LibraryViewModel: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: rootPath)])
     }
     private func ensureDraftSaved(_ id: UUID?) -> Bool {
-        guard let id, failedDraftID == id else { return true }
-        errorMessage = "Your review draft could not be saved. It remains open here. Check storage and permissions, then edit or retry before switching documents or processing."
+        guard let id else { return true }
+        let dirty = loadedID == id && loadedDraftBase?.hasEdits(draft) == true
+        guard failedDraftID == id || dirty else { return true }
+        errorMessage = retainedDraftMessage
         return false
     }
+
     private func show(_ error: Error) {
         if let error = error as? TagManagementError { errorMessage = error.localizedDescription }
         else if let error = error as? AIConfigurationError { errorMessage = error.localizedDescription }
@@ -377,11 +421,8 @@ extension LibraryViewModel {
             while !Task.isCancelled {
                 guard let self else { return }
                 do {
-                    let beforeDraft = self.draft
-                    let dirty = self.savingDraft || (self.selected != nil && self.draft != self.selected?.editableFields)
                     if try await self.store?.reloadSynchronizedChanges() == true {
                         try await self.refresh()
-                        if !dirty, !self.savingDraft, self.draft == beforeDraft, let id = self.selectedID { self.loadedID = nil; await self.select(id) }
                         self.storageMessage = "Synchronized changes loaded. Local drafts are retained; explicitly Reload in Library Settings before editing changed records."
                     }
                 } catch { self.storageMessage = error.localizedDescription }
@@ -476,7 +517,7 @@ extension LibraryViewModel {
         captureTask?.cancel(); await captureTask?.value; captureTask = nil
         await captureService?.shutdown(); captureService = nil; await store?.close()
         libraryAccessURL?.stopAccessingSecurityScopedResource(); libraryAccessURL = resolved
-        store = replacement; selectedID = nil; loadedID = nil; previewURL = nil; extraction = nil; analysisRun = nil; draft = .init(filename:"")
+        store = replacement; selectedID = nil; loadedID = nil; loadedDraftBase = nil; previewURL = nil; extraction = nil; analysisRun = nil; draft = .init(filename:"")
         rootPath = resolved.path; captureSnapshot = nil
         if allowTest { WorkspacePreferences.store.removeObject(forKey:Self.productionBookmarkKey) } else { WorkspacePreferences.store.set(bookmark,forKey:Self.productionBookmarkKey) }
         backupMessage = "No backup has been created for this library in this session."

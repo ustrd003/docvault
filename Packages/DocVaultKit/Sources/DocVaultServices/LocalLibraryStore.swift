@@ -571,11 +571,13 @@ public actor LocalLibraryStore {
             throw error
         }
     }
-    public func saveDraft(_ id: UUID, draft: FilingMetadata, expectedRevision:UUID? = nil) throws {
+    public func saveDraft(_ id: UUID, draft: FilingMetadata, expectedRevision:UUID? = nil, editingBase:ReviewDraftBaseline? = nil) throws {
         try requireTagReady()
         var record = try document(id)
         guard ![.approved, .cancelled, .processing].contains(record.status) else { throw LibraryError.invalidState }
-        if let expectedRevision, expectedRevision != record.revision.id { throw LibraryError.staleRevision }
+        if let expectedRevision, expectedRevision != record.revision.id {
+            guard let editingBase, editingBase.record.revision.id == expectedRevision, editingBase.permitsRebase(to:record) else { throw LibraryError.staleRevision }
+        }
         record.reviewDraft = try bindTagFields(draft, create: false); record.recordRevision(); try persistStaged(record)
     }
     public func cancel(_ id: UUID) throws {
