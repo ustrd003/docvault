@@ -113,7 +113,7 @@ public actor ENEXMigrationWizardService {
         guard draft.exports.allSatisfy({ candidate in plan.exports.contains { $0.id == candidate.id && $0.sha256 == candidate.sha256 } }) else { throw LibraryError.staleRevision }
         let existing = plan.exports
         plan.exports = draft.exports.map { candidate in
-            var item = existing.first { $0.id == candidate.id }!; item.targetNotebookID = candidate.targetNotebookID; item.tagMappings = candidate.tagMappings; item.tagPolicy = candidate.tagPolicy; return item
+            var item = existing.first { $0.id == candidate.id }!; item.targetNotebookID = candidate.targetNotebookID; item.tagMappings = candidate.tagMappings; item.tagPolicy = candidate.tagPolicy; item.decisions = candidate.decisions; return item
         }
         plan.notebooks = draft.notebooks; plan.groups = draft.groups; plan.step = min(2,max(0,draft.step)); try await save()
     }
@@ -163,6 +163,11 @@ public actor ENEXMigrationWizardService {
     public func confirm(destinationLibraryID: UUID) async throws {
         guard !plan.confirmed, plan.step == 2, destinationLibraryID == plan.libraryID else { throw LibraryError.invalidState }
         _ = try await validatedCatalog(); plan.confirmed = true; plan.status = "confirmed"; plan.step = 3; try await save()
+    }
+    public func deletedNoteOptions() async throws -> [UUID:[MigrationDeletedNote]] {
+        var result:[UUID:[MigrationDeletedNote]]=[:]
+        for entry in plan.exports { result[entry.id]=try await store.deletedMigrationNotes(hash:entry.sha256,notes:entry.preview?.notes ?? []) }
+        return result
     }
     public func updateDecisions(exportID: UUID, decisions: ENEXMigrationDecisions) async throws {
         guard !executing, let index = plan.exports.firstIndex(where: { $0.id == exportID }) else { throw LibraryError.invalidState }

@@ -36,7 +36,17 @@ public struct ENEXMigrationMapping: Codable, Equatable, Sendable {
         self.notebookID = notebookID; self.parentGroupID = parentGroupID; self.tagPolicy = tagPolicy; self.tags = tags
     }
 }
+public struct MigrationDeletedNote: Codable, Sendable, Identifiable {
+    public let id:Int, documentID:UUID, trashRevision:UUID, state:DocumentTrashState
+    public init(ordinal:Int,entry:DocumentTrashEntry) { id=ordinal; documentID=entry.id; trashRevision=entry.revision.id; state=entry.state }
+}
+public struct MigrationDeletedDecision: Codable, Sendable {
+    public let documentID:UUID, trashRevision:UUID, state:DocumentTrashState, replacementID:UUID
+    public init(_ note:MigrationDeletedNote) { documentID=note.documentID; trashRevision=note.trashRevision; state=note.state; replacementID=UUID() }
+}
 public struct ENEXMigrationDecisions: Codable, Sendable {
+    // Optional so plans created before explicit deleted-note recovery remain readable.
+    public var deletedNotes:[Int:MigrationDeletedDecision]?
     public var skipOrdinals: Set<Int>, retainOverlapOrdinals: Set<Int>, retrySkippedOrdinals: Set<Int>
     public init(skipOrdinals: Set<Int> = [], retainOverlapOrdinals: Set<Int> = [], retrySkippedOrdinals: Set<Int> = []) { self.skipOrdinals = skipOrdinals; self.retainOverlapOrdinals = retainOverlapOrdinals; self.retrySkippedOrdinals = retrySkippedOrdinals }
 }

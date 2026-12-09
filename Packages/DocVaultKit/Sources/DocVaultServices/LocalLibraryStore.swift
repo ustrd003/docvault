@@ -1076,16 +1076,67 @@ extension LocalLibraryStore {
         // Version 3 prevents older PDF-only binaries from modifying migrated records.
         let marker = try safeURL("library.json")
         var manifest = try JSONSerialization.jsonObject(with: readLibraryData(marker)) as? [String:Any] ?? [:]
-        manifest["schemaVersion"] = storageKind.isProduction ? max(4,manifest["schemaVersion"] as? Int ?? 4) : 3; try migrationWrite(JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]), to: marker)
+        manifest["schemaVersion"] = max(storageKind.isProduction ? 4 : 3,manifest["schemaVersion"] as? Int ?? 3); try migrationWrite(JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]), to: marker)
+        var rebuildOrdinals:Set<Int>=[]
+        for entry in checkpoint.entries {
+            guard let choice=decisions.deletedNotes?[entry.note.ordinal], choice.state == .purged,
+                  let deleted=trashEntry(choice.documentID), deleted.state == .purged, deleted.purgeComplete, deleted.revision.id == choice.trashRevision,
+                  matchesMigration(deleted,id:entry.id,export:checkpoint.exportSHA256,ordinal:entry.note.ordinal,fingerprint:entry.note.files.first(where:{ $0.path == "source-note.xml" })?.sha256),
+                  activeMigrationRecord(export:checkpoint.exportSHA256,ordinal:entry.note.ordinal,fingerprint:entry.note.files.first(where:{ $0.path == "source-note.xml" })?.sha256) == nil,
+                  !fm.fileExists(atPath:(try? safeURL("\(prefix)/work/\(entry.note.ordinal)"))?.path ?? "") else { continue }
+            rebuildOrdinals.insert(entry.note.ordinal)
+        }
+        if !rebuildOrdinals.isEmpty {
+            let rebuild=try safeURL("\(prefix)/deleted-rebuild-\(UUID())")
+            try fm.createDirectory(at:rebuild,withIntermediateDirectories:false)
+            defer { try? fm.removeItem(at:rebuild) }
+            let parsed=try ENEXMigrationParser.parse(safeURL("\(prefix)/source.enex"),into:rebuild,cancelled:cancelled)
+            for entry in checkpoint.entries where rebuildOrdinals.contains(entry.note.ordinal) {
+                guard let fresh=parsed.notes.first(where:{ $0.ordinal == entry.note.ordinal }), fresh.files == entry.note.files else { throw LibraryError.integrityFailure }
+                try fm.moveItem(at:rebuild.appendingPathComponent(String(entry.note.ordinal)),to:safeURL("\(prefix)/work/\(entry.note.ordinal)"))
+            }
+        }
         for index in checkpoint.entries.indices {
             defer { progress(.init(completed: index + 1, total: checkpoint.entries.count, stage: "Reconciling notes")) }
             var entry = checkpoint.entries[index]
-            let ordinal = entry.note.ordinal, workPath = "\(prefix)/work/\(ordinal)", destination = "documents/\(entry.id.uuidString)"
+            let ordinal = entry.note.ordinal, workPath = "\(prefix)/work/\(ordinal)"
             let fingerprint = entry.note.files.first(where:{ $0.path == "source-note.xml" })?.sha256
-            if migrationIsDeleted(id:entry.id,export:checkpoint.exportSHA256,ordinal:entry.note.ordinal,fingerprint:fingerprint) {
-                entry.state = "skipped"; entry.diagnostics = ["Note remains in Trash or was permanently deleted. Migration retry did not republish it."]
+            if decisions.skipOrdinals.contains(ordinal) {
+                entry.state="skipped"; entry.diagnostics=["Intentionally skipped by the migration plan."]
                 checkpoint.entries[index]=entry; try writeMigrationCheckpoint(&checkpoint); continue
             }
+            if let active=activeMigrationRecord(export:checkpoint.exportSHA256,ordinal:ordinal,fingerprint:fingerprint) {
+                // A recovered/reimported note may have a different UUID or source export.
+                // Verify before recognizing it; never create a second active copy.
+                do { try verifyMigrationFiles(active,prefix:base(active)); _ = try verify(active,prefix:base(active)); entry.id=active.id; entry.record=active; entry.state="imported"; entry.diagnostics=[] }
+                catch { entry.state="failed"; entry.diagnostics=["Existing active note could not be verified; no duplicate created."] }
+                checkpoint.entries[index]=entry; try writeMigrationCheckpoint(&checkpoint); continue
+            }
+            if let deleted=deletedMigrationEntry(id:entry.id,export:checkpoint.exportSHA256,ordinal:ordinal,fingerprint:fingerprint) {
+                guard let choice=decisions.deletedNotes?[ordinal], choice.documentID == deleted.id, choice.trashRevision == deleted.revision.id, choice.state == deleted.state else {
+                    entry.state="skipped"; entry.diagnostics=[deleted.state == .trashed ? "Note is in Trash. Restore requires explicit confirmation." : "Previously permanently deleted note intentionally not reimported without explicit confirmation."]
+                    checkpoint.entries[index]=entry; try writeMigrationCheckpoint(&checkpoint); continue
+                }
+                if cancelled() { stopped=true; continue }
+                if deleted.state == .trashed {
+                    do {
+                        let saved=try document(deleted.id)
+                        try verifyMigrationFiles(saved,prefix:base(saved)); _ = try verify(saved,prefix:base(saved))
+                        let restored=try performTrashAction(.restore,selections:[.init(id:saved.id,metadataRevision:saved.revision.id,trashRevision:deleted.revision.id)])
+                        guard restored.succeeded == 1 else { throw LibraryError.staleRevision }
+                        entry.id=saved.id; entry.record=try document(saved.id); entry.state="imported"; entry.diagnostics=["Restored retained note and verified attachments; original assignments preserved."]
+                        imported.insert(saved.id)
+                    } catch { entry.state="failed"; entry.diagnostics=["Restore could not verify the retained note or deletion revision; nothing reimported."] }
+                    checkpoint.entries[index]=entry; try writeMigrationCheckpoint(&checkpoint); continue
+                }
+                guard deleted.purgeComplete, trashEntry(choice.replacementID) == nil, records[choice.replacementID] == nil else {
+                    entry.state="unresolved"; entry.diagnostics=["Deletion recovery is incomplete or this reimport decision has already been consumed. Confirm a fresh plan decision."]
+                    checkpoint.entries[index]=entry; try writeMigrationCheckpoint(&checkpoint); continue
+                }
+                entry.id=choice.replacementID; entry.state="prepared"; entry.record=nil
+                checkpoint.entries[index]=entry; try writeMigrationCheckpoint(&checkpoint)
+            }
+            let destination="documents/\(entry.id.uuidString)"
             // Directory publication may have completed before the last checkpoint write.
             if fm.fileExists(atPath: try safeURL(destination).path) {
                 do {
@@ -1098,7 +1149,7 @@ extension LocalLibraryStore {
             }
             if cancelled() { stopped = true; continue }
             if entry.state == "imported" { entry.state = "failed"; entry.diagnostics = ["Previously published record is missing; no replacement created."]; checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint); continue }
-            if decisions.skipOrdinals.contains(ordinal) || (entry.state == "skipped" && !decisions.retrySkippedOrdinals.contains(ordinal)) { entry.state = "skipped"; checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint); continue }
+            if decisions.skipOrdinals.contains(ordinal) || (entry.state == "skipped" && !decisions.retrySkippedOrdinals.contains(ordinal) && decisions.deletedNotes?[ordinal] == nil) { entry.state = "skipped"; checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint); continue }
             if entry.note.invalid {
                 entry.state = "unresolved"; entry.diagnostics = ["Resource decoding or declared hashes failed. Complete source retained; publication withheld."]
                 checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint); continue
@@ -1186,6 +1237,7 @@ extension LocalLibraryStore {
             }
             report.diagnostics += entry.diagnostics.map { "Note \(entry.note.ordinal): \($0)" }
         }
+        do { try synchronizeSearchIndex() } catch { report.diagnostics.append("Search index refresh pending; use Rebuild Search Index.") }
         return report
     }
     private func verifyMigrationFiles(_ record: DocumentMetadata, prefix: String) throws {
@@ -1267,9 +1319,18 @@ extension LocalLibraryStore {
             try writeMigrationCheckpoint(&checkpoint)
         } else {
             let checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: readLibraryData(safeURL("\(prefix)/checkpoint.json")))
-            guard checkpoint.mapping == mapping else { throw LibraryError.staleRevision }
+            guard checkpoint.mapping == mapping || !(decisions.deletedNotes?.isEmpty ?? true) else { throw LibraryError.staleRevision }
+            if checkpoint.mapping != mapping { var updated=checkpoint; updated.mapping=mapping; try writeMigrationCheckpoint(&updated) }
         }
         return try resumeENEXMigration(exportSHA256: hash, decisions: decisions, cancelled: cancelled, progress: progress)
+    }
+    public func deletedMigrationNotes(hash:String,notes:[WizardNotePreview]) throws -> [MigrationDeletedNote] {
+        try requireMigrationTestRoot(); try loadTrashCatalogs()
+        return notes.compactMap { note in
+            guard activeMigrationRecord(export:hash,ordinal:note.id,fingerprint:note.fingerprint) == nil,
+                  let entry=deletedMigrationEntry(id:nil,export:hash,ordinal:note.id,fingerprint:note.fingerprint) else { return nil }
+            return .init(ordinal:note.id,entry:entry)
+        }
     }
     public func createWizardGroup(id: UUID, name: String, parentID: UUID?) throws {
         try requireMigrationTestRoot()
@@ -1289,10 +1350,10 @@ extension LocalLibraryStore {
         return checkpoint.entries.map { entry in
             var verified = 0, state = entry.state, diagnostics = entry.diagnostics
             let destination = "documents/\(entry.id.uuidString)"
-            if FileManager.default.fileExists(atPath: (try? safeURL(destination))?.path ?? "") {
+            if entry.state != "skipped", trashEntry(entry.id)?.state != .trashed, trashEntry(entry.id)?.state != .purged, FileManager.default.fileExists(atPath: (try? safeURL(destination))?.path ?? "") {
                 do {
                     let record = try readRecord("\(destination)/metadata.json")
-                    guard record.id == entry.id, record.migration?.exportSHA256 == hash, record.migration?.noteOrdinal == entry.note.ordinal, record.migration?.files == entry.note.files else { throw LibraryError.staleRevision }
+                    guard record.id == entry.id, (record.migration?.exportSHA256 == hash && record.migration?.noteOrdinal == entry.note.ordinal) || record.migration?.fingerprint == entry.note.files.first(where:{ $0.path == "source-note.xml" })?.sha256 else { throw LibraryError.staleRevision }
                     try verifyMigrationFiles(record, prefix: destination); _ = try verify(record, prefix: destination)
                     state = "imported"; verified = entry.note.resources.count; diagnostics += record.reviewWarnings
                 } catch { state = "failed"; diagnostics.append("Published package verification failed; preserved for repair.") }
@@ -2017,10 +2078,17 @@ private extension LocalLibraryStore {
             }
         }
     }
-    func migrationIsDeleted(id:UUID,export:String,ordinal:Int,fingerprint:String?) -> Bool {
-        trashEntries.values.contains { entry in
-            entry.state != .active && (entry.id == id || (entry.migrationExport == export && entry.migrationOrdinal == ordinal) || (fingerprint != nil && entry.migrationFingerprint == fingerprint))
-        }
+    func matchesMigration(_ entry:DocumentTrashEntry,id:UUID?,export:String,ordinal:Int,fingerprint:String?) -> Bool {
+        entry.id == id || (entry.migrationExport == export && entry.migrationOrdinal == ordinal) || (fingerprint != nil && entry.migrationFingerprint == fingerprint)
+    }
+    func activeMigrationRecord(export:String,ordinal:Int,fingerprint:String?) -> DocumentMetadata? {
+        records.values.filter { $0.status == .approved && trashEntry($0.id)?.state != .purged && trashEntry($0.id)?.state != .trashed &&
+            (($0.migration?.exportSHA256 == export && $0.migration?.noteOrdinal == ordinal) || (fingerprint != nil && $0.migration?.fingerprint == fingerprint && trashEntries.values.contains { $0.migrationFingerprint == fingerprint }))
+        }.sorted { $0.id.uuidString < $1.id.uuidString }.first
+    }
+    func deletedMigrationEntry(id:UUID?,export:String,ordinal:Int,fingerprint:String?) -> DocumentTrashEntry? {
+        trashEntries.values.filter { $0.state != .active && matchesMigration($0,id:id,export:export,ordinal:ordinal,fingerprint:fingerprint) }
+            .sorted { $0.modifiedAt == $1.modifiedAt ? $0.id.uuidString < $1.id.uuidString : $0.modifiedAt > $1.modifiedAt }.first
     }
     func purgeNeedsRetry(_ entry:DocumentTrashEntry) -> Bool {
         if !entry.purgeComplete { return true }

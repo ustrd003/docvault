@@ -8,6 +8,7 @@ import DocVaultServices
     @Published var plan: ENEXWizardPlan?
     @Published var catalog: LibrarySnapshot?
     @Published var report: ENEXWizardReport?
+    @Published var deletedNotes:[UUID:[MigrationDeletedNote]] = [:]
     @Published var destination = "Default destination: a new isolated test library. Select the current production library explicitly to migrate there."
     @Published var busy = false
     @Published var message = ""
@@ -33,7 +34,7 @@ import DocVaultServices
         }
     }
     private func refresh() async throws {
-        guard let service else { return }; plan = await service.currentPlan(); catalog = try await service.catalog(); destination = service.root.path
+        guard let service else { return }; plan = await service.currentPlan(); catalog = try await service.catalog(); destination = service.root.path; deletedNotes = try await service.deletedNoteOptions()
         if plan?.confirmed == true { report = try await service.report() }
     }
     private func persist() async throws {
@@ -90,6 +91,17 @@ import DocVaultServices
             }); try await refresh()
         }
     }
+    func authorizeDeleted(_ state:DocumentTrashState) {
+        guard var draft=plan else { return }
+        for i in draft.exports.indices {
+            for note in deletedNotes[draft.exports[i].id] ?? [] where note.state == state {
+                if draft.exports[i].decisions.deletedNotes == nil { draft.exports[i].decisions.deletedNotes=[:] }
+                draft.exports[i].decisions.deletedNotes?[note.id] = .init(note)
+                draft.exports[i].decisions.skipOrdinals.remove(note.id)
+            }
+        }
+        plan=draft; save()
+    }
     func cancel() { cancellation.cancel(); stage = "Cancellation requested; verified checkpoints are retained." }
     func exportReport() {
         let panel = NSSavePanel(); panel.allowedContentTypes = [.json]; panel.nameFieldStringValue = "DocVault-Migration-Reconciliation.json"
@@ -108,6 +120,8 @@ struct ENEXMigrationWizard: View {
     @StateObject private var model = ENEXWizardModel()
     @State private var acknowledged = false
     @State private var confirmation = false
+    @State private var deletedConfirmation = false
+    @State private var deletedAction:DocumentTrashState = .purged
     @State private var groupName = ""
     @State private var groupParent = ""
     private let steps = ["Select exports","Map destinations","Review plan","Migrate","Reconcile"]
@@ -126,6 +140,7 @@ struct ENEXMigrationWizard: View {
             if model.busy { ProgressView(value:model.fraction); HStack { Text(model.stage).font(.caption); Spacer(); Button("Cancel") { model.cancel() } } }
             ScrollView {
                 VStack(alignment:.leading,spacing:16) {
+                    if step >= 2 { deletedRecovery }
                     switch step {
                     case 0: selection
                     case 1: mapping
@@ -140,12 +155,29 @@ struct ENEXMigrationWizard: View {
         .confirmationDialog("Use the current production library for migration?",isPresented:$productionConfirmation,titleVisibility:.visible) {
             Button("Use Production Library") { do { model.useProduction(try library.migrationDestination()) } catch { model.message = error.localizedDescription } }
         } message: { Text("Destination: \(library.rootPath). Verify this location. Sources are staged here; final migration still requires mapping review and confirmation.") }
+        .confirmationDialog("\(deletedAction == .trashed ? "Restore" : "Reimport") \(deletedCount(deletedAction)) previously deleted notes?",isPresented:$deletedConfirmation,titleVisibility:.visible) {
+            Button(deletedAction == .trashed ? "Confirm Restore for All Eligible Notes" : "Confirm Reimport Previously Deleted Notes") { model.authorizeDeleted(deletedAction) }
+            Button("Cancel",role:.cancel) { }
+        } message: { Text("This saves an explicit decision for all eligible notes in this plan. Restore preserves retained assignments. Reimport creates new document identities from verified archives; deletion history remains. Changes occur only when you run the plan. No active duplicates will be created.") }
         .onChange(of:model.plan?.id) { _,_ in acknowledged = false }
         .onChange(of:model.plan?.step) { _,value in if value == 2 { acknowledged = false } }
         .confirmationDialog("Migrate into the displayed library?",isPresented:$confirmation,titleVisibility:.visible) {
             Button("Confirm and Migrate") { model.execute(confirm:true) }
             Button("Cancel",role:.cancel) { }
         } message: { Text("Only selected sources and confirmed catalog proposals will be migrated. Original ENEX files and unrelated documents remain unchanged. Potential duplicates require explicit decisions.") }
+    }
+    private func deletedCount(_ state:DocumentTrashState) -> Int { Set(model.deletedNotes.values.flatMap { $0 }.filter { $0.state == state }.map(\.documentID)).count }
+    private var deletedRecovery: some View {
+        GroupBox("Previously deleted notes") {
+            VStack(alignment:.leading,spacing:8) {
+                Text("In Trash: \(deletedCount(.trashed)) · Permanently deleted: \(deletedCount(.purged)). They remain skipped unless you explicitly authorize recovery.").font(.caption)
+                HStack {
+                    Button("Restore Trashed Notes…") { deletedAction = .trashed; deletedConfirmation = true }.disabled(deletedCount(.trashed) == 0)
+                    Button("Reimport Previously Deleted Notes…") { deletedAction = .purged; deletedConfirmation = true }.disabled(deletedCount(.purged) == 0)
+                }
+                Text("Confirmed recovery decisions in this plan: \((model.plan?.exports ?? []).reduce(0) { $0 + ($1.decisions.deletedNotes?.count ?? 0) })").font(.caption)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+        }
     }
     private var selection: some View {
         VStack(alignment:.leading,spacing:12) {

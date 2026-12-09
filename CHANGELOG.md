@@ -1,5 +1,11 @@
 # Changelog
 
+## Explicit Evernote deleted-note recovery
+
+- Distinguish recoverable Trash from permanently deleted notes in migration review/reconciliation. Confirm Restore or Reimport Previously Deleted Notes for all eligible notes in a plan, with affected-document counts.
+- Restore verifies retained content/attachments and preserves assignments. Reimport pins a new UUID to the deletion revision, reconstructs verified source staging, retains tombstones, and survives interruption without active duplicates. Automatic retries remain blocked; explicit skips remain skipped in reports.
+- Three focused synthetic tests passed, including new-plan persistence, stale decisions, integrity/search and interrupted publication; the affected overlapping-export case also passed. Single Release build and guarded install/signature verification passed. No production data or AI/OCR.
+
 ## Imported-note attachment viewing
 
 - Default unedited attachment-only PDF/image notes to the native preview; keep mixed notes in Original Formatting and edited notes on their current revision. Add an attachment selector and file-specific inline controls through opaque resource tokens.

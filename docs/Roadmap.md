@@ -69,3 +69,5 @@ Safe read-only rich migrated-note viewing is included in V1. Advanced rich editi
 V1 Trash/deletion and empty notebook/group management implemented for manual acceptance before bulk Evernote migration. Use disposable data and updated clients; no production deletion/migration was performed. Native/shared-cloud checks remain manual; no V2 begins.
 
 V1 imported-note attachment defaults/selector and safe inline attachment controls implemented for manual acceptance. Advanced rich editing remains V2.
+
+V1 explicit Evernote Trash restore/permanently-deleted reimport implemented for manual acceptance; no automatic resurrection or V2 work.
