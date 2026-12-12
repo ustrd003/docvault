@@ -1,3 +1,7 @@
+# Current track — Version 2
+
+V1 UAT accepted December 12, 2026 at `5141d4c`; preserved by local tag `v1-uat-complete`. V2 development branch: `codex/v2-package1`. [V2Backlog.md](V2Backlog.md) is the consolidated package order and backlog; only Package 1 is authorized now. Historical entries below retain prior evidence, not current scope restrictions.
+
 # Roadmap and backlog
 
 Current state: Accelerated Version 1 Package 1 implemented and awaiting review. V0.5.3 is committed at `1756732`, with user-accepted capture/camera evidence. Package 1 provides local rebuildable FTS5 search, safe migrated-note viewing, basic note creation/editing and original attachment access; Files/iCloud capture was already complete. Routine Package 1 UI acceptance is Bill’s manual check. Stop here. Package 2: production iCloud/shared storage, safe sync/conflicts/placeholders and independent backup/restore. Package 3: production Evernote migration, Applications installation, essential instructions and 1.0.0 release. No Packages 2/3 or personal-library modification/migration without explicit approval. Nonessential features/UI refinements defer to Version 2; reuse accepted tests and run only essential affected checks.

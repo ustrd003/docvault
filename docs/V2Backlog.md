@@ -1,0 +1,74 @@
+# DocVault V2 roadmap and consolidated backlog
+
+V1 UAT accepted by Bill on December 12, 2026. Baseline `5141d4c`, local tag `v1-uat-complete`; V2 branch `codex/v2-package1`. Preserve V1 production libraries, installed app, preferences and AI configurations. Historical incomplete native UI/accessibility, multi-device/iCloud and NAS verification are retained limitations, not retroactively passed tests. Package 1 only is authorized; stop for UAT before Package 2.
+
+## Package 1 — Performance and Reliability (current)
+
+- Persistent device-local library projection reusing SQLite/FTS; immediate cached notes, notebooks and counts, no complete startup metadata scan.
+- Cooperative incremental background reconciliation and changed-content indexing; automatic workspace refresh after own imports/changes.
+- Offline access to locally available verified originals; retain cached records during unavailable iCloud files, request downloads/retry automatically, meaningful sync/reload status.
+- Preserve tombstones, revision/conflict checks, originals, drafts and portable authoritative format. Cached state does not authorize writes until reconciliation validates catalogs/lifecycle/conflicts.
+- Synthetic 10,000+ note validation. Proposed targets: application display 1 s, indexed library 2 s, notebook switching 250 ms, typical search 500 ms. Separate measured library/API times from unmeasured native launch/render times; first population and reconciliation are background work.
+
+## Package 2 — Simplified Library and Import (not started)
+
+- One library shared in its entirety; remove user-facing private/shared production distinction, simplify settings, recommend Keep Downloaded.
+- Replace the Evernote wizard with file selection, destination notebook and Import. Hide plans/reconciliation while retaining durable internal recovery.
+- Advisory duplicate detection, intentional duplicates/deleted-note reimports, bulk Import Anyway. Preserve original creation/modification dates.
+- Processed/total progress; 100% only after all work completes. Completion summary with Done and Import Another File. Automatically refresh/select the destination notebook.
+
+## Package 3 — Workspace Redesign (not started)
+
+- Approved Preview-inspired icon; Evernote is the primary visual reference. Retain the supplied `DocVault-V2-Icon.png` for this package; do not replace V1 artwork now.
+- Responsive preview cards with text excerpts/images/PDF thumbnails/dates; retain compact list; omit notebook names on cards.
+- Clickable toolbar notebook breadcrumbs, edited date below toolbar, prominent title, collapsible panes and expanded-note mode.
+- Rename Notebook Groups to Notebooks; remove permanent Root drop target; top-level-area notebook dragging and context Move to Top Level; consolidate creation into a plus menu.
+- Remove redundant production labels and global three-dot toolbar menu while retaining native menu commands. Fix overlapping sidebar/tag controls; improve Inspector, dark mode/accessibility; standardize progress.
+- Evernote-inspired context menu: New Note; Open in New Tab or Window; Share; Rename; Move to; Copy to; Duplicate; Edit Tags; Add to Shortcuts; Pin to Notebook; Save as Template; Copy Note Link; Ask AI; Analyze Document; Make Searchable (OCR); Note Info; Export; Export as PDF; Print; Move to Trash. Multi-selection where appropriate; enable commands only when implemented.
+- Investigate the V1 document-drag session/activation defect before re-enabling document dragging. Preserve notebook/group dragging meanwhile.
+
+## Package 4 — Unified Note Viewer and Editor (not started)
+
+Continuous inline text/images/PDFs; automatic PDF-only viewing, multiple attachments, source placement/formatting/tables/aspect ratios, fewer mode switches. Rich-text editing with inserted images/attachments; better print/export/attachment actions. Existing notes benefit without reimport; immutable originals and revisions remain preserved.
+
+## Package 5 — Search and Background OCR (not started)
+
+Extract/index existing PDF text; reuse supported Evernote recognition; background OCR of scanned PDFs/images and existing imported notes without reimport. Checksum/revision-based no-repeat work, progress/pause/resume. Sort by original created/modified, imported, document date and title; per-notebook sort/view preferences. Preserve originals and metadata.
+
+## Package 6 — Interactive AI Document Analysis (not started)
+
+Ask AI panel for attachment/note questions, conversational follow-ups, summaries/tables/checklists, verifiable passages and clickable page references. Explicit not-found responses; copy answers/save as notes. Reuse on-device Apple Foundation Models, OCR/page-aware retrieval; no external AI submission or original attachment changes.
+
+## Package 7 — Backup, Shared Access and Release Validation (not started)
+
+Automated Synology backups with scheduling/retention/history; detailed backup/verify/restore progress. Validate authorized multi-user/device access, synchronization/conflicts/recovery and complete V2 release acceptance.
+
+## Future releases (retained, not authorized now)
+
+- AI naming/classification/tagging/summary quality; notebook-specific instructions/personal terminology; alternative local models.
+- Advanced search/smart notebooks; shortcuts, pinned notes, templates, internal links; multiple windows/tabs; native sharing.
+- Annual notebook rollover/archiving; scanner/camera improvements; automatic/barcode document separation; optional Touch ID.
+- Multi-document/library-wide AI analysis.
+- Synology replica/index/secure API; browser application with Tailscale; native iPhone/iPad clients, mobile capture/Share Sheet/Face ID/offline access; remote editing. Preserve the feasibility/security requirements in RemoteAccess.md.
+
+Use strict credit conservation: focused affected tests, one successful app build where practical, one representative large-library scenario with honest before/after measurements; no repeated V1 regressions, OCR/AI, routine screenshots or unrelated polish. One logical local commit, no push. Production documents are never development fixtures.
+
+## Package 1 validation and UAT
+
+Single-run comparison on this Mac, same valid synthetic 10,000-native-note scenario. V1 source was archived from 5141d4c and measured separately; no production content. Failed preliminary invalid-fixture timings were discarded.
+
+| Measurement | V1 baseline | V2 |
+|---|---:|---:|
+| Library open (V1 scan / V2 populated local cache) | 55.72 s | 0.73 s |
+| Snapshot available after open | 138 ms | 1.6 ms |
+| Warm indexed search, matching all 10,000 notes | 78 ms | 46 ms |
+| In-memory notebook filter | 13 ms | 11 ms |
+| Unchanged sync pass | 10.93 s | 6.79 s |
+
+V2 cold open returned in 16 ms, then initial verification/cache/search population took 69.66 s in background. The unchanged pass read zero document metadata payloads; it still checks shallow filesystem signatures and receipt/catalog state. Batches yield for interleaved navigation/read requests. These are service/API measurements, not native launch, pane rendering or actual iCloud latency. The proposed native-display/switching targets remain unverified; cold population is not complete within two seconds.
+
+Three focused V2 synthetic safety tests passed for offline/delayed packages, incremental zero-read reconciliation, tombstone high-water overlays, library/path cache binding, corrupt-index rebuild and genuine branch/stale-writer protection. The corrected large scenario passed all 10,000-note assertions. Final progress wording does not claim completion while search is still running. No V1 regression suite, AI/OCR, routine screenshots or production reads/writes.
+
+UAT with isolated synthetic/test libraries: launch the V2 Debug app; confirm first-run indexing status and responsive preview/navigation; restart to confirm cached notes/counts appear immediately; edit/import and verify automatic counts/search refresh; temporarily make a test package unavailable and restore it, checking retained cached rows and automatic retries; use Reload for explicit baseline adoption and confirm conflict warnings remain. Leave installed V1 and production data alone.
+
+Limits: first-time index population is substantial; each sweep still performs O(n) shallow signature checks; large legacy local-test/retained-transaction recovery retains existing routines. The small library descriptor must be accessible to establish identity/access before cache startup. Actual provider placeholders, multi-device iCloud, native rendering/accessibility and wall-clock application launch remain manual acceptance. Packages 2–7 have not begun.

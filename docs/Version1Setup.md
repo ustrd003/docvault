@@ -35,3 +35,9 @@ Version 2 backlog: camera/workspace polish, advanced rich editing, backup schedu
 ## Release-candidate validation
 
 The essential synthetic production-wizard test passed: destination authorization, final confirmation, cancellation/reopen/resume, idempotent repeat imports, schema/UUID preservation and unchanged source ENEX bytes. Existing accepted migration evidence is reused. Release build and signature verification passed; installed 1.0.0 launched through macOS Launch Services against a UUID synthetic library with isolated preferences. No personal library or export was accessed. Signature is local ad-hoc (no Developer ID/notarization); external distribution/Gatekeeper acceptance is unverified. No full regression, scanner/OCR/AI or routine UI checks were repeated.
+
+## V1 closeout / V2 isolation
+
+Bill declared V1 UAT complete December 12, 2026. Baseline `5141d4c`, local tag `v1-uat-complete`; installed V1, production documents/settings/scoped bookmarks and AI configurations are preserved. Historical incomplete automated UI/accessibility and live multi-device/iCloud/NAS validation remain recorded limitations; UAT acceptance does not claim those checks were performed. V1 includes the migration refresh/working-revision corrections and safe Trash/attachment viewing.
+
+V2 Package 1 develops on `codex/v2-package1`. Debug builds use `DevelopmentTestLibrary-v2` and `local.docvault.workspace.development.v2` preferences; existing production-opening restrictions remain. No production documents are used for development. Subsequent release installation and live-cloud acceptance are separate user actions.

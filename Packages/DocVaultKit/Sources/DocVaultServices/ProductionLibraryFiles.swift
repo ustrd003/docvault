@@ -14,13 +14,30 @@ final class ProductionLibraryFiles {
     var deviceIdentifier:UUID { device }
     private var known:[String:String] = [:]
     var failNextPublication = false
+    private var observed:[String:String]=[:]
     func hasExternalMetadataChanges() throws -> Bool {
         for url in try metadataFiles() {
-            let path = try relative(url), data = try Self.coordinatedRead(url)
+            let path=try relative(url), stamp=try Self.signature(url)
+            if observed[path] == stamp { continue }
+            let data=try Self.coordinatedRead(url)
             if known[path] != Self.hash(data) { return true }
+            observed[path]=stamp
         }
         return false
     }
+    static func signature(_ url:URL) throws -> String {
+        var fresh=url; fresh.removeAllCachedResourceValues()
+        let a=try fresh.resourceValues(forKeys:[.contentModificationDateKey,.fileSizeKey,.fileResourceIdentifierKey,.isSymbolicLinkKey,.ubiquitousItemDownloadingStatusKey,.ubiquitousItemIsDownloadingKey,.ubiquitousItemHasUnresolvedConflictsKey])
+        guard a.isSymbolicLink != true else { throw LibraryError.unsafePath }
+        return "\(a.contentModificationDate?.timeIntervalSince1970 ?? 0):\(a.fileSize ?? -1):\(String(describing:a.fileResourceIdentifier)):\(String(describing:a.ubiquitousItemDownloadingStatus)):\(a.ubiquitousItemIsDownloading ?? false):\(a.ubiquitousItemHasUnresolvedConflicts ?? false)"
+    }
+    func adoptCatalogBaselines() throws {
+        for path in ["library.json","notebooks.json","tags.json","trash-state.json","tag-operation.json"] {
+            let url=try Self.safe(path,under:root)
+            if FileManager.default.fileExists(atPath:url.path) { let data=try Self.coordinatedRead(url); known[path]=Self.hash(data); observed[path]=try Self.signature(url) }
+        }
+    }
+    func prime(_ path:String,hash:String,stamp:String,adopt:Bool = false) { if adopt || known[path] == nil { known[path]=hash; observed[path]=stamp } }
     private var journalCache:[String:LibraryRevisionCopy] = [:]
     init(root:URL,localState:URL) throws {
         self.root = root; self.localState = localState
@@ -74,7 +91,7 @@ final class ProductionLibraryFiles {
     }
     func read(_ url:URL) throws -> Data {
         let data = try Self.coordinatedRead(url), path = try relative(url)
-        if known[path] == nil { known[path] = Self.hash(data) }; return data
+        if known[path] == nil { known[path] = Self.hash(data) }; observed[path]=try Self.signature(url); return data
     }
     func seed() throws {
         known = [:]
@@ -82,16 +99,27 @@ final class ProductionLibraryFiles {
     }
     private func relative(_ url:URL) throws -> String { try Self.relativePath(url,under:root) }
     private func metadataFiles() throws -> [URL] {
-        let all = try LibraryBackupService.files(in:root,requireCurrent:false)
-        return try all.filter { url in let path = try relative(url); return ((!path.hasPrefix("staging/") && !path.hasPrefix("transactions/")) && url.lastPathComponent == "metadata.json") || ["library.json","notebooks.json","tags.json","tag-operation.json","trash-state.json"].contains(path) }
+        var result:[URL]=[]
+        for name in ["library.json","notebooks.json","tags.json","tag-operation.json","trash-state.json"] {
+            let url=try Self.safe(name,under:root)
+            if FileManager.default.fileExists(atPath:url.path) { result.append(url) }
+        }
+        let documents=try Self.safe("documents",under:root)
+        for url in try FileManager.default.contentsOfDirectory(at:documents,includingPropertiesForKeys:[.isSymbolicLinkKey],options:.skipsHiddenFiles) where UUID(uuidString:url.lastPathComponent) != nil {
+            guard try url.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink != true else { throw LibraryError.unsafePath }
+            result.append(url.appendingPathComponent("metadata.json"))
+        }
+        return result
     }
     func fingerprint() throws -> String {
-        let urls = try LibraryBackupService.files(in:root,requireCurrent:false)
-        let values = try urls.sorted(by:{ $0.path < $1.path }).map { url -> String in
-            let a = try url.resourceValues(forKeys:[.contentModificationDateKey,.fileSizeKey,.ubiquitousItemDownloadingStatusKey,.ubiquitousItemIsDownloadingKey,.ubiquitousItemIsUploadingKey,.ubiquitousItemHasUnresolvedConflictsKey])
-            return try relative(url)+":\(a.fileSize ?? -1):\(a.contentModificationDate?.timeIntervalSince1970 ?? 0):\(String(describing:a.ubiquitousItemDownloadingStatus)):\(a.ubiquitousItemIsDownloading ?? false):\(a.ubiquitousItemIsUploading ?? false):\(a.ubiquitousItemHasUnresolvedConflicts ?? false)"
+        // Revisions/catalogs/document metadata, never recursive ENEX/assets/backup walks.
+        let urls=try metadataFiles()+journalFiles()
+        var parts:[String]=[]
+        for url in urls.sorted(by:{ $0.path < $1.path }) {
+            do { parts.append(try relative(url)+":"+Self.signature(url)) }
+            catch { try? FileManager.default.startDownloadingUbiquitousItem(at:url); parts.append(url.lastPathComponent+":pending") }
         }
-        return Self.hash(Data(values.joined(separator:"\n").utf8))
+        return Self.hash(Data(parts.joined(separator:"\n").utf8))
     }
     private func journalFiles() throws -> [URL] {
         let folder = root.appendingPathComponent("revisions")

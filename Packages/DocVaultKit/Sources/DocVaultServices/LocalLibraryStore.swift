@@ -26,6 +26,8 @@ public struct LibrarySnapshot: Sendable {
     public let trashRevisions:[UUID:UUID]
     public let pendingPermanentDeletions:Int
     public let notebookCatalogRevision: UUID
+    public let notebookCounts:[UUID:Int], tagCounts:[UUID:Int], groupCounts:[UUID:Int]
+    public let synchronization:LibrarySynchronizationStatus
 }
 
 public enum LibraryError: Error, LocalizedError, Equatable, Sendable {
@@ -53,7 +55,7 @@ private typealias LibraryManifest = LibraryDescriptor
 
 enum SaveCheckpoint: Sendable { case beforePublication, afterPublication, publicationFile(Int), trashTombstone(UUID) }
 
-/// Single-writer, local-test-only repository. JSON and original bytes are authoritative.
+/// Single-writer repository. Portable files are authoritative; device-local indexes are rebuildable.
 public actor LocalLibraryStore {
     public nonisolated let root: URL
     private var lockDescriptor: Int32 = -1
@@ -69,13 +71,19 @@ public actor LocalLibraryStore {
     private var trashCatalogChanged=false
     private var closed = false
     private var searchIndex: LocalSearchIndex?
-    private var records: [UUID: DocumentMetadata] = [:]
+    private var records: [UUID: DocumentMetadata] = [:] { didSet { projection=nil } }
+    private var projection:([DocumentMetadata],[UUID:Int],[UUID:Int],[UUID:Int])?
+    private var indexedMode=false, indexedReady=false, reconciliationRunning=false, initialRecovery=false
+    private var recordStamps:[UUID:String]=[:]
+    private var synchronization=LibrarySynchronizationStatus()
+    private var pendingDownloads:Set<URL>=[]
+    private var searchRetryAfter:[UUID:Date]=[:]
     private var savedExtractionIDs: Set<UUID> = []
     private var incompletePublishedRecords: Set<UUID> = []
     private var warnings: [String] = []
     private var notebooks: [NotebookChoice] = []
-    private var notebookCatalog = NotebookCatalog()
-    private var tagCatalog = TagCatalog()
+    private var notebookCatalog = NotebookCatalog() { didSet { if oldValue != notebookCatalog { projection=nil } } }
+    private var tagCatalog = TagCatalog() { didSet { if oldValue != tagCatalog { projection=nil } } }
     private var tagRecoveryRequired = false
     private var verifiedMigrationArchives: Set<String> = []
     private var persistedCaptureRevision = 0
@@ -183,6 +191,7 @@ public actor LocalLibraryStore {
     private func base(_ record: DocumentMetadata) throws -> String { "\((record.status == .approved || (record.status == .trashed && trashEntry(record.id)?.published == true)) ? "documents" : "staging")/\(record.id.uuidString)" }
     private func readRecord(_ path: String) throws -> DocumentMetadata { try MetadataCodec.decode(readLibraryData(safeURL(path))) }
     private func writeRecord(_ record: DocumentMetadata, at path: String) throws {
+        try requireIndexedWrites()
         guard record.status != .trashed, trashEntry(record.id)?.state != .trashed, trashEntry(record.id)?.state != .purged else { throw LibraryError.invalidState }
         let url = try safeURL(path)
         let logical = path.hasPrefix("transactions/") ? "documents/\(record.id.uuidString)/metadata.json" : nil
@@ -222,7 +231,13 @@ public actor LocalLibraryStore {
 
     public func snapshot() throws -> LibrarySnapshot {
         try checkOpen(); applyTrashStates()
-        return .init(kind:storageKind,documents: records.values.sorted { $0.importedAt > $1.importedAt }, warnings: warnings, notebooks: notebookCatalog.choices, libraryID: libraryID, notebookCatalog: notebookCatalog, tagCatalog: tagCatalog, tagRecoveryRequired: tagRecoveryRequired, trashRevisions:trashEntries.mapValues(\.revision.id), pendingPermanentDeletions:trashEntries.values.filter { $0.state == .purged && purgeNeedsRetry($0) }.count, notebookCatalogRevision: notebookCatalog.revision.id)
+        if projection == nil {
+            let documents=records.values.sorted { $0.importedAt > $1.importedAt }
+            let counts=NotebookCatalog.documentCounts(documents)
+            projection=(documents,counts,tagCatalog.counts(documents),notebookCatalog.groupCounts(notebookCounts:counts))
+        }
+        let value=projection!
+        return .init(kind:storageKind,documents:value.0, warnings:warnings, notebooks:notebookCatalog.choices, libraryID:libraryID, notebookCatalog:notebookCatalog, tagCatalog:tagCatalog, tagRecoveryRequired:tagRecoveryRequired, trashRevisions:trashEntries.mapValues(\.revision.id), pendingPermanentDeletions:trashEntries.values.filter { $0.state == .purged && purgeNeedsRetry($0) }.count, notebookCatalogRevision:notebookCatalog.revision.id,notebookCounts:value.1,tagCounts:value.2,groupCounts:value.3,synchronization:synchronization)
     }
     private func loadNotebookCatalog() throws {
         let url = try safeURL("notebooks.json")
@@ -230,7 +245,7 @@ public actor LocalLibraryStore {
             let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
             let catalog = try decoder.decode(NotebookCatalog.self, from: readLibraryData(url))
             try catalog.validate()
-            if catalog.schemaVersion == 1 { try publishNotebookCatalog(catalog.upgraded()) }
+            if catalog.schemaVersion == 1 { if indexedMode && !indexedReady { notebookCatalog=try catalog.upgraded() } else { try publishNotebookCatalog(catalog.upgraded()) } }
             else { notebookCatalog = catalog }
         } else {
             if productionFiles != nil { try? FileManager.default.startDownloadingUbiquitousItem(at:url); throw LibraryStorageError.pending("Notebook catalog is not downloaded.") }
@@ -601,6 +616,7 @@ public actor LocalLibraryStore {
 
     @discardableResult
     public func approve(_ id: UUID, fields: FilingMetadata, expectedRevision: UUID) throws -> DocumentMetadata {
+        try requireIndexedWrites()
         var record = try document(id)
         guard record.revision.id == expectedRevision else { throw LibraryError.staleRevision }
         guard [.readyForAnalysis, .awaitingReview, .failed].contains(record.status) else { throw LibraryError.invalidState }
@@ -755,7 +771,7 @@ private struct TagJournal: Codable {
 
 extension LocalLibraryStore {
     private func requireTagReady() throws {
-        try checkOpen()
+        try checkOpen(); try requireIndexedWrites()
         if tagRecoveryRequired { throw TagManagementError.recoveryRequired }
     }
     private func tagEncoder() -> JSONEncoder { let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601; encoder.outputFormatting = [.prettyPrinted, .sortedKeys]; return encoder }
@@ -963,6 +979,7 @@ extension LocalLibraryStore {
         catch { await store.close(); throw error }
     }
     public func authorizeProductionMigration(destinationLibraryID: UUID) throws {
+        try requireIndexedWrites()
         try checkOpen(); guard storageKind.isProduction, destinationLibraryID == libraryID else { throw LibraryError.unsuitableRoot }
         try productionFiles?.checkConflicts(); productionMigrationAuthorized = true
     }
@@ -995,6 +1012,7 @@ extension LocalLibraryStore {
               try JSONDecoder().decode(UUID.self, from: readLibraryData(safeURL("migration-test.json"))) == libraryID else { throw LibraryError.unsuitableRoot }
     }
     private func migrationWrite(_ data: Data, to url: URL) throws {
+        try requireIndexedWrites()
         if let productionFiles, url.path.hasPrefix(root.path+"/") {
             var payload = data
             // Operational plans can revisit identical states within one timestamp second.
@@ -1510,6 +1528,7 @@ public extension LocalLibraryStore {
         record.status = .awaitingReview; record.recordRevision(); try persistStaged(record); return record
     }
     func saveNote(_ id:UUID,text:String,expectedRevision:UUID) throws -> DocumentMetadata {
+        try requireIndexedWrites()
         try checkOpen(); var record = try document(id)
         guard record.revision.id == expectedRevision else { throw LibraryError.staleRevision }
         guard record.note != nil || record.migration != nil, record.status != .processing, record.status != .cancelled, record.status != .trashed, text.utf8.count <= 5_000_000 else { throw LibraryError.invalidState }
@@ -1537,23 +1556,25 @@ public extension LocalLibraryStore {
         guard try Self.checksum(of:target) == resource.file!.sha256 else { throw LibraryError.integrityFailure }
         return target
     }
-    func synchronizeSearchIndex(rebuild:Bool = false) throws {
+    func synchronizeSearchIndex(rebuild:Bool = false,limit:Int = .max) throws {
         try checkOpen()
-        let cache = try localStateRoot?.appendingPathComponent("cache") ?? safeURL("cache")
-        try FileManager.default.createDirectory(at:cache,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-        let url = cache.appendingPathComponent("search.sqlite")
-        if rebuild { searchIndex = nil; if FileManager.default.fileExists(atPath:url.path) { try FileManager.default.removeItem(at:url) } }
-        if searchIndex == nil { searchIndex = try LocalSearchIndex(url:url) }
+        try openLocalIndex(rebuild:rebuild)
         guard let index = searchIndex else { throw LibraryError.invalidState }
         let current = Set(records.values.filter { $0.status != .trashed }.map { $0.id.uuidString })
         for id in Set(index.revisions.keys).subtracting(current) { try index.remove(id) }
+        searchRetryAfter=searchRetryAfter.filter { current.contains($0.key.uuidString) }
+        var updated=0
+        let notebookNames=Dictionary(uniqueKeysWithValues:notebookCatalog.choices.map { ($0.id,$0.classificationName) })
         for record in records.values where record.status != .trashed {
             let key = "package1-v1:" + record.revision.id.uuidString + notebookCatalog.revision.id.uuidString
             guard index.revisions[record.id.uuidString] != key else { continue }
+            if indexedMode, let retry=searchRetryAfter[record.id], retry > Date() { continue }
+            guard updated < limit else { break }; updated += 1
+            do {
             var parts = [record.originalFilename,record.displayTitle,record.importSource]
             for fields in [record.approved,record.reviewDraft,record.suggested].compactMap({ $0 }) {
                 parts += [fields.filename,fields.title ?? "",fields.tags.joined(separator:" "),fields.summary ?? "",fields.documentType ?? "",fields.documentDate?.value ?? "",fields.billingPeriod ?? "",fields.merchant ?? "",fields.amount?.value ?? "",fields.amount?.currency ?? ""]
-                if let id = fields.notebookID { parts.append(notebookCatalog.choices.first(where:{ $0.id == id })?.classificationName ?? "") }
+                if let id = fields.notebookID { parts.append(notebookNames[id] ?? "") }
             }
             if record.note != nil || record.migration != nil { parts.append(try noteContent(record.id).text) }
             if let migration = record.migration {
@@ -1568,10 +1589,15 @@ public extension LocalLibraryStore {
             if let extraction = try extractedText(record.id) { parts.append(extraction.text) }
             else if record.sourceFormat == "pdf", record.status != .pendingImport, record.status != .failed { parts.append(try nativeSearchText(documentURL(record.id))) }
             try index.upsert(id:record.id.uuidString,revision:key,body:parts.joined(separator:"\n"))
+            searchRetryAfter[record.id]=nil
+            } catch {
+                if !indexedMode { throw error }
+                searchRetryAfter[record.id]=Date().addingTimeInterval(15)
+            }
         }
     }
     func search(_ query:String) throws -> Set<UUID> {
-        try synchronizeSearchIndex(); return try searchIndex!.search(query).intersection(Set(records.values.filter { $0.status != .trashed }.map(\.id)))
+        if indexedMode { try openLocalIndex() } else { try synchronizeSearchIndex() }; return try searchIndex!.search(query).intersection(Set(records.values.filter { $0.status != .trashed }.map(\.id)))
     }
 }
 private extension LocalLibraryStore {
@@ -1629,6 +1655,7 @@ public extension LocalLibraryStore {
         syncFingerprint = try productionFiles.fingerprint(); return true
     }
     func backup(to destination:URL,progress:@Sendable(String)->Void = { _ in }) throws -> URL {
+        try requireIndexedWrites()
         try checkOpen()
         guard !trashEntries.values.contains(where:{ $0.state == .purged && purgeNeedsRetry($0) }), !records.values.contains(where:{ $0.status == .processing || $0.status == .pendingImport }), !tagRecoveryRequired else { throw LibraryStorageError.pending("Finish active processing or recover interrupted operations before backup.") }
         try productionFiles?.checkConflicts()
@@ -1649,6 +1676,7 @@ public extension LocalLibraryStore {
 private extension LocalLibraryStore {
     func readLibraryData(_ url:URL) throws -> Data { if let productionFiles, !isLocalWork(url) { return try productionFiles.read(url) }; return try Data(contentsOf:url) }
     func writeLibraryData(_ data:Data,to url:URL,logical:String? = nil) throws {
+        try requireIndexedWrites()
         if let productionFiles, !isLocalWork(url) { try productionFiles.write(data,to:url,logicalPath:logical) } else {
             try data.write(to:url,options:.atomic)
             try synchronizeLocalArtifact(url)
@@ -1762,6 +1790,7 @@ private extension LocalLibraryStore {
         if record.migration != nil { try verifyMigrationFiles(record,prefix:prefix) }
     }
     func resumeApprovedPublication(_ id:UUID,expectedRevision:UUID,fields:FilingMetadata) throws -> DocumentMetadata? {
+        try requireIndexedWrites()
         for name in try entries("transactions") where UUID(uuidString:name) != nil {
             let prefix = "transactions/\(name)"
             guard let pending = try? readRecord("\(prefix)/metadata.json"), pending.id == id else { continue }
@@ -1921,6 +1950,7 @@ private extension LocalLibraryStore {
 public extension LocalLibraryStore {
     /// Explicit read/copy only. The cloud source, versions, receipts and originals remain unchanged.
     func copyLegacyInboxToLocal(_ id:UUID) throws {
+        try requireIndexedWrites()
         try checkOpen(); guard trashEntry(id)?.state != .purged, let localWorkRoot, let productionFiles, records[id] == nil else { throw LibraryError.invalidState }
         let source = try ProductionLibraryFiles.safe("staging/\(id)",under:root), metadata = source.appendingPathComponent("metadata.json")
         let bytes:Data
@@ -2079,11 +2109,11 @@ private extension LocalLibraryStore {
     }
     func applyTrashStates() {
         for (id,entry) in trashEntries {
-            if entry.state == .purged { records[id]=nil; continue }
+            if entry.state == .purged { if records[id] != nil { records[id]=nil }; continue }
             if var record=records[id] {
                 if entry.state == .trashed { record.status = .trashed }
                 else if record.status == .trashed { record.status=entry.originalStatus }
-                records[id]=record
+                if records[id]?.status != record.status { records[id]=record }
             }
         }
     }
@@ -2222,5 +2252,194 @@ public extension LocalLibraryStore {
         if productionFiles != nil { _ = try reloadSynchronizedChanges() }
         guard incompletePublishedRecords.isEmpty, !records.values.contains(where:{ ($0.approved ?? $0.reviewDraft ?? $0.suggested)?.notebookID == id }) else { throw LibraryStorageError.invalid("This notebook still has documents or recoverable assignments. Move them first; nothing was deleted.") }
         var updated=notebookCatalog; try updated.deleteEmptyNotebook(id); try publishNotebookCatalog(updated)
+    }
+}
+
+public struct LibrarySynchronizationStatus:Sendable,Equatable {
+    public var phase="opening", message="Opening device-local library index…"
+    public var processed=0, total=0, pending=0, metadataReads=0
+    public var writable=false
+    public init() { }
+}
+
+public extension LocalLibraryStore {
+    /// UI startup only. Return the disposable local projection before touching document trees.
+    static func openIndexed(at root:URL,localState:URL? = nil) async throws -> LocalLibraryStore {
+        let store=try LocalLibraryStore(root:root,fault:nil,notebookFault:nil,tagFault:nil,localState:localState)
+        await store.loadIndexedProjection()
+        return store
+    }
+    func checkpointLocalIndex() throws {
+        try checkOpen(); try openLocalIndex()
+        let snapshot=try snapshot()
+        let header=CachedLibraryHeader(libraryID:libraryID,root:ProductionLibraryFiles.canonicalPath(root),notebooks:notebookCatalog,tags:tagCatalog,sharedTrash:sharedTrash,privateTrash:privateTrash,warnings:warnings,notebookCounts:snapshot.notebookCounts,tagCounts:snapshot.tagCounts,groupCounts:snapshot.groupCounts)
+        try searchIndex?.saveLibrary(header,records:records,stamps:recordStamps)
+    }
+    /// Bounded, cooperative work; cached navigation/reads can interleave at each batch.
+    func reconcileIndexed(adoptForWriting:Bool = false,progress:@escaping @Sendable(LibrarySynchronizationStatus)->Void = { _ in }) async -> Bool {
+        guard indexedMode, !reconciliationRunning, !productionMigrationAuthorized, !closed else { return false }
+        reconciliationRunning=true
+        defer { reconciliationRunning=false }
+        let previous=synchronization
+        synchronization.phase="checking"; synchronization.message="Checking synchronized metadata; cached documents remain available."; synchronization.processed=0; synchronization.metadataReads=0
+        progress(synchronization)
+        pendingDownloads=[]
+        var notices:[String]=[]
+        do {
+            try checkOpen()
+            if productionFiles == nil {
+                // Existing local recovery remains authoritative; it is off the startup path.
+                indexedReady=true
+                if !initialRecovery { try loadForOpen(); initialRecovery=true }
+            } else {
+                try productionFiles?.checkConflicts()
+                if adoptForWriting { try productionFiles?.adoptCatalogBaselines() }
+                try loadTrashCatalogs(); applyTrashStates()
+                try loadNotebookCatalog(); try loadTagCatalog()
+                var items:[(String,String)]=[]
+                for directory in ["documents","staging"] {
+                    do { items += try entries(directory).filter { UUID(uuidString:$0) != nil }.map { (directory,$0) } }
+                    catch { requestIndexedDownload(try safeURL(directory)); throw error }
+                }
+                synchronization.total=items.count
+                var seen:Set<UUID>=[]
+                for (offset,item) in items.enumerated() {
+                    if closed || Task.isCancelled { throw CancellationError() }
+                    let (directory,name)=item, id=UUID(uuidString:name)!
+                    if trashEntry(id)?.state == .purged { records[id]=nil; recordStamps[id]=nil; continue }
+                    if directory == "staging", records[id]?.status == .approved { continue }
+                    seen.insert(id)
+                    let prefix="\(directory)/\(name)"
+                    do {
+                        let metadata=try safeURL("\(prefix)/metadata.json")
+                        try ProductionLibraryFiles.available(metadata,current:false)
+                        let metadataStamp=try ProductionLibraryFiles.signature(metadata)
+                        var stamp=metadataStamp
+                        if let record=records[id] { stamp += ":original:" + (try ProductionLibraryFiles.signature(safeURL("\(prefix)/\(record.storedFilePath)"))) }
+                        if let cached=recordStamps[id], cached.hasPrefix(stamp+"#"), records[id] != nil {
+                            let hash=String(cached.suffix(64))
+                            productionFiles?.prime("\(prefix)/metadata.json",hash:hash,stamp:metadataStamp,adopt:adoptForWriting)
+                            incompletePublishedRecords.remove(id)
+                        } else {
+                            synchronization.metadataReads += 1
+                            let record=try readRecord("\(prefix)/metadata.json")
+                            guard record.id == id else { throw LibraryError.integrityFailure }
+                            if directory == "documents" { try verifyPublishedPackage(record,prefix:prefix) }
+                            _ = try verify(record,prefix:prefix,includingCompanions:false)
+                            records[id]=record
+                            stamp=(try ProductionLibraryFiles.signature(metadata))+":original:"+(try ProductionLibraryFiles.signature(safeURL("\(prefix)/\(record.storedFilePath)")))
+                            let actual=try Self.checksum(of:metadata)
+                            recordStamps[id]=stamp+"#"+actual
+                            productionFiles?.prime("\(prefix)/metadata.json",hash:actual,stamp:try ProductionLibraryFiles.signature(metadata),adopt:adoptForWriting)
+                            incompletePublishedRecords.remove(id)
+                        }
+                    } catch {
+                        incompletePublishedRecords.insert(id)
+                        if let url=try? safeURL("\(prefix)/metadata.json") { requestIndexedDownload(url) }
+                        if let record=records[id], let url=try? safeURL("\(prefix)/\(record.storedFilePath)") { requestIndexedDownload(url) }
+                        if notices.count < 20 { notices.append("\(id.uuidString.prefix(8)): retained last indexed state; awaiting download or integrity/conflict review. \(error.localizedDescription)") }
+                    }
+                    synchronization.processed=offset+1
+                    if offset % 64 == 63 { progress(synchronization); await Task.yield() }
+                }
+                // Missing packages are not deletion authority. Retain cached records until a
+                // validated lifecycle tombstone arrives, and retry possible placeholders.
+                for id in Set(records.keys).subtracting(seen) where trashEntry(id)?.state != .purged {
+                    if records[id]?.status == .approved || records[id]?.status == .trashed {
+                        requestIndexedDownload(try safeURL("documents/\(id)/metadata.json"))
+                        if notices.count < 20 { notices.append("\(id.uuidString.prefix(8)): package unavailable; last indexed record retained.") }
+                    }
+                }
+                applyTrashStates(); indexedReady=true
+                if !initialRecovery {
+                    for var record in records.values where record.status != .trashed && (record.status == .processing || record.extractionSummary?.status == .processing) {
+                        guard try base(record).hasPrefix("staging/") else { continue }
+                        if record.status == .processing { record.status = .readyForAnalysis }
+                        record.extractionSummary=record.extractionSummary?.replacingStatus(.partial); record.processingDeviceID=nil
+                        record.reviewWarnings.append("Interrupted local processing retained; retry explicitly."); record.recordRevision()
+                        try writeRecord(record,at:"\(try base(record))/metadata.json"); records[record.id]=record; recordStamps[record.id]=nil
+                    }
+                }
+                if !initialRecovery { notices += try recoverProductionPublications(); initialRecovery=true }
+            }
+            warnings=notices; synchronization.writable=indexedReady && !tagRecoveryRequired
+            try checkpointLocalIndex()
+            synchronization.phase="indexing"; synchronization.message="Updating local search for changed documents…"
+            synchronization.total=try pendingSearchRecords(); synchronization.processed=0; progress(synchronization)
+            var lastPending=Int.max
+            while !Task.isCancelled, !closed {
+                let count=try pendingSearchRecords()
+                guard count > 0, count < lastPending else { break }; lastPending=count
+                try synchronizeSearchIndex(limit:64)
+                synchronization.processed=synchronization.total-(try pendingSearchRecords()); progress(synchronization)
+                await Task.yield()
+            }
+            synchronization.pending=pendingDownloads.count + searchRetryAfter.count
+            synchronization.phase=synchronization.pending == 0 ? "current" : "waiting"
+            synchronization.message=synchronization.pending == 0 ? "Library up to date · \(records.count) indexed records. Local search updated." : "Waiting for \(synchronization.pending) files/downloads or search updates or integrity review. Last indexed documents remain available; retries are automatic."
+        } catch {
+            indexedReady=false
+            synchronization.writable=indexedReady && !tagRecoveryRequired
+            synchronization.phase="waiting"; synchronization.pending=max(1,pendingDownloads.count)
+            synchronization.message="Synchronization paused; indexed documents retained. Retrying automatically. \(error.localizedDescription)"
+            // Still overlay locally known deletion high-water state on all cached records.
+            applyTrashStates()
+        }
+        progress(synchronization)
+        return previous != synchronization
+    }
+}
+
+private extension LocalLibraryStore {
+    func requireIndexedWrites() throws {
+        if indexedMode && !indexedReady { throw LibraryStorageError.pending("Checking the library’s catalogs and deletion/conflict state. Cached documents remain readable; retry editing after synchronization.") }
+    }
+    func openLocalIndex(rebuild:Bool = false) throws {
+        let cache=try localStateRoot?.appendingPathComponent("cache") ?? safeURL("cache")
+        try FileManager.default.createDirectory(at:cache,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        let url=cache.appendingPathComponent("search.sqlite")
+        if rebuild {
+            searchIndex=nil
+            for suffix in ["","-wal","-shm"] { let file=URL(fileURLWithPath:url.path+suffix); if FileManager.default.fileExists(atPath:file.path) { try FileManager.default.removeItem(at:file) } }
+        }
+        if searchIndex == nil { searchIndex=try LocalSearchIndex(url:url) }
+    }
+    func loadIndexedProjection() {
+        indexedMode=true
+        do {
+            try openLocalIndex()
+            if let cached=try searchIndex?.loadLibrary(id:libraryID,root:ProductionLibraryFiles.canonicalPath(root)) {
+                records=cached.records; recordStamps=cached.stamps
+                notebookCatalog=cached.header.notebooks; tagCatalog=cached.header.tags
+                sharedTrash=cached.header.sharedTrash; privateTrash=cached.header.privateTrash; warnings=cached.header.warnings
+                projection=(records.values.sorted { $0.importedAt > $1.importedAt },cached.header.notebookCounts,cached.header.tagCounts,cached.header.groupCounts)
+                synchronization.message="\(records.count) cached records available · checking synchronized changes in background."
+            } else { synchronization.message="Building the device-local library index in background…" }
+            if FileManager.default.fileExists(atPath:trashCacheURL.path) {
+                let latest=try JSONDecoder().decode(DocumentTrashCatalog.self,from:Data(contentsOf:trashCacheURL)); try latest.validate(for:libraryID)
+                if sharedTrash?.accepts(latest) != false { sharedTrash=latest }
+            }
+            applyTrashStates()
+
+        } catch {
+            records=[:]; recordStamps=[:]
+            searchIndex=nil
+            if let cache=try? localStateRoot?.appendingPathComponent("cache") ?? safeURL("cache") {
+                let database=cache.appendingPathComponent("search.sqlite"), quarantine=cache.appendingPathComponent("unreadable-\(UUID()).sqlite")
+                for suffix in ["","-wal","-shm"] {
+                    let from=URL(fileURLWithPath:database.path+suffix), to=URL(fileURLWithPath:quarantine.path+suffix)
+                    if FileManager.default.fileExists(atPath:from.path) { try? FileManager.default.moveItem(at:from,to:to) }
+                }
+            }
+            synchronization.message="Local index unavailable; rebuilding the projection from authoritative files in background. \(error.localizedDescription)"
+        }
+    }
+    func requestIndexedDownload(_ url:URL) {
+        pendingDownloads.insert(url)
+        try? FileManager.default.startDownloadingUbiquitousItem(at:url)
+    }
+    func pendingSearchRecords() throws -> Int {
+        try openLocalIndex()
+        return records.values.filter { $0.status != .trashed && (searchRetryAfter[$0.id] ?? .distantPast) <= Date() && searchIndex?.revisions[$0.id.uuidString] != "package1-v1:"+$0.revision.id.uuidString+notebookCatalog.revision.id.uuidString }.count
     }
 }

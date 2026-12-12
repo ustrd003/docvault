@@ -1,5 +1,6 @@
 import Foundation
 import CSQLite
+import DocVaultCore
 
 /// Disposable, actor-confined derived data. JSON, original files and note revisions remain authoritative.
 final class LocalSearchIndex {
@@ -8,11 +9,15 @@ final class LocalSearchIndex {
     private(set) var revisions: [String:String] = [:]
     init(url:URL) throws {
         guard sqlite3_open_v2(url.path,&db,SQLITE_OPEN_CREATE|SQLITE_OPEN_READWRITE|SQLITE_OPEN_FULLMUTEX,nil) == SQLITE_OK else { throw error() }
+        try execute("PRAGMA journal_mode=WAL")
+        try execute("CREATE TABLE IF NOT EXISTS library_state (id INTEGER PRIMARY KEY, payload BLOB NOT NULL, checksum TEXT NOT NULL)")
+        try execute("CREATE TABLE IF NOT EXISTS cached_records (id TEXT PRIMARY KEY, revision TEXT NOT NULL, payload BLOB NOT NULL, checksum TEXT NOT NULL, stamp TEXT NOT NULL)")
         try execute("CREATE VIRTUAL TABLE IF NOT EXISTS documents USING fts5(id UNINDEXED, revision UNINDEXED, body, tokenize='unicode61 remove_diacritics 2')")
         let statement = try prepare("SELECT id, revision FROM documents"); defer { sqlite3_finalize(statement) }
         while sqlite3_step(statement) == SQLITE_ROW { revisions[String(cString:sqlite3_column_text(statement,0))] = String(cString:sqlite3_column_text(statement,1)) }
     }
     deinit { sqlite3_close(db) }
+    private(set) var cachedRevisions:[String:String] = [:]
     private func error() -> NSError { NSError(domain:"DocVault.Search",code:1,userInfo:[NSLocalizedDescriptionKey:"Local search index is unavailable. Rebuild it from Library Tools; original documents remain unchanged."]) }
     private func prepare(_ sql:String) throws -> OpaquePointer {
         var statement:OpaquePointer?; guard sqlite3_prepare_v2(db,sql,-1,&statement,nil) == SQLITE_OK, let statement else { throw error() }; return statement
@@ -42,5 +47,81 @@ final class LocalSearchIndex {
         var result:Set<UUID> = []; var step = sqlite3_step(s)
         while step == SQLITE_ROW { if let id = UUID(uuidString:String(cString:sqlite3_column_text(s,0))) { result.insert(id) }; step = sqlite3_step(s) }
         guard step == SQLITE_DONE else { throw error() }; return result
+    }
+}
+
+
+struct CachedLibraryHeader:Codable {
+    var schemaVersion=1
+    let libraryID:UUID, root:String
+    let notebooks:NotebookCatalog, tags:TagCatalog
+    let sharedTrash:DocumentTrashCatalog?, privateTrash:DocumentTrashCatalog?
+    let warnings:[String]
+    let notebookCounts:[UUID:Int], tagCounts:[UUID:Int], groupCounts:[UUID:Int]
+}
+struct CachedLibraryContents {
+    let header:CachedLibraryHeader
+    let records:[UUID:DocumentMetadata], stamps:[UUID:String]
+}
+extension LocalSearchIndex {
+    private func columnData(_ statement:OpaquePointer,_ column:Int32) -> Data {
+        guard let pointer=sqlite3_column_blob(statement,column) else { return Data() }
+        return Data(bytes:pointer,count:Int(sqlite3_column_bytes(statement,column)))
+    }
+    func loadLibrary(id:UUID,root:String) throws -> CachedLibraryContents? {
+        let state=try prepare("SELECT payload,checksum FROM library_state WHERE id=1"); defer { sqlite3_finalize(state) }
+        guard sqlite3_step(state) == SQLITE_ROW else { return nil }
+        let data=columnData(state,0)
+        guard ProductionLibraryFiles.hash(data) == String(cString:sqlite3_column_text(state,1)) else { throw LibraryError.integrityFailure }
+        let decoder=JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+        let header=try decoder.decode(CachedLibraryHeader.self,from:data)
+        guard header.schemaVersion == 1, header.libraryID == id, header.root == root else {
+            try execute("BEGIN IMMEDIATE")
+            do { try execute("DELETE FROM cached_records; DELETE FROM library_state; DELETE FROM documents"); try execute("COMMIT") }
+            catch { try? execute("ROLLBACK"); throw error }
+            cachedRevisions=[:]; revisions=[:]; return nil
+        }
+        try header.notebooks.validate(); try header.tags.validate()
+        try header.sharedTrash?.validate(for:id); try header.privateTrash?.validate(for:id)
+        let rows=try prepare("SELECT id,revision,payload,checksum,stamp FROM cached_records"); defer { sqlite3_finalize(rows) }
+        var records:[UUID:DocumentMetadata]=[:], stamps:[UUID:String]=[:], keys:[String:String]=[:]
+        while sqlite3_step(rows) == SQLITE_ROW {
+            let bytes=columnData(rows,2)
+            guard ProductionLibraryFiles.hash(bytes) == String(cString:sqlite3_column_text(rows,3)) else { throw LibraryError.integrityFailure }
+            let record=try MetadataCodec.decode(bytes), key=String(cString:sqlite3_column_text(rows,0))
+            guard key == record.id.uuidString else { throw LibraryError.integrityFailure }
+            records[record.id]=record; stamps[record.id]=String(cString:sqlite3_column_text(rows,4)); keys[key]=String(cString:sqlite3_column_text(rows,1))
+        }
+        cachedRevisions=keys
+        return .init(header:header,records:records,stamps:stamps)
+    }
+    func saveLibrary(_ header:CachedLibraryHeader,records:[UUID:DocumentMetadata],stamps:[UUID:String]) throws {
+        let encoder=JSONEncoder(); encoder.dateEncodingStrategy = .iso8601; encoder.outputFormatting = [.sortedKeys]
+        let data=try encoder.encode(header)
+        var next=cachedRevisions
+        try execute("BEGIN IMMEDIATE")
+        do {
+            let state=try prepare("INSERT OR REPLACE INTO library_state VALUES(1,?,?)"); defer { sqlite3_finalize(state) }
+            data.withUnsafeBytes { _ = sqlite3_bind_blob(state,1,$0.baseAddress,Int32($0.count),transient) }
+            sqlite3_bind_text(state,2,ProductionLibraryFiles.hash(data),-1,transient)
+            guard sqlite3_step(state) == SQLITE_DONE else { throw error() }
+            let row=try prepare("INSERT OR REPLACE INTO cached_records VALUES(?,?,?,?,?)"); defer { sqlite3_finalize(row) }
+            for record in records.values {
+                let id=record.id.uuidString, stamp=stamps[record.id] ?? ""
+                let key=record.revision.id.uuidString+record.status.rawValue+stamp
+                guard next[id] != key else { continue }
+                let bytes=try MetadataCodec.encode(record)
+                sqlite3_reset(row); sqlite3_clear_bindings(row)
+                sqlite3_bind_text(row,1,id,-1,transient); sqlite3_bind_text(row,2,key,-1,transient)
+                bytes.withUnsafeBytes { _ = sqlite3_bind_blob(row,3,$0.baseAddress,Int32($0.count),transient) }
+                sqlite3_bind_text(row,4,ProductionLibraryFiles.hash(bytes),-1,transient); sqlite3_bind_text(row,5,stamp,-1,transient)
+                guard sqlite3_step(row) == SQLITE_DONE else { throw error() }; next[id]=key
+            }
+            for id in Set(next.keys).subtracting(records.keys.map(\.uuidString)) {
+                let remove=try prepare("DELETE FROM cached_records WHERE id=?"); defer { sqlite3_finalize(remove) }
+                sqlite3_bind_text(remove,1,id,-1,transient); guard sqlite3_step(remove) == SQLITE_DONE else { throw error() }; next[id]=nil
+            }
+            try execute("COMMIT"); cachedRevisions=next
+        } catch { try? execute("ROLLBACK"); throw error }
     }
 }

@@ -126,7 +126,7 @@ struct InspectorSection<Content: View>: View {
             return preferences
         }
         #if DEBUG
-        return UserDefaults(suiteName:"local.docvault.workspace.development")!
+        return UserDefaults(suiteName:"local.docvault.workspace.development.v2")!
         #else
         return .standard
         #endif

@@ -1,5 +1,11 @@
 # Changelog
 
+## V2 Package 1 — Performance and Reliability
+
+- Close V1 UAT at 5141d4c / local v1-uat-complete tag; establish codex/v2-package1 and consolidated V2Backlog. Preserve the installed V1 app and production data/configuration.
+- Extend local SQLite FTS with rebuildable checksum-validated records/catalog/count projections. Cache-first startup, cooperative signature-based reconciliation and changed-content indexing, retained offline rows, download retries and explicit synchronization/reload progress. Preserve revision baselines, tombstones, original verification and draft-safe own-import refresh.
+- Isolate V2 Debug preferences/default library. Three targeted safety tests and the valid synthetic 10,000-note before/after scenario passed. Cached open 0.73 s versus 55.72 s; search 46 ms; unchanged reconciliation 6.79 s. Initial background population 69.66 s; native/cloud targets unverified. Debug application build passed; installed V1 unchanged. Details/UAT: docs/V2Backlog.md.
+
 ## Refresh the library after migration
 
 - Explicitly refresh the current library workspace after successful or partially failed production migration. Own publications intentionally do not trigger remote-change polling, so that poll alone could leave notebook lists/counts stale. Reuse draft-preserving refresh and guard destination identity.

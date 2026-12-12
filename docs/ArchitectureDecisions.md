@@ -188,3 +188,9 @@ These decisions clarify future architectural compatibility only; they do not aut
 | 077 | V1 Trash, implemented for manual acceptance | Keep soft-deleted payloads in place, with compact versioned lifecycle catalogs (shared for approved records; local for unpublished work). Overlay Trash status in memory, filter derived indexes/counts, and journal purged intent before deleting owned payloads/revisions. Retain minimal tombstones; compare high-water catalogs and immutable receipt evidence to refuse stale state. Schema 6 gates old clients. Source ENEX archives/migration evidence and independent backups remain; no secure-erasure claim. |
 
 V1 deleted-note migration decisions are explicit, plan-persisted and pinned to lifecycle revisions. Restore retains identity; permanent-deletion reimport uses a new identity while old tombstones remain authoritative. Verified active source matches prevent duplicate recovery; later deletion invalidates old decisions.
+
+## V2 Package 1
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 078 | V2 Package 1 | Extend the existing device-local SQLite FTS database with a checksum-validated library projection, catalog/count cache and per-record file signatures. Return cached state before touching document trees; perform cooperative background reconciliation and changed-content indexing. Cached metadata is never authoritative: validate catalog/lifecycle/conflict state before writes, retain stale records when files are unavailable, verify selected originals/attachments on demand, and preserve explicit baseline adoption and immutable receipts. No portable schema change or external dependency. |
