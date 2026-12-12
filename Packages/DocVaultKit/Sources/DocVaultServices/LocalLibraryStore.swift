@@ -1584,12 +1584,14 @@ public extension LocalLibraryStore {
         try requireIndexedWrites()
         try checkOpen(); var record = try document(id)
         guard record.revision.id == expectedRevision else { throw LibraryError.staleRevision }
-        guard record.note != nil || record.migration != nil, record.status != .processing, record.status != .cancelled, record.status != .trashed, text.utf8.count <= 5_000_000 else { throw LibraryError.invalidState }
+        guard record.note != nil || record.migration != nil || record.sourceFormat == "pdf", record.status != .processing, record.status != .cancelled, record.status != .trashed, text.utf8.count <= 5_000_000 else { throw LibraryError.invalidState }
         _ = try documentURL(id)
         if let rich { guard rich.text == text else { throw LibraryError.invalidState }; try validateRichNote(rich,record:record) }
         record.note = try writeNoteBody(text,parent:record.note?.id,prefix:base(record),rich:rich)
         if rich != nil { record.schemaVersion=3 }
-        record.analysisPath = nil; record.analysisSHA256 = nil; record.analysisCoverage = nil; record.aiExtractionSHA256 = nil
+        if record.sourceFormat != "pdf" || record.migration != nil {
+            record.analysisPath = nil; record.analysisSHA256 = nil; record.analysisCoverage = nil; record.aiExtractionSHA256 = nil
+        }
         record.recordRevision(); try persistProcessingRecord(record); return record
     }
     func attachmentURL(_ id:UUID,index:Int) throws -> URL {
@@ -2569,6 +2571,7 @@ extension LocalLibraryStore {
             if let rich=body.rich { return rich }
             return .init(enml:"<en-note><pre>"+SafeENMLRenderer.escaped(body.text)+"</pre></en-note>",text:body.text,assets:try importedNoteAssets(record))
         }
+        if record.sourceFormat == "pdf",record.migration == nil { return PDFNoteText().document }
         guard let file=record.migration?.files.first(where:{ $0.path == "content.enml" }),file.bytes <= 5_000_000 else { throw LibraryError.invalidState }
         let url=try safeURL("\(prefix)/\(file.path)")
         if productionFiles != nil { try ProductionLibraryFiles.available(url,current:false) }

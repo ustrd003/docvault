@@ -1,5 +1,10 @@
 # Changelog
 
+## V2 direct-PDF commentary
+
+- Add editable text above and below directly imported PDFs while retaining native PDF controls and immutable original files.
+- Reuse local drafts, revision-safe Save, note history and local search. Focused integrity test, Debug build and native save/reopen check passed.
+
 ## V2 attachment-note writing space
 
 - Open image/PDF attachment notes in the editable note view with space above and below; remove the mode-switch/Add Note Text step.

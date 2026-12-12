@@ -156,7 +156,8 @@ struct LibraryView: View {
                     noteHeading(record)
                     if let noteControls { noteControls.padding(.horizontal,20).padding(.vertical,8).background(Color(nsColor:.windowBackgroundColor)) }
                     Group {
-                        if record.migration != nil || record.note != nil { NoteDocumentWorkspace(record:record,model:model,actionsChanged:{ id,commands in if model.selectedID == id { contentActions=commands } },controlsChanged:{ id,controls in if model.selectedID == id { noteControls=controls } }).equatable().id(record.id) }
+                        if record.sourceFormat == "pdf",record.migration == nil { PDFNoteWorkspace(record:record,model:model).id(record.id) }
+                        else if record.migration != nil || record.note != nil { NoteDocumentWorkspace(record:record,model:model,actionsChanged:{ id,commands in if model.selectedID == id { contentActions=commands } },controlsChanged:{ id,controls in if model.selectedID == id { noteControls=controls } }).equatable().id(record.id) }
                         else { PDFWorkspace(url: model.previewURL, suggestedRotations: Dictionary(uniqueKeysWithValues: (model.extraction?.pages ?? []).compactMap { page in page.suggestedPreviewRotation.map { (page.number,$0) } })) }
                     }.frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity)
                 } else {

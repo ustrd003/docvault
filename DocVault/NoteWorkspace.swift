@@ -422,3 +422,74 @@ private struct NoteControlLabel:View {
             .overlay(RoundedRectangle(cornerRadius:6).stroke(Color(nsColor:.separatorColor),lineWidth:1))
     }
 }
+
+/// Commentary uses existing note revisions; the PDF stays in its original location.
+struct PDFNoteWorkspace:View {
+    let record:DocumentMetadata
+    @ObservedObject var model:LibraryViewModel
+    @State private var fields=PDFNoteText()
+    @State private var baseline=PDFNoteText()
+    @State private var baseRevision:UUID?
+    @State private var boundLibrary:UUID?
+    @State private var session=UUID()
+    @State private var loading=true
+    @State private var saving=false
+    @State private var failed=false
+    @State private var message=""
+    private var dirty:Bool { fields != baseline }
+    private var editable:Bool { !loading && !failed && !saving && ![.processing,.cancelled,.trashed].contains(record.status) }
+    var body:some View {
+        VStack(spacing:0) {
+            writingSpace("Add text above the PDF",text:$fields.before)
+            PDFWorkspace(url:model.previewURL).frame(maxWidth:.infinity,maxHeight:.infinity).layoutPriority(1)
+            writingSpace("Add text below the PDF",text:$fields.after)
+            if !message.isEmpty { Text(message).font(.caption).textSelection(.enabled).padding(6) }
+            if dirty {
+                HStack { Text("Unsaved note text").font(.caption);Spacer();Button("Save Note") { Task { await save() } }.keyboardShortcut("s",modifiers:.command).disabled(!editable) }.padding(8)
+            }
+        }
+        .task { await load() }
+        .onChange(of:fields) { if !loading && !saving { Task { _ = await retain() } } }
+        .onChange(of:record.revision.id) { if !dirty && !saving { Task { await load() } } }
+        .onDisappear {
+            InlineDraftTermination.shared.flushes[session]=nil
+            if model.inlineOwner == record.id { model.inlineOwner=nil;model.inlineFlush=nil }
+        }
+    }
+    private func writingSpace(_ hint:String,text:Binding<String>) -> some View {
+        TextEditor(text:text).font(.body).scrollContentBackground(.hidden)
+            .frame(height:max(40,min(100,CGFloat(text.wrappedValue.components(separatedBy:"\n").count)*20+16)))
+            .overlay(alignment:.topLeading) { if text.wrappedValue.isEmpty { Text(hint).foregroundStyle(.secondary).font(.body).padding(.horizontal,6).padding(.top,4).allowsHitTesting(false) } }
+            .padding(.horizontal,14).padding(.vertical,6).disabled(!editable)
+            .accessibilityLabel(hint)
+    }
+    private func load() async {
+        loading=true;defer { loading=false }
+        do {
+            let saved=try PDFNoteText(document:await model.editableNote(record.id))
+            guard !Task.isCancelled,model.selectedID == record.id else { return }
+            fields=saved;baseline=saved;baseRevision=record.revision.id;boundLibrary=model.libraryID
+            do {
+                if let draft=try await model.inlineDraft(record.id) { fields=try PDFNoteText(document:draft.document);baseRevision=draft.revision;message="Recovered note text retained on this Mac." }
+            } catch { message=error.localizedDescription }
+            model.inlineOwner=record.id;model.inlineFlush={ await retain() }
+            InlineDraftTermination.shared.flushes[session]={ await retain() }
+        } catch { failed=true;message="Note text could not be loaded safely. The original PDF remains available. "+error.localizedDescription }
+    }
+    private func retain() async -> Bool {
+        guard dirty else { return true }
+        guard !saving,let revision=baseRevision else { return false }
+        do { try await model.retainInlineDraft(record.id,.init(documentID:record.id,libraryID:boundLibrary,revision:revision,document:fields.document));message="Note text retained on this Mac. Save Note to publish.";return true }
+        catch { message="Draft could not be retained; keep this document open. "+error.localizedDescription;return false }
+    }
+    private func save() async {
+        guard editable,await retain(),let revision=baseRevision else { return }
+        let value=fields
+        saving=true;defer { saving=false }
+        do {
+            try await model.writeNote(id:record.id,title:record.displayTitle,text:value.document.text,revision:revision,rich:value.document)
+            baseline=value;baseRevision=model.selected?.revision.id
+            try await model.clearInlineDraft(record.id);message="Note text saved. Original PDF unchanged."
+        } catch { message="Save failed; your local note text is retained. "+error.localizedDescription }
+    }
+}
