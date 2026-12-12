@@ -17,6 +17,7 @@ import DocVaultServices
     @Published var saved: [SavedMigrationPlan] = []
     private var service: ENEXMigrationWizardService?
     var productionStore: LocalLibraryStore?
+    var libraryChanged:(@MainActor (LocalLibraryStore) async -> Void)?
     private var cancellation = ExtractionCancellation()
     private var task: Task<Void,Never>?
     private var base: URL { FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("DocVault") }
@@ -86,9 +87,15 @@ import DocVaultServices
             try await persist(); guard let service, let plan else { return }
             if confirm { try await service.confirm(destinationLibraryID:plan.libraryID) }
             self.plan = await service.currentPlan(); self.plan?.step = 3; fraction = 0; stage = "Preparing confirmed mapping…"
-            report = try await service.execute(retryFailed:retry,cancelled:{ [cancellation] in cancellation.isCancelled },progress:{ [weak self] progress in
-                Task { @MainActor in self?.fraction = progress.total == 0 ? 0 : Double(progress.completed)/Double(progress.total); self?.stage = progress.stage }
-            }); try await refresh()
+            do {
+                report = try await service.execute(retryFailed:retry,cancelled:{ [cancellation] in cancellation.isCancelled },progress:{ [weak self] progress in
+                    Task { @MainActor in self?.fraction = progress.total == 0 ? 0 : Double(progress.completed)/Double(progress.total); self?.stage = progress.stage }
+                }); try await refresh()
+            } catch {
+                if let productionStore { await libraryChanged?(productionStore) }
+                throw error
+            }
+            if let productionStore { await libraryChanged?(productionStore) }
         }
     }
     func authorizeDeleted(_ state:DocumentTrashState) {
@@ -151,7 +158,7 @@ struct ENEXMigrationWizard: View {
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(2)
             }.disabled(model.busy)
             Divider(); footer
-        }.padding(20).frame(minWidth:850,minHeight:620).task { model.boot() }.onDisappear { model.close() }
+        }.padding(20).frame(minWidth:850,minHeight:620).task { model.libraryChanged = { changed in await library.migrationDidChange(changed) }; model.boot() }.onDisappear { model.close() }
         .confirmationDialog("Use the current production library for migration?",isPresented:$productionConfirmation,titleVisibility:.visible) {
             Button("Use Production Library") { do { model.useProduction(try library.migrationDestination()) } catch { model.message = error.localizedDescription } }
         } message: { Text("Destination: \(library.rootPath). Verify this location. Sources are staged here; final migration still requires mapping review and confirmation.") }

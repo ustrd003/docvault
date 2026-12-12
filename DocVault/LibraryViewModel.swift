@@ -92,6 +92,12 @@ final class LibraryViewModel: ObservableObject {
         return "LocalTestLibrary"
         #endif
     }
+    func migrationDidChange(_ destination:LocalLibraryStore) async {
+        guard store === destination else { return }
+        // Migration borrows this store. Own writes deliberately do not look like remote
+        // synchronization events; adopt its verified snapshot without discarding drafts.
+        do { try await refresh() } catch { show(error) }
+    }
     func migrationDestination() throws -> LocalLibraryStore {
         guard let store, libraryKind.isProduction, !busy, processingID == nil, !storageBusy else { throw LibraryStorageError.pending("Open the intended production library and finish active processing first.") }; return store
     }

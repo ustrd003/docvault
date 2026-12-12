@@ -1,5 +1,10 @@
 # Changelog
 
+## Refresh the library after migration
+
+- Explicitly refresh the current library workspace after successful or partially failed production migration. Own publications intentionally do not trigger remote-change polling, so that poll alone could leave notebook lists/counts stale. Reuse draft-preserving refresh and guard destination identity.
+- One focused synthetic bulk-reimport test passed: report, snapshot, notebook/search counts, published files/attachments and restart agree even when external-change polling returns false. Release build and guarded installation/signature verification passed. No production access or AI/OCR.
+
 ## Migration working-metadata revision identity
 
 - Reproduced the reported shared-library reimport conflict: different document UUIDs were journaled at the same reusable migration work path. Track validated migration metadata by document UUID; interpret legacy receipts without deleting or rewriting them. Same-document branches remain protected.
