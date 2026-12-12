@@ -1,6 +1,6 @@
 # DocVault V2 roadmap and consolidated backlog
 
-V1 UAT accepted by Bill on December 12, 2026. Baseline `5141d4c`, local tag `v1-uat-complete`; V2 branch `codex/v2-package1`. Preserve V1 production libraries, installed app, preferences and AI configurations. Historical incomplete native UI/accessibility, multi-device/iCloud and NAS verification are retained limitations, not retroactively passed tests. Packages 1 and 2 are provisionally accepted. Package 3 is accepted by Bill at e083aa0 after quick UAT; Package 4 only is authorized. Stop before Packages 5–7. Retain real-world iCloud, production compatibility and native performance checks for final release.
+V1 UAT accepted by Bill on December 12, 2026. Baseline `5141d4c`, local tag `v1-uat-complete`; V2 branch `codex/v2-package1`. Preserve V1 production libraries, installed app, preferences and AI configurations. Historical incomplete native UI/accessibility, multi-device/iCloud and NAS verification are retained limitations, not retroactively passed tests. Packages 1 and 2 are provisionally accepted. Package 3 is accepted by Bill at e083aa0 after quick UAT; Bill authorized Package 5 and the note-control visibility fix directly in this thread. Stop before Packages 6–7. Retain real-world iCloud, production compatibility and native performance checks for final release.
 
 ## Package 1 — Performance and Reliability (provisionally accepted)
 
@@ -31,9 +31,11 @@ V1 UAT accepted by Bill on December 12, 2026. Baseline `5141d4c`, local tag `v1-
 
 Continuous inline text/images/PDFs; automatic PDF-only viewing, multiple attachments, source placement/formatting/tables/aspect ratios, fewer mode switches. Rich-text editing with inserted images/attachments; better print/export/attachment actions. Existing notes benefit without reimport; immutable originals and revisions remain preserved.
 
-## Package 5 — Search and Background OCR (not started)
+## Package 5 — Search and Background OCR (implemented for UAT)
 
-Extract/index existing PDF text; reuse supported Evernote recognition; background OCR of scanned PDFs/images and existing imported notes without reimport. Checksum/revision-based no-repeat work, progress/pause/resume. Sort by original created/modified, imported, document date and title; per-notebook sort/view preferences. Preserve originals and metadata.
+Extract/index existing PDF text; reuse supported hash-matched Evernote recognition; background OCR of scanned PDFs/images and existing imported notes without reimport. Tools → Background OCR provides progress, pause/resume and explicit incomplete-file retry. Initially paused; a resumed worker continues after restart while the app is open. Derived per-page text/checksums live in the existing device-local SQLite index; completed identical sources are reused, including across notes and FTS rebuilds. Library/root, source bytes, recognition and engine/configuration bind checkpoints. Unavailable files wait; completed/blank pages survive interruption. Originals, metadata, drafts and AI checkpoints remain unchanged.
+
+Sort by original created/modified, imported, document date and title; cards/compact and sort choices persist independently per notebook/library. Explicit solid note-control labels replace the unreadable automatic presentation. OCR remains bounded to 50 MB files, 256 PDF/image frames, existing automatic 200-DPI/2400-pixel settings; larger native PDF text is bounded to 8 MB. Failed/partial files require Retry; unsupported recognition falls back to OCR, never external services. No scheduling/daemon, searchable-PDF creation, OCR engine or AI prompt change.
 
 ## Package 6 — Interactive AI Document Analysis (not started)
 

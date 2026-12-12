@@ -11,7 +11,7 @@ struct DocumentRow: View {
     @State private var thumbnail:NSImage?
     @State private var excerpt=""
     @Environment(\.locale) private var locale
-    @AppStorage("workspace.listDisplay",store:WorkspacePreferences.store) private var display="cards"
+    let display:String
     @AppStorage("workspace.hidePDFExtension",store:WorkspacePreferences.store) private var hideExtension=false
     private var compact:Bool { display == "compact" }
     var body:some View {
@@ -231,13 +231,7 @@ enum DocumentListProjection {
             return matches && (tags?.matches(record, selected: selectedTags, mode: tagMatch) ?? true) && (query.isEmpty || fields(record).filename.localizedStandardContains(query) || (fields(record).title ?? "").localizedStandardContains(query))
         }
         guard !Task.isCancelled else { return [] }
-        return filtered.sorted { a, b in
-            switch sort {
-            case "name": return fields(a).filename.localizedStandardCompare(fields(b).filename) == .orderedAscending
-            case "date": if date(a) != date(b) { return date(a) > date(b) }; return a.importedAt > b.importedAt
-            default: return a.importedAt > b.importedAt
-            }
-        }
+        return (DocumentSortOrder(rawValue:sort) ?? .imported).sorted(filtered)
     }
 }
 
@@ -339,5 +333,28 @@ struct OperationProgressView:View {
             Spacer(minLength:8)
             if let cancel { Button("Cancel",action:cancel) }
         }.accessibilityElement(children:.contain)
+    }
+}
+
+struct BackgroundOCRWorkspace:View {
+    @ObservedObject var model:LibraryViewModel
+    @Environment(\.dismiss) private var dismiss
+    var body:some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text("Search & Background OCR").font(.title2.bold())
+            Text("Existing PDF text and supported Evernote recognition are indexed locally. Resume to recognize remaining PDF and image pages on this Mac. Originals and note metadata are unchanged.").fixedSize(horizontal:false,vertical:true)
+            if let status=model.backgroundText {
+                Text(status.stage).font(.headline)
+                Text("\(status.completed) complete · \(status.partial) partial · \(status.failed) failed · \(status.waiting) waiting · \(status.total) distinct files")
+                if status.running { ProgressView();Text(status.filename);if status.totalPages > 0 { Text("Page \(status.page) of \(status.totalPages)") } }
+                HStack {
+                    Button(status.paused ? "Resume Background OCR" : "Pause Background OCR") { Task { await model.setBackgroundPaused(!status.paused) } }
+                    Button("Retry Incomplete Files") { Task { await model.retryBackgroundText() } }.disabled(status.failed+status.partial+status.waiting == 0)
+                }
+                Text("Pause takes effect at a safe page boundary. Completed pages survive restart; unavailable iCloud files wait for download.").font(.caption)
+            } else { ProgressView("Preparing search status…") }
+            ScrollView { VStack(alignment:.leading) { ForEach(Array(model.backgroundWarnings.enumerated()),id:\.offset) { _,warning in Text(warning).font(.caption).textSelection(.enabled) } } }.frame(maxHeight:140)
+            HStack { Spacer();Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
+        }.padding(24).frame(width:600)
     }
 }

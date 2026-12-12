@@ -72,6 +72,19 @@ public actor LocalLibraryStore {
     private var trashCatalogChanged=false
     private var closed = false
     private var searchIndex: LocalSearchIndex?
+    private var backgroundCatalogVersion = -1
+    private var backgroundSources:[String:[BackgroundSource]]=[:]
+    private var backgroundDocumentSources:[UUID:[String]]=[:]
+    private var backgroundMissing:Set<UUID>=[]
+    private var backgroundCatalogChecked=Date.distantPast
+    private var backgroundArtifacts:[String:BackgroundTextArtifact]=[:]
+    private var backgroundOrder:[String]=[]
+    private var backgroundPaused:Bool?
+    private var backgroundRunning=false
+    private var backgroundCancellation=ExtractionCancellation()
+    private var backgroundGeneration=0
+    private var backgroundBytes:(String,Data)?
+    private let backgroundExtractor=LocalBackgroundTextExtractor()
     private var contentVersion=0
     private var records: [UUID: DocumentMetadata] = [:] { didSet { projection=nil; contentVersion &+= 1 } }
     private var projection:([DocumentMetadata],[UUID:Int],[UUID:Int],[UUID:Int])?
@@ -1602,6 +1615,7 @@ public extension LocalLibraryStore {
         try checkOpen()
         try openLocalIndex(rebuild:rebuild)
         guard let index = searchIndex else { throw LibraryError.invalidState }
+        try refreshBackgroundCatalog()
         let current = Set(records.values.filter { $0.status != .trashed }.map { $0.id.uuidString })
         for id in Set(index.revisions.keys).subtracting(current) { try index.remove(id) }
         searchRetryAfter=searchRetryAfter.filter { current.contains($0.key.uuidString) }
@@ -1609,7 +1623,7 @@ public extension LocalLibraryStore {
         let notebookNames=Dictionary(uniqueKeysWithValues:notebookCatalog.choices.map { ($0.id,$0.classificationName) })
         for record in records.values where record.status != .trashed {
             if cancelled() { break }
-            let key = "package1-v1:" + record.revision.id.uuidString + notebookCatalog.revision.id.uuidString
+            let key=backgroundSearchRevision(record)
             guard index.revisions[record.id.uuidString] != key else { continue }
             if indexedMode, let retry=searchRetryAfter[record.id], retry > Date() { continue }
             guard updated < limit else { break }; updated += 1
@@ -1622,16 +1636,16 @@ public extension LocalLibraryStore {
             if record.note != nil || record.migration != nil { parts.append(try noteContent(record.id).text) }
             if let migration = record.migration {
                 parts += migration.sourceTags; parts += migration.sourceAttributes.values; parts += [migration.sourceCreated,migration.sourceUpdated]
-                for (resourceIndex,resource) in migration.resources.enumerated() {
+                for resource in migration.resources {
                     parts += [resource.originalFilename,resource.mime]
-                    if resource.mime.lowercased() == "application/pdf", let file = resource.file, file.bytes <= 50*1024*1024 {
-                        parts.append(try nativeSearchText(attachmentURL(record.id,index:resourceIndex)))
-                    }
+                    if let recognition=resource.attributes["recognition"],let text=EvernoteRecognitionText.read(recognition,resourceMD5:resource.md5) { parts.append(text) }
                 }
             }
             if let extraction = try extractedText(record.id) { parts.append(extraction.text) }
-            else if record.sourceFormat == "pdf", record.status != .pendingImport, record.status != .failed { parts.append(try nativeSearchText(documentURL(record.id))) }
-            try index.upsert(id:record.id.uuidString,revision:key,body:parts.joined(separator:"\n"))
+            for sourceKey in backgroundDocumentSources[record.id] ?? [] {
+                if let source=backgroundSources[sourceKey]?.first { parts += [source.name,try indexedBackgroundText(source)] }
+            }
+            try index.upsert(id:record.id.uuidString,revision:backgroundSearchRevision(record),body:parts.joined(separator:"\n"))
             searchRetryAfter[record.id]=nil
             } catch {
                 if !indexedMode { throw error }
@@ -2461,11 +2475,15 @@ private extension LocalLibraryStore {
         let cache=try localStateRoot?.appendingPathComponent("cache") ?? safeURL("cache")
         try FileManager.default.createDirectory(at:cache,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         let url=cache.appendingPathComponent("search.sqlite")
-        if rebuild {
-            searchIndex=nil
-            for suffix in ["","-wal","-shm"] { let file=URL(fileURLWithPath:url.path+suffix); if FileManager.default.fileExists(atPath:file.path) { try FileManager.default.removeItem(at:file) } }
+        if searchIndex == nil {
+            do { searchIndex=try LocalSearchIndex(url:url) }
+            catch {
+                guard rebuild else { throw error }
+                for suffix in ["","-wal","-shm"] { let file=URL(fileURLWithPath:url.path+suffix);if FileManager.default.fileExists(atPath:file.path) { try FileManager.default.moveItem(at:file,to:cache.appendingPathComponent("unreadable-\(UUID()).sqlite"+suffix)) } }
+                searchIndex=try LocalSearchIndex(url:url);backgroundArtifacts.removeAll();backgroundPaused=nil
+            }
         }
-        if searchIndex == nil { searchIndex=try LocalSearchIndex(url:url) }
+        if rebuild { try searchIndex?.clearSearchDocuments() }
     }
     func loadIndexedProjection() {
         indexedMode=true
@@ -2503,7 +2521,8 @@ private extension LocalLibraryStore {
     }
     func pendingSearchRecords() throws -> Int {
         try openLocalIndex()
-        return records.values.filter { $0.status != .trashed && (searchRetryAfter[$0.id] ?? .distantPast) <= Date() && searchIndex?.revisions[$0.id.uuidString] != "package1-v1:"+$0.revision.id.uuidString+notebookCatalog.revision.id.uuidString }.count
+        try refreshBackgroundCatalog()
+        return records.values.filter { $0.status != .trashed && (searchRetryAfter[$0.id] ?? .distantPast) <= Date() && searchIndex?.revisions[$0.id.uuidString] != backgroundSearchRevision($0) }.count
     }
 }
 
@@ -2589,5 +2608,222 @@ public extension LocalLibraryStore {
         }
         struct Export:Codable { let schemaVersion=1;let metadata:DocumentMetadata;let content:RichNoteDocument }
         return try tagEncoder().encode(Export(metadata:document(id),content:note))
+    }
+}
+
+// Device-local, disposable search enrichment. Never writes document metadata or source files.
+extension LocalLibraryStore {
+    private var backgroundBinding:String { ProductionLibraryFiles.hash(Data((libraryID.uuidString+ProductionLibraryFiles.canonicalPath(root)).utf8)) }
+    private func refreshBackgroundCatalog() throws {
+        guard backgroundCatalogVersion != contentVersion || (!backgroundMissing.isEmpty && Date().timeIntervalSince(backgroundCatalogChecked) > 30) else { return }
+        backgroundSources.removeAll();backgroundDocumentSources.removeAll();backgroundMissing.removeAll()
+        let binding=backgroundBinding,engine=VisionOCRRecognizer.engineSignature+"/background5-automatic-en-US-200-2400"
+        func add(_ record:DocumentMetadata,sha:String,mime:String,name:String,location:BackgroundSource.Location,recognition:String?=nil,md5:String?=nil) {
+            let type=mime.lowercased()
+            guard type == "application/pdf" || ["image/png","image/jpeg","image/tiff","image/gif","image/bmp","image/heic","image/heif","image/webp"].contains(type) else { return }
+            let key=ProductionLibraryFiles.hash(Data((binding+sha+type+engine+(recognition.map { ProductionLibraryFiles.hash(Data($0.utf8)) } ?? "")).utf8))
+            let source=BackgroundSource(documentID:record.id,key:key,sha256:sha,mime:type,name:String(name.prefix(256)),location:location,recognition:recognition,md5:md5)
+            backgroundSources[key,default:[]].append(source)
+            if backgroundDocumentSources[record.id]?.contains(key) != true { backgroundDocumentSources[record.id,default:[]].append(key) }
+        }
+        for record in records.values where ![.trashed,.cancelled,.pendingImport,.processing].contains(record.status) {
+            if record.sourceFormat == "pdf",record.migration == nil { add(record,sha:record.sha256,mime:"application/pdf",name:record.originalFilename,location:.original) }
+            for (index,resource) in (record.migration?.resources ?? []).enumerated() {
+                if let file=resource.file { add(record,sha:file.sha256,mime:resource.mime,name:resource.originalFilename,location:.imported(index),recognition:resource.attributes["recognition"],md5:resource.md5) }
+            }
+            if record.note?.schemaVersion == 2 {
+                do { for asset in try readNoteBody(record,prefix:base(record)).rich?.assets ?? [] where asset.data != nil { add(record,sha:asset.sha256,mime:asset.mime,name:asset.name,location:.rich(asset.id)) } }
+                catch { backgroundMissing.insert(record.id) }
+            }
+        }
+        backgroundOrder=backgroundSources.keys.sorted()
+        backgroundCatalogVersion=contentVersion;backgroundCatalogChecked=Date()
+    }
+    private func backgroundArtifact(_ key:String) throws -> BackgroundTextArtifact? {
+        if let existing=backgroundArtifacts[key] { return existing }
+        guard let index=searchIndex else { return nil }
+        do {
+            guard let value=try index.backgroundArtifact(key) else { return nil }
+            if backgroundArtifacts.count >= 24 { backgroundArtifacts.removeAll() }
+            backgroundArtifacts[key]=value;return value
+        } catch {
+            try index.removeBackgroundArtifact(key);backgroundGeneration += 1
+            return nil // A corrupt disposable checkpoint is regenerated; authority is untouched.
+        }
+    }
+    private func saveBackgroundArtifact(_ value:BackgroundTextArtifact) throws {
+        var bounded=value
+        if try JSONEncoder().encode(value).count > 19_000_000 {
+            // Keep the last valid page checkpoint rather than repeatedly recognizing
+            // a page whose derived text cannot fit the bounded local artifact.
+            bounded=try backgroundArtifact(value.key) ?? .init(key:value.key)
+            bounded.state="partial";bounded.warning="Search-text checkpoint capacity reached. Previously indexed pages are retained; open the original for complete content."
+            bounded.revision=UUID().uuidString;bounded.retryAfter=nil
+        }
+        try searchIndex?.saveBackgroundArtifact(bounded)
+        if backgroundArtifacts.count >= 24 { backgroundArtifacts.removeAll() }
+        backgroundArtifacts[value.key]=bounded;backgroundGeneration += 1
+    }
+    private func backgroundSearchRevision(_ record:DocumentMetadata) -> String {
+        let additions=(backgroundDocumentSources[record.id] ?? []).compactMap { key -> String? in
+            guard let header=searchIndex?.sourceHeaders[key],header.processed > 0 else { return nil };return key+header.revision
+        }.sorted().joined()
+        return "package1-v1:"+record.revision.id.uuidString+notebookCatalog.revision.id.uuidString+(record.note?.schemaVersion == 2 ? ":rich-attachments5" : "")+((backgroundDocumentSources[record.id] ?? []).isEmpty ? "" : ":background5-catalog")+(additions.isEmpty ? "" : ":background5:"+ProductionLibraryFiles.hash(Data(additions.utf8)))
+    }
+    private func backgroundInput(_ source:BackgroundSource) throws -> Data {
+        if let cached=backgroundBytes,cached.0 == source.key { return cached.1 }
+        let data:Data
+        switch source.location {
+        case .original,.imported:
+            let url:URL
+            switch source.location { case .original:url=try documentURL(source.documentID);case .imported(let index):url=try attachmentURL(source.documentID,index:index);default:throw LibraryError.invalidState }
+            let handle=try FileHandle(forReadingFrom:url);defer { try? handle.close() }
+            data=try handle.read(upToCount:50_000_001) ?? Data()
+        case .rich(let asset):data=try richNoteAsset(source.documentID,assetID:asset).0
+        }
+        guard data.count <= 50_000_000,ProductionLibraryFiles.hash(data) == source.sha256 else { throw LibraryError.integrityFailure }
+        backgroundBytes=(source.key,data);return data
+    }
+    /// Preserve native text immediately, even while OCR is paused. Usable pages
+    /// become completed checkpoints; only remaining pages need Vision later.
+    private func backgroundNativeText(_ source:BackgroundSource) throws -> String {
+        var artifact=try backgroundArtifact(source.key) ?? .init(key:source.key)
+        if let text=artifact.nativeText { return text }
+        let data=try backgroundInput(source)
+        guard let pdf=PDFDocument(data:data),!pdf.isLocked,pdf.pageCount > 0 else { throw PDFExtractionError.unreadable }
+        var parts:[String]=[],size=0,usable:[SourceTextPage]=[]
+        for index in 0..<pdf.pageCount {
+            let text=pdf.page(at:index)?.string ?? "";size += text.utf8.count
+            if size > 8_000_000 { artifact.warning="Existing text exceeds the 8 MB search-text limit. Open the PDF for complete content.";break }
+            parts.append(text)
+            if index < 256,TextQualityAssessment.assess(text).isUsable { usable.append(.init(number:index+1,text:text,method:.nativeText,status:.completed)) }
+        }
+        artifact.nativeText=parts.joined(separator:"\n")
+        if pdf.pageCount <= 256 {
+            artifact.totalPages=pdf.pageCount
+            let old=Dictionary(uniqueKeysWithValues:artifact.pages.map { ($0.number,$0) })
+            artifact.pages=usable.map { old[$0.number] ?? $0 }+artifact.pages.filter { page in !usable.contains { $0.number == page.number } }
+            artifact.pages.sort { $0.number < $1.number }
+            if artifact.pages.count == artifact.totalPages { artifact.state=artifact.pages.allSatisfy { $0.status == .completed || $0.status == .blank } ? "complete" : "partial" }
+        } else { artifact.state="failed";artifact.warning="Background OCR supports up to 256 pages; existing PDF text remains searchable." }
+        artifact.revision=UUID().uuidString;try saveBackgroundArtifact(artifact);backgroundBytes=nil
+        return artifact.nativeText ?? ""
+    }
+    private func indexedBackgroundText(_ source:BackgroundSource) throws -> String {
+        let artifact=try backgroundArtifact(source.key)
+        if artifact?.state == "complete" { return (artifact?.nativeText ?? "")+"\n"+(artifact?.text ?? "") }
+        let reused=source.recognition.flatMap { EvernoteRecognitionText.read($0,resourceMD5:source.md5) } ?? ""
+        if source.mime == "application/pdf" { return (try backgroundNativeText(source))+"\n"+(artifact?.text ?? "") }
+        return reused+"\n"+(artifact?.text ?? "")
+    }
+    public func backgroundTextStatus() throws -> BackgroundTextStatus {
+        try checkOpen();try openLocalIndex();try refreshBackgroundCatalog()
+        if backgroundPaused == nil { backgroundPaused=try searchIndex?.backgroundPaused(backgroundBinding) ?? true }
+        var status=BackgroundTextStatus();status.paused=backgroundPaused ?? true;status.running=backgroundRunning;status.generation=backgroundGeneration
+        status.total=backgroundSources.count;status.waiting=backgroundMissing.count
+        for key in backgroundOrder {
+            switch searchIndex?.sourceHeaders[key]?.state {
+            case "complete":status.completed += 1
+            case "partial":status.partial += 1
+            case "failed":status.failed += 1
+            case "waiting":status.waiting += 1
+            default:break
+            }
+        }
+        status.indexPending=records.values.count { $0.status != .trashed && searchIndex?.revisions[$0.id.uuidString] != backgroundSearchRevision($0) }
+        status.stage=status.paused ? "Background OCR paused" : status.completed+status.partial+status.failed == status.total && status.waiting == 0 ? (status.indexPending == 0 ? "Search text up to date; inspect any incomplete files" : "Updating local search (\(status.indexPending) notes remaining)") : "Preparing local search text"
+        if indexedMode && !indexedReady { status.stage="Waiting for initial library verification" }
+        return status
+    }
+    public func setBackgroundTextPaused(_ paused:Bool) throws {
+        try checkOpen();try openLocalIndex();try searchIndex?.setBackgroundPaused(paused,binding:backgroundBinding)
+        backgroundPaused=paused
+        if paused { backgroundCancellation.cancel();backgroundBytes=nil } else { backgroundCancellation=ExtractionCancellation() }
+    }
+    public func retryBackgroundTextFailures() throws {
+        try openLocalIndex();try refreshBackgroundCatalog()
+        for key in backgroundOrder where ["partial","failed","waiting"].contains(searchIndex?.sourceHeaders[key]?.state ?? "") {
+            if var artifact=try backgroundArtifact(key) {
+                artifact.pages.removeAll { $0.status != .completed && $0.status != .blank }
+                artifact.state="pending";artifact.retryAfter=nil;artifact.warning="";artifact.revision=UUID().uuidString
+                try saveBackgroundArtifact(artifact)
+            }
+        }
+    }
+    public func runBackgroundTextStep(extractor:(any BackgroundTextExtracting)?=nil,progress:@escaping @Sendable(BackgroundTextStatus)->Void = { _ in }) async throws -> BackgroundTextStatus {
+        var status=try backgroundTextStatus()
+        guard !status.paused,!backgroundRunning,(!indexedMode || indexedReady) else { return status }
+        var selected:BackgroundSource?,artifact:BackgroundTextArtifact?
+        for key in backgroundOrder {
+            if let header=searchIndex?.sourceHeaders[key],["complete","partial","failed"].contains(header.state) { continue }
+            let saved=try backgroundArtifact(key)
+            if let retry=saved?.retryAfter,retry > Date() { continue }
+            selected=backgroundSources[key]?.first;artifact=saved;break
+        }
+        guard let source=selected else {
+            if status.indexPending > 0 { try synchronizeSearchIndex(limit:64) }
+            return try backgroundTextStatus()
+        }
+        backgroundRunning=true;defer { backgroundRunning=false;backgroundBytes=nil }
+        let cancellation=backgroundCancellation
+        var value=artifact ?? .init(key:source.key)
+        status.running=true;status.filename=source.name;status.stage="Reading verified source";progress(status)
+        do {
+            // Try another identical library copy if the first one is cloud-only.
+            var bytes:Data?,lastError:(any Error)?
+            for candidate in backgroundSources[source.key] ?? [] {
+                do { bytes=try backgroundInput(candidate);break } catch { lastError=error }
+            }
+            guard let bytes else { throw lastError ?? LibraryError.missingDocument }
+            if source.mime != "application/pdf",let recognition=source.recognition.flatMap({ EvernoteRecognitionText.read($0,resourceMD5:source.md5) }) {
+                value.totalPages=1;value.pages=[.init(number:1,text:recognition,method:.nativeText,status:.completed,warnings:["Reused preserved Evernote recognition."])];value.state="complete"
+            } else {
+                if case .original=source.location,let existing=try extractedText(source.documentID),existing.sourceSHA256 == source.sha256,!existing.pages.isEmpty,existing.pages.count <= 256 {
+                    value.totalPages=existing.pages.count
+                    for page in existing.pages where page.status == .completed || page.status == .blank {
+                        if !value.pages.contains(where:{ $0.number == page.number }) { value.pages.append(page) }
+                    }
+                }
+                let done=Set(value.pages.map(\.number)),next=(1...max(1,value.totalPages)).first { !done.contains($0) }
+                if let next {
+                    let initial=status,worker=extractor ?? backgroundExtractor
+                    let output=try await worker.page(.init(data:bytes,mime:source.mime,key:source.key),number:next,cancellation:cancellation) { update in
+                        var current=initial;current.page=update.pageNumber;current.totalPages=update.totalPages;current.stage=update.stage;progress(current)
+                    }
+                    guard !cancellation.isCancelled,!Task.isCancelled,!closed else { return try backgroundTextStatus() }
+                    guard (1...256).contains(output.totalPages),output.page.number == next,output.page.text.utf8.count <= 2_000_000 else { throw LibraryError.invalidState }
+                    try refreshBackgroundCatalog();guard backgroundSources[source.key] != nil else { return try backgroundTextStatus() }
+                    if let latest=try backgroundArtifact(source.key) { for page in latest.pages where !value.pages.contains(where:{ $0.number == page.number }) { value.pages.append(page) } }
+                    value.totalPages=output.totalPages;value.pages.removeAll { $0.number == output.page.number };value.pages.append(output.page)
+                }
+                value.pages.sort { $0.number < $1.number }
+                value.state=value.pages.count == value.totalPages ? (value.pages.allSatisfy { $0.status == .completed || $0.status == .blank } ? "complete" : "partial") : "pending"
+            }
+            guard !cancellation.isCancelled,!Task.isCancelled else { return try backgroundTextStatus() }
+            value.revision=UUID().uuidString;value.retryAfter=nil;try saveBackgroundArtifact(value)
+            try synchronizeSearchIndex(limit:32)
+        } catch is CancellationError { return try backgroundTextStatus() }
+        catch {
+            guard !cancellation.isCancelled,!closed else { return try backgroundTextStatus() }
+            if case LibraryStorageError.pending = error { value.state="waiting";value.retryAfter=Date().addingTimeInterval(30) }
+            else if (error as NSError).domain == NSCocoaErrorDomain, [NSFileReadNoSuchFileError,NSFileReadNoPermissionError].contains((error as NSError).code) { value.state="waiting";value.retryAfter=Date().addingTimeInterval(30) }
+            else { value.state="failed" }
+            value.warning=error.localizedDescription;try saveBackgroundArtifact(value)
+        }
+        return try backgroundTextStatus()
+    }
+}
+
+extension LocalLibraryStore {
+    public func stopBackgroundTextWork() { backgroundCancellation.cancel() }
+    public func backgroundTextWarnings() throws -> [String] {
+        try refreshBackgroundCatalog()
+        var warnings:[String]=[]
+        for key in backgroundOrder where warnings.count < 20 {
+            guard let value=try backgroundArtifact(key) else { continue }
+            let details=([value.warning]+value.pages.flatMap(\.warnings)).filter { !$0.isEmpty }
+            if !details.isEmpty { warnings.append((backgroundSources[key]?.first?.name ?? "File")+": "+details.prefix(3).joined(separator:"; ")) }
+        }
+        return warnings
     }
 }

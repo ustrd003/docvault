@@ -159,19 +159,24 @@ struct NoteDocumentWorkspace:View,Equatable {
     var body:some View {
         VStack(alignment:.leading,spacing:8) {
             HStack {
-                Menu("View") {
+                Menu {
                     Button("Note · Original Formatting") { mode="unified" }
                     Button("Plain Text") { mode="plain" }
                     if record.note != nil,record.migration != nil { Button("Original Imported Formatting") { mode="original" } }
-                }.fixedSize()
+                } label: { NoteControlLabel(title:"View",symbol:"text.alignleft") }
+                    .menuStyle(.borderlessButton).fixedSize().accessibilityIdentifier("noteViewMenu")
                 if !resources.isEmpty {
-                    Menu("Attachments (\(resources.count))") {
+                    Menu {
                         ForEach(Array(resources.enumerated()),id:\.offset) { index,resource in Button(NoteAttachmentPresentation.label(resource,index:index)) { showAttachment(index) } }
-                    }.fixedSize()
+                    } label: { NoteControlLabel(title:"Attachments (\(resources.count))",symbol:"paperclip") }
+                        .menuStyle(.borderlessButton).fixedSize().accessibilityIdentifier("noteAttachmentsMenu")
                 }
                 Spacer()
-                Button("Edit Note…") { editing=true }.disabled(content == nil || record.status == .trashed || record.status == .cancelled)
-            }
+                Button { editing=true } label: { NoteControlLabel(title:"Edit Note…",symbol:"square.and.pencil") }
+                    .buttonStyle(.plain).disabled(content == nil || record.status == .trashed || record.status == .cancelled)
+                    .accessibilityIdentifier("editRichNote")
+            }.controlSize(.regular).frame(minHeight:36).fixedSize(horizontal:false,vertical:true)
+                .padding(.vertical,4).background(Color(nsColor:.windowBackgroundColor)).zIndex(1)
             if mode == "original" { Text("Original imported ENML. Current edits and every previous revision remain preserved.").font(.caption) }
             if mode == "attachment" {
                 if attachmentLoading { ProgressView("Loading verified attachment…").frame(maxWidth:.infinity,maxHeight:.infinity) }
@@ -331,4 +336,16 @@ private struct RichENMLWebView:NSViewRepresentable {
     }
     func updateNSView(_ view:OfflineRichNoteWebView,context:Context) { }
     static func dismantleNSView(_ view:OfflineRichNoteWebView,coordinator:()) { view.stopLoading(); view.navigationDelegate = nil }
+}
+
+/// Explicit solid labels and sizing keep native note controls legible above
+/// hosted WebKit/PDF content. Enabled state remains independent.
+private struct NoteControlLabel:View {
+    let title:String,symbol:String
+    var body:some View {
+        Label(title,systemImage:symbol).font(.body).foregroundStyle(Color(nsColor:.labelColor))
+            .padding(.horizontal,10).padding(.vertical,6)
+            .background(RoundedRectangle(cornerRadius:6).fill(Color(nsColor:.controlBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius:6).stroke(Color(nsColor:.separatorColor),lineWidth:1))
+    }
 }

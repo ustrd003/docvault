@@ -69,6 +69,44 @@ final class LibraryViewModel: ObservableObject {
     @Published var captureChecking = false
     private var captureService: FolderCaptureService?
     private var captureTask: Task<Void,Never>?
+    private var backgroundTask:Task<Void,Never>?
+    @Published var backgroundText:BackgroundTextStatus?
+    @Published var backgroundIndexVersion=0
+    @Published var backgroundWarnings:[String]=[]
+    private var lastBackgroundProgress=Date.distantPast
+    func setBackgroundPaused(_ paused:Bool) async {
+        do { try await store?.setBackgroundTextPaused(paused);backgroundText=try await store?.backgroundTextStatus() }
+        catch { backgroundWarnings=[error.localizedDescription] }
+    }
+    func retryBackgroundText() async {
+        do { try await store?.retryBackgroundTextFailures();await setBackgroundPaused(false) }
+        catch { backgroundWarnings=[error.localizedDescription] }
+    }
+    private func startBackgroundText() {
+        guard backgroundTask == nil else { return }
+        backgroundTask=Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self,let store=self.store else { return }
+                do {
+                    if !self.busy && !self.importBusy {
+                        _ = try await store.runBackgroundTextStep { [weak self] status in
+                            Task { @MainActor in
+                                guard let self,self.store === store,Date().timeIntervalSince(self.lastBackgroundProgress) >= 1 else { return }
+                                self.lastBackgroundProgress=Date();self.backgroundText=status
+                            }
+                        }
+                    }
+                    let status=try await store.backgroundTextStatus()
+                    guard !Task.isCancelled,self.store === store else { return }
+                    if self.backgroundText?.generation != status.generation || self.backgroundText?.indexPending != status.indexPending { self.backgroundIndexVersion += 1 }
+                    if self.backgroundText != status { self.backgroundText=status }
+                    if status.failed+status.partial+status.waiting > 0 { self.backgroundWarnings=try await store.backgroundTextWarnings() } else if !self.backgroundWarnings.isEmpty { self.backgroundWarnings=[] }
+                    try await Task.sleep(for:.seconds(status.paused || status.completed+status.partial+status.failed >= status.total ? 3 : 0.3))
+                } catch is CancellationError { return }
+                catch { self.backgroundWarnings=[error.localizedDescription];try? await Task.sleep(for:.seconds(3)) }
+            }
+        }
+    }
     private var draftWrite: Task<Void, Never>?
     private var loadedID: UUID?
     private var failedDraftID: UUID?
@@ -453,6 +491,7 @@ extension LibraryViewModel {
         if storageMessage != message { storageMessage=message }
     }
     private func startCaptureMonitoring() {
+        startBackgroundText()
         guard captureTask == nil else { return }
         captureTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -575,6 +614,7 @@ extension LibraryViewModel {
         }
         catch { resolved.stopAccessingSecurityScopedResource(); throw error }
         storageBusy = true; defer { storageBusy = false }
+        backgroundTask?.cancel();await store?.stopBackgroundTextWork();await backgroundTask?.value;backgroundTask=nil;backgroundText=nil;backgroundWarnings=[]
         captureTask?.cancel(); await captureTask?.value; captureTask = nil
         await captureService?.shutdown(); captureService = nil; await store?.close()
         libraryAccessURL?.stopAccessingSecurityScopedResource(); libraryAccessURL = resolved

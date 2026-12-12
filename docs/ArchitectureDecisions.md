@@ -206,3 +206,10 @@ V1 deleted-note migration decisions are explicit, plan-persisted and pinned to l
 | ADR | Status | Decision and trade-off |
 |---|---|---|
 | 080 | Implemented for manual UAT | Reuse the offline allowlisted ENML renderer and native PDF viewer. Mixed-note PDFs become lazy PNG page requests through the existing opaque custom scheme; decode verified immutable snapshots off the main actor with bounded image/document caches. No JavaScript, PDF plug-ins, network access or broad file grants. Native editing imports only sanitized inert HTML after media references become private attachment tokens; plain-text paste and explicit file insertion prevent arbitrary pasted file wrappers. Append rich ENML plus bounded checksummed added bytes inside existing immutable note JSON; original imported resources remain in place. Metadata schema 3 and body/reference schema 2 fail closed in older clients; legacy records remain unchanged. Existing coordinated publication/conflict, local index and backup authority are reused. Embedded new attachments trade revision size for a small atomic persistence boundary; deduplicated asset storage and exact advanced CSS round-trip remain future work. |
+
+
+## V2 Package 5
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 081 | Implemented for manual UAT | Extend existing device-local SQLite with checksummed, schema-versioned per-source/page text checkpoints and worker pause state. Bind keys to library/root, verified content SHA, MIME, preserved recognition and existing engine/configuration. Deduplicate identical sources within the same library; index native PDF text/supported inert recognition before optional OCR. Process one page at a time off the main actor and retain only successful completed/blank pages for retry. FTS rebuild preserves compatible extraction artifacts; deleting all derived state safely requires reprocessing. No authoritative metadata/schema changes or new database/service. Pending cloud files wait; checksum/conflict failures remain visible. Per-notebook display/sort preferences are device-local, keyed by stable UUIDs. |

@@ -37,7 +37,28 @@ struct LibraryView: View {
     @State private var workspaceWidth: CGFloat = 1320
     @State private var compactInspector = false
     @State private var contentActions:[NoteCommand:()->Void]=[:]
+    @State private var notebookPreference:NotebookListPreference?
+    @State private var backgroundOCRSheet=false
 
+    private var notebookPreferenceKey:String? {
+        guard let library=model.libraryID,let notebook=UUID(uuidString:destination),model.notebooks.contains(where:{ $0.id == notebook }) else { return nil }
+        return NotebookListPreference.key(library:library,notebook:notebook)
+    }
+    private var effectiveDisplay:String { notebookPreferenceKey == nil ? listDisplay : notebookPreference?.display ?? listDisplay }
+    private var effectiveSort:String { notebookPreferenceKey == nil ? sort : notebookPreference?.sort.rawValue ?? sort }
+    private var listDisplayBinding:Binding<String> { .init(get:{ effectiveDisplay },set:{ value in saveNotebookPreference(display:value,order:effectiveSort) }) }
+    private var sortBinding:Binding<String> { .init(get:{ effectiveSort },set:{ value in saveNotebookPreference(display:effectiveDisplay,order:value) }) }
+    private func loadNotebookPreference() {
+        notebookPreference=nil
+        if let key=notebookPreferenceKey,let data=WorkspacePreferences.store.data(forKey:key),let value=try? JSONDecoder().decode(NotebookListPreference.self,from:data),value.valid { notebookPreference=value }
+    }
+    private func saveNotebookPreference(display:String,order:String) {
+        if let key=notebookPreferenceKey {
+            let preference=NotebookListPreference(sort:DocumentSortOrder(rawValue:order) ?? .imported,display:display)
+            notebookPreference=preference
+            if let bytes=try? JSONEncoder().encode(preference) { WorkspacePreferences.store.set(bytes,forKey:key) }
+        } else { listDisplay=display;sort=order }
+    }
     private var destinations: [(String, String, String)] {
         [("inbox", "Inbox", "tray"), ("all", "All Documents", "doc.on.doc"),
          ("review", "Needs Review", "checkmark.bubble"), ("saved", "Saved", "checkmark.seal"),
@@ -87,14 +108,12 @@ struct LibraryView: View {
                         Button("Empty Trash…",role:.destructive) { requestTrash(.deletePermanently,ids:[],empty:true) }.disabled(model.busy || (!model.documents.contains(where:{ $0.status == .trashed }) && model.pendingPermanentDeletions == 0))
                     }
                     Menu {
-                        Picker("List display", selection: $listDisplay) { Text("Preview Cards").tag("cards"); Text("Compact").tag("compact") }
+                        Picker("List display", selection: listDisplayBinding) { Text("Preview Cards").tag("cards"); Text("Compact").tag("compact") }
                         Toggle("Hide PDF extensions", isOn: $hideExtension)
                     } label: { Image(systemName: "list.bullet") }
                         .menuStyle(.borderlessButton).fixedSize().help("Document list display options").accessibilityLabel("List display options").accessibilityIdentifier("listDisplayMenu")
-                    Menu { Picker("Sort documents", selection: $sort) {
-                        Text("Import date · Newest first").tag("import")
-                        Text("Document date · Newest first").tag("date")
-                        Text("Name · A to Z").tag("name")
+                    Menu { Picker("Sort documents", selection: sortBinding) {
+                        ForEach(DocumentSortOrder.allCases,id:\.self) { Text($0.label).tag($0.rawValue) }
                     } } label: { Image(systemName: "arrow.up.arrow.down") }
                         .menuStyle(.borderlessButton).fixedSize().help("Sort documents").accessibilityLabel("Sort documents")
                 }.padding(.horizontal, 14).padding(.vertical, 12)
@@ -107,7 +126,7 @@ struct LibraryView: View {
                 }.padding(.horizontal, 12)
                 List(selection: $selectedDocuments) {
                     ForEach(records) { record in
-                        DocumentRow(record:record,processing:model.processingID == record.id,model:model,previewVersion:0).tag(record.id)
+                        DocumentRow(record:record,processing:model.processingID == record.id,model:model,previewVersion:0,display:effectiveDisplay).tag(record.id)
                             .contextMenu { documentContextMenu(record) }
 
                     }
@@ -123,6 +142,13 @@ struct LibraryView: View {
                 if let error = model.errorMessage { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.callout).padding(10).textSelection(.enabled) }
                 if !model.libraryWarnings.isEmpty {
                     DisclosureGroup("Library warnings (\(model.libraryWarnings.count))") { ScrollView { ForEach(Array(model.libraryWarnings.enumerated()), id: \.offset) { _, warning in Text(warning).font(.caption).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true) } }.frame(maxHeight:100) }.frame(maxWidth:480,alignment:.leading).padding(10)
+                }
+                if let progress=model.backgroundText,progress.running || (!progress.paused && progress.waiting > 0) {
+                    HStack {
+                        Text(progress.stage).font(.caption).lineLimit(1)
+                        Spacer()
+                        Button("Background OCR…") { backgroundOCRSheet=true }.buttonStyle(.link)
+                    }.padding(.horizontal,12).padding(.vertical,5)
                 }
                 if model.busy { processingBanner }
                 if let record = model.selected {
@@ -208,9 +234,10 @@ struct LibraryView: View {
         configuredWorkspace
         .task { setPanes(panes); if listDisplay == "detailed" { listDisplay="cards" }; await model.open() }
         .onChange(of: model.draft) { model.draftChanged() }
-        .onChange(of: model.libraryID) { restoreDestination() }
+        .onChange(of: model.libraryID) { restoreDestination();loadNotebookPreference() }
         .onChange(of:model.notebookNavigationVersion) { if let id=model.requestedNotebook { destination=id.uuidString } }
         .sheet(isPresented:$newNote) { NoteEditorWorkspace(model:model,record:nil) }
+        .sheet(isPresented:$backgroundOCRSheet) { BackgroundOCRWorkspace(model:model) }
         .sheet(isPresented:$phoneCapture) { IPhoneCaptureWorkspace(library:model) }
         .sheet(isPresented:$nativeScanning) { NativeScannerWorkspace(library:model) }
         .sheet(isPresented:$preparingPDF) { PDFPreparationWorkspace(library:model,initialURLs:model.previewURL.map { [$0] } ?? [],initialDocumentID:model.selectedID,knownBlankPages:Set((model.extraction?.pages ?? []).filter { $0.status == .blank }.map(\.number))) }
@@ -229,16 +256,17 @@ struct LibraryView: View {
             if destination.hasPrefix("group:"), !model.notebookCatalog.groups.contains(where: { "group:" + $0.id.uuidString == destination }) { destination = "all" }
         }
         .onChange(of: destination) {
+            loadNotebookPreference()
             if let id = model.libraryID { WorkspacePreferences.store.set(destination, forKey: "workspace.destination." + id.uuidString) }
             query = ""; records = []
             if let selected = model.selected, !matches(selected, destination: destination) {
                 Task { await model.select(nil) }
             }
         }
-        .task(id: DocumentListQuery(version: model.snapshotVersion, destination: destination, filter: query, sort: sort, tagIDs: selectedTags, tagMatch: tagMatch)) {
+        .task(id: DocumentListQuery(version: model.snapshotVersion+(query.isEmpty ? 0:model.backgroundIndexVersion), destination: destination, filter: query, sort: effectiveSort, tagIDs: selectedTags, tagMatch: tagMatch)) {
             let matching = self.destination == "trash" ? nil : await model.fullTextMatches(query)
             let snapshot = model.documents.filter { matching?.contains($0.id) ?? true }
-            let destination = self.destination, query = self.query, sort = self.sort
+            let destination = self.destination, query = self.query, sort = self.effectiveSort
             let groupIDs = model.groupNotebookIDs(destination)
             let tags = model.tagCatalog, selectedTags = self.selectedTags, tagMatch = self.tagMatch
             let worker = Task.detached(priority: .userInitiated) {
@@ -313,6 +341,7 @@ struct LibraryView: View {
         ]
         if model.isOpen {
             result["Show Library in Finder"]={ model.revealLibrary() }
+            result["Background OCR…"]={ backgroundOCRSheet=true }
             result["iPhone / iPad Capture…"]={ phoneCapture=true }
             result["Scan from Scanner…"]={ nativeScanning=true }
             if !model.busy {

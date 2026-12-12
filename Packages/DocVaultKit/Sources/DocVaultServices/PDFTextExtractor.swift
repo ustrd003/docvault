@@ -90,7 +90,7 @@ public enum PDFTextExtractor {
         let c = start.duration(to: ContinuousClock.now).components
         return Double(c.seconds) + Double(c.attoseconds) / 1e18
     }
-    private static func processPage(_ page: PDFPage?, number: Int, configuration: ExtractionConfiguration,
+    static func processPage(_ page: PDFPage?, number: Int, configuration: ExtractionConfiguration,
                                     cancellation: ExtractionCancellation, recognizer: any PageOCRRecognizing,
                                     progress: @escaping @Sendable (String) -> Void) -> SourceTextPage {
         guard let page else { return .init(number: number, text: "", method: .none, status: .failed, warnings: ["PDFKit could not load this page."]) }

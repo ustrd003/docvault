@@ -7,12 +7,20 @@ final class LocalSearchIndex {
     private var db: OpaquePointer?
     private let transient = unsafeBitCast(-1,to:sqlite3_destructor_type.self)
     private(set) var revisions: [String:String] = [:]
+    private(set) var sourceHeaders:[String:BackgroundSourceHeader]=[:]
     init(url:URL) throws {
         guard sqlite3_open_v2(url.path,&db,SQLITE_OPEN_CREATE|SQLITE_OPEN_READWRITE|SQLITE_OPEN_FULLMUTEX,nil) == SQLITE_OK else { throw error() }
         try execute("PRAGMA journal_mode=WAL")
         try execute("CREATE TABLE IF NOT EXISTS library_state (id INTEGER PRIMARY KEY, payload BLOB NOT NULL, checksum TEXT NOT NULL)")
         try execute("CREATE TABLE IF NOT EXISTS cached_records (id TEXT PRIMARY KEY, revision TEXT NOT NULL, payload BLOB NOT NULL, checksum TEXT NOT NULL, stamp TEXT NOT NULL)")
         try execute("CREATE VIRTUAL TABLE IF NOT EXISTS documents USING fts5(id UNINDEXED, revision UNINDEXED, body, tokenize='unicode61 remove_diacritics 2')")
+        try execute("CREATE TABLE IF NOT EXISTS background_text (key TEXT PRIMARY KEY, payload BLOB NOT NULL, checksum TEXT NOT NULL, revision TEXT NOT NULL, state TEXT NOT NULL, total INTEGER NOT NULL, processed INTEGER NOT NULL)")
+        try execute("CREATE TABLE IF NOT EXISTS background_worker (binding TEXT PRIMARY KEY, paused INTEGER NOT NULL)")
+        let sources=try prepare("SELECT key,revision,state,total,processed FROM background_text")
+        while sqlite3_step(sources) == SQLITE_ROW {
+            sourceHeaders[String(cString:sqlite3_column_text(sources,0))] = .init(revision:String(cString:sqlite3_column_text(sources,1)),state:String(cString:sqlite3_column_text(sources,2)),total:Int(sqlite3_column_int(sources,3)),processed:Int(sqlite3_column_int(sources,4)))
+        }
+        sqlite3_finalize(sources)
         let statement = try prepare("SELECT id, revision FROM documents"); defer { sqlite3_finalize(statement) }
         while sqlite3_step(statement) == SQLITE_ROW { revisions[String(cString:sqlite3_column_text(statement,0))] = String(cString:sqlite3_column_text(statement,1)) }
     }
@@ -123,5 +131,48 @@ extension LocalSearchIndex {
             }
             try execute("COMMIT"); cachedRevisions=next
         } catch { try? execute("ROLLBACK"); throw error }
+    }
+}
+
+struct BackgroundSourceHeader {
+    let revision:String,state:String
+    let total:Int,processed:Int
+}
+extension LocalSearchIndex {
+    func clearSearchDocuments() throws { try execute("DELETE FROM documents");revisions.removeAll() }
+    func backgroundPaused(_ binding:String) throws -> Bool {
+        let s=try prepare("SELECT paused FROM background_worker WHERE binding=?");defer { sqlite3_finalize(s) }
+        sqlite3_bind_text(s,1,binding,-1,transient)
+        return sqlite3_step(s) != SQLITE_ROW || sqlite3_column_int(s,0) != 0
+    }
+    func setBackgroundPaused(_ paused:Bool,binding:String) throws {
+        let s=try prepare("INSERT OR REPLACE INTO background_worker(binding,paused) VALUES(?,?)");defer { sqlite3_finalize(s) }
+        sqlite3_bind_text(s,1,binding,-1,transient);sqlite3_bind_int(s,2,paused ? 1 : 0)
+        guard sqlite3_step(s) == SQLITE_DONE else { throw error() }
+    }
+    func backgroundArtifact(_ key:String) throws -> BackgroundTextArtifact? {
+        let s=try prepare("SELECT payload,checksum FROM background_text WHERE key=?");defer { sqlite3_finalize(s) }
+        sqlite3_bind_text(s,1,key,-1,transient);guard sqlite3_step(s) == SQLITE_ROW else { return nil }
+        let bytes=columnData(s,0)
+        guard bytes.count <= 20_000_000,ProductionLibraryFiles.hash(bytes) == String(cString:sqlite3_column_text(s,1)) else { throw LibraryError.integrityFailure }
+        let value=try JSONDecoder().decode(BackgroundTextArtifact.self,from:bytes)
+        guard value.schemaVersion == 1,value.key == key,(0...256).contains(value.totalPages),value.pages.count <= value.totalPages,
+              Set(value.pages.map(\.number)).count == value.pages.count,value.pages.allSatisfy({ $0.number > 0 && $0.number <= value.totalPages }) else { throw LibraryError.integrityFailure }
+        return value
+    }
+    func saveBackgroundArtifact(_ value:BackgroundTextArtifact) throws {
+        let bytes=try JSONEncoder().encode(value)
+        guard bytes.count <= 20_000_000 else { throw LibraryError.invalidState }
+        let s=try prepare("INSERT OR REPLACE INTO background_text(key,payload,checksum,revision,state,total,processed) VALUES(?,?,?,?,?,?,?)");defer { sqlite3_finalize(s) }
+        sqlite3_bind_text(s,1,value.key,-1,transient)
+        _ = bytes.withUnsafeBytes { sqlite3_bind_blob(s,2,$0.baseAddress,Int32(bytes.count),transient) }
+        sqlite3_bind_text(s,3,ProductionLibraryFiles.hash(bytes),-1,transient);sqlite3_bind_text(s,4,value.revision,-1,transient)
+        sqlite3_bind_text(s,5,value.state,-1,transient);sqlite3_bind_int(s,6,Int32(value.totalPages));sqlite3_bind_int(s,7,Int32(value.pages.count))
+        guard sqlite3_step(s) == SQLITE_DONE else { throw error() }
+        sourceHeaders[value.key] = .init(revision:value.revision,state:value.state,total:value.totalPages,processed:value.pages.count)
+    }
+    func removeBackgroundArtifact(_ key:String) throws {
+        let s=try prepare("DELETE FROM background_text WHERE key=?");defer { sqlite3_finalize(s) };sqlite3_bind_text(s,1,key,-1,transient)
+        guard sqlite3_step(s) == SQLITE_DONE else { throw error() };sourceHeaders[key]=nil
     }
 }

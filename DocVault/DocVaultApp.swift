@@ -70,6 +70,7 @@ struct WorkspaceCommands: Commands {
             action("Prepare / Merge PDFs…")
         }
         CommandMenu("Tools") {
+            action("Background OCR…")
             action("Rebuild Search Index")
             action("PDF Diagnostic…")
             action("Inspect ENEX Files…")

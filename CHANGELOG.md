@@ -1,5 +1,10 @@
 # Changelog
 
+## V2 Package 5 — Search and Background OCR
+
+- Local resumable page OCR/recognition/native-text search with checksum-bound reuse, pause/retry/download status and unchanged authoritative documents.
+- Created/edited/title/date sorting and notebook-specific view preferences; explicit solid note controls. Focused tests and Debug build passed; native visual UAT remains blocked by unavailable window automation.
+
 ## V2 Package 4 — Unified Note Viewer and Editor
 
 - Continuous offline mixed-content notes with lazy inline PDF pages, native single-attachment viewing and verified file controls.
