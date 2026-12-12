@@ -158,15 +158,15 @@ public struct DocumentMetadata: Identifiable, Codable, Equatable, Sendable {
     public var notebookAssignmentHistory: [NotebookAssignmentChange]?
 
     public init(id: UUID = UUID(), originalFilename: String, sourceFormat: String, fileSize: Int64,
-                sha256: String, importSource: String, now: Date = Date()) {
+                sha256: String, importSource: String, now: Date = Date(), originalCreatedAt:Date? = nil, originalModifiedAt:Date? = nil) {
         self.id = id; self.originalFilename = originalFilename; self.sourceFormat = sourceFormat
         self.fileSize = fileSize; self.sha256 = sha256; self.importSource = importSource
-        importedAt = now; createdAt = now; modifiedAt = now; revision = .init()
+        importedAt = now; createdAt = originalCreatedAt ?? now; modifiedAt = originalModifiedAt ?? now; revision = .init()
         status = .pendingImport; storedFilePath = "original.pdf"; evidence = []; reviewWarnings = []
     }
-    public mutating func recordRevision(now: Date = Date()) {
+    public mutating func recordRevision(now: Date = Date(), preservingModifiedAt:Bool = false) {
         revision = .init(parentID: revision.id, number: revision.number + 1)
-        modifiedAt = now
+        if !preservingModifiedAt { modifiedAt = now }
     }
     public var displayTitle: String { approved?.title ?? reviewDraft?.title ?? suggested?.title ?? originalFilename }
     public var editableFields: FilingMetadata {
@@ -194,4 +194,23 @@ public enum MetadataCodec {
         if let hash = value.extractedTextSHA256, hash.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) == nil { throw MetadataCodingError.invalidRecord }
         return value
     }
+}
+
+
+public enum OriginalNoteDates {
+    public static func parse(_ source:String) -> Date? {
+        guard source.range(of:"^[0-9]{8}T[0-9]{6}Z$",options:.regularExpression) != nil else { return nil }
+        let a=Array(source)
+        let iso=String(a[0..<4])+"-"+String(a[4..<6])+"-"+String(a[6..<8])+"T"+String(a[9..<11])+":"+String(a[11..<13])+":"+String(a[13..<15])+"Z"
+        guard let date=try? Date(iso,strategy:.iso8601) else { return nil }
+        var calendar=Calendar(identifier:.gregorian); calendar.timeZone=TimeZone(secondsFromGMT:0)!
+        let c=calendar.dateComponents([.year,.month,.day,.hour,.minute,.second],from:date)
+        guard c.year == Int(String(a[0..<4])), c.month == Int(String(a[4..<6])), c.day == Int(String(a[6..<8])), c.hour == Int(String(a[9..<11])), c.minute == Int(String(a[11..<13])), c.second == Int(String(a[13..<15])) else { return nil }
+        return date
+    }
+}
+public extension DocumentMetadata {
+    /// Legacy migrations kept source timestamps portably even when typed dates used import time.
+    var contentCreatedAt:Date { migration.flatMap { OriginalNoteDates.parse($0.sourceCreated) } ?? createdAt }
+    var contentModifiedAt:Date { note == nil ? (migration.flatMap { OriginalNoteDates.parse($0.sourceUpdated) } ?? modifiedAt) : modifiedAt }
 }

@@ -56,6 +56,17 @@ public actor ENEXMigrationWizardService {
             await service.borrowStore(); return service
         } catch { await store.endProductionMigration(); throw error }
     }
+    public static func activeImport(store:LocalLibraryStore,resume id:UUID? = nil) async throws -> ENEXMigrationWizardService {
+        let libraryID=try await store.snapshot().libraryID
+        try await store.authorizeActiveLibraryImport(destinationLibraryID:libraryID)
+        do {
+            var plan:ENEXWizardPlan
+            if let id { plan=try await store.readWizardPlan(id:id) }
+            else { plan=ENEXWizardPlan(libraryID:libraryID); plan.simpleImport=true; try await store.saveWizardPlan(plan) }
+            let service=ENEXMigrationWizardService(store:store,plan:plan); await service.borrowStore(); return service
+        } catch { await store.endProductionMigration(); throw error }
+    }
+    private var sessionID:UUID? { plan.simpleImport == true ? plan.id : nil }
     private func borrowStore() { ownsStore = false }
     public func close() async { if ownsStore { await store.close() } else { await store.endProductionMigration() } }
     private func save() async throws { plan.updatedAt = Date(); try await store.saveWizardPlan(plan) }
@@ -87,7 +98,7 @@ public actor ENEXMigrationWizardService {
             let index = plan.exports.count
             plan.exports.append(.init(sourceName:source.lastPathComponent,sha256:hash)); try await save()
             do {
-                let (_,preview) = try await store.prepareWizardExport(from:source,originalFilename:source.lastPathComponent,cancelled:cancelled)
+                let (_,preview) = try await store.prepareWizardExport(from:source,originalFilename:source.lastPathComponent,sessionID:sessionID,cancelled:cancelled)
                 plan.exports[index].preview = preview
                 let suggested = String(source.deletingPathExtension().lastPathComponent.prefix(100)).trimmingCharacters(in:.whitespacesAndNewlines)
                 let notebook = WizardNotebookProposal(name:suggested.isEmpty ? "Imported notes" : suggested)
@@ -100,7 +111,7 @@ public actor ENEXMigrationWizardService {
         guard !plan.confirmed, !executing, let index = plan.exports.firstIndex(where: { $0.id == exportID }) else { throw LibraryError.invalidState }
         let source = plan.exports[index]
         guard source.sha256.range(of:#"^[a-f0-9]{64}$"#,options:.regularExpression) != nil else { throw LibraryError.unsafePath }
-        let (_,preview) = try await store.prepareWizardExport(from:root.appendingPathComponent("migrations/\(source.sha256)/source.enex"),originalFilename:source.sourceName,cancelled:cancelled)
+        let (_,preview) = try await store.prepareWizardExport(from:root.appendingPathComponent("migrations/\(source.sha256)/source.enex"),originalFilename:source.sourceName,sessionID:sessionID,cancelled:cancelled)
         plan.exports[index].preview = preview; plan.exports[index].error = nil
         if plan.exports[index].targetNotebookID == nil {
             let notebook = WizardNotebookProposal(name:(source.sourceName as NSString).deletingPathExtension)
@@ -166,7 +177,7 @@ public actor ENEXMigrationWizardService {
     }
     public func deletedNoteOptions() async throws -> [UUID:[MigrationDeletedNote]] {
         var result:[UUID:[MigrationDeletedNote]]=[:]
-        for entry in plan.exports { result[entry.id]=try await store.deletedMigrationNotes(hash:entry.sha256,notes:entry.preview?.notes ?? []) }
+        for entry in plan.exports { result[entry.id]=try await store.deletedMigrationNotes(hash:entry.sha256,notes:entry.preview?.notes ?? [],includeActiveMatches:plan.simpleImport == true) }
         return result
     }
     public func updateDecisions(exportID: UUID, decisions: ENEXMigrationDecisions) async throws {
@@ -201,24 +212,32 @@ public actor ENEXMigrationWizardService {
                 progress(.init(completed:offset,total:total,stage:"Migrating export \(index+1) of \(plan.exports.count)"))
                 do {
                     if retryFailed {
-                        let results = try await store.wizardNoteResults(hash:entry.sha256)
+                        let results = try await store.wizardNoteResults(hash:entry.sha256,sessionID:sessionID)
                         let ordinals = Set(results.filter { $0.status == "failed" || $0.status == "unresolved" }.map(\.id))
-                        try await store.rebuildWizardUnpublishedNotes(hash:entry.sha256,ordinals:ordinals,cancelled:cancelled)
+                        try await store.rebuildWizardUnpublishedNotes(hash:entry.sha256,ordinals:ordinals,sessionID:sessionID,cancelled:cancelled)
                     }
-                    let result = try await store.executeWizardExport(hash:entry.sha256,mapping:.init(notebookID:notebookID,parentGroupID:notebook.parentGroupID,tagPolicy:entry.tagPolicy,tags:entry.tagMappings),decisions:entry.decisions,cancelled:cancelled,progress:{ value in progress(.init(completed:offset+value.completed,total:total,stage:value.stage)) })
+                    let result = try await store.executeWizardExport(hash:entry.sha256,mapping:.init(notebookID:notebookID,parentGroupID:notebook.parentGroupID,tagPolicy:entry.tagPolicy,tags:entry.tagMappings),decisions:entry.decisions,sessionID:sessionID,cancelled:cancelled,progress:{ value in
+                        var update=MigrationExecutionProgress(completed:offset+value.completed,total:total,stage:value.stage)
+                        update.noteTitle=value.noteTitle; update.imported=value.imported; update.skipped=value.skipped; update.failed=value.failed; progress(update)
+                    })
                     plan.exports[index].latestRun = result; plan.exports[index].error = nil
                 } catch { plan.exports[index].error = "Export interrupted or failed: \(error.localizedDescription)" }
                 completed += entry.preview?.notes.count ?? 0; try await save()
             }
         } catch { plan.status = "needsAttention"; try await save(); throw error }
         let preliminary = try await report()
-        plan.status = cancelled() ? "cancelled" : preliminary.exports.allSatisfy({ $0.status == "complete" }) ? "complete" : "needsAttention"
+        var finalizing=MigrationExecutionProgress(completed:totalNoteCount,total:totalNoteCount,stage:"Finalizing and verifying import")
+        finalizing.imported=preliminary.exports.reduce(0) { $0+($1.counts?.imported ?? 0)+($1.counts?.alreadyImported ?? 0) }
+        finalizing.skipped=preliminary.exports.reduce(0) { $0+($1.counts?.skipped ?? 0) }
+        finalizing.failed=preliminary.exports.reduce(0) { $0+($1.counts?.failed ?? 0)+($1.counts?.unresolved ?? 0) }; progress(finalizing)
+        plan.status = cancelled() ? "cancelled" : preliminary.exports.allSatisfy({ $0.status == "complete" && $0.counts?.indexPending != true }) ? "complete" : "needsAttention"
         plan.step = 4; try await save(); return try await report()
     }
+    private var totalNoteCount:Int { plan.exports.reduce(0) { $0+($1.preview?.notes.count ?? 0) } }
     public func report() async throws -> ENEXWizardReport {
         var exports: [WizardExportReconciliation] = []
         for entry in plan.exports {
-            let notes = try await store.wizardNoteResults(hash:entry.sha256)
+            let notes = try await store.wizardNoteResults(hash:entry.sha256,sessionID:sessionID)
             var counts = entry.latestRun
             if !notes.isEmpty {
                 var current = ENEXMigrationReconciliation(exportSHA256:entry.sha256,total:notes.count)
@@ -226,9 +245,9 @@ public actor ENEXMigrationWizardService {
                 current.alreadyImported = notes.filter { $0.status == "imported" }.count-current.imported
                 current.failed = notes.filter { $0.status == "failed" }.count; current.skipped = notes.filter { $0.status == "skipped" }.count
                 current.unresolved = current.total-current.imported-current.alreadyImported-current.failed-current.skipped
-                current.cancelled = entry.latestRun?.cancelled ?? false; counts = current
+                current.cancelled = entry.latestRun?.cancelled ?? false; current.indexPending=entry.latestRun?.indexPending; current.diagnostics=entry.latestRun?.diagnostics ?? []; counts = current
             } else if let preview = entry.preview { var current = ENEXMigrationReconciliation(exportSHA256:entry.sha256,total:preview.notes.count); current.unresolved = preview.notes.count; counts = current }
-            let status = entry.error != nil ? "failed" : counts.map { $0.failed == 0 && $0.unresolved == 0 ? "complete" : "needsAttention" } ?? "unprepared"
+            let status = entry.error != nil ? "failed" : counts.map { $0.failed == 0 && $0.unresolved == 0 && $0.indexPending != true ? "complete" : "needsAttention" } ?? "unprepared"
             exports.append(.init(id:entry.id,sourceName:entry.sourceName,sourceSHA256:entry.sha256,status:status,counts:counts,notes:notes,error:entry.error))
         }
         return .init(planID:plan.id,libraryID:plan.libraryID,status:plan.status,exports:exports)

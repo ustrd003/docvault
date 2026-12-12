@@ -286,8 +286,8 @@ public actor LocalLibraryStore {
         guard approved.notebookID != notebookID else { return }
         _ = try verify(record, prefix: base(record))
         let previous = approved.notebookID
-        approved.notebookID = notebookID; record.approved = approved; record.recordRevision()
-        record.notebookAssignmentHistory = (record.notebookAssignmentHistory ?? []) + [.init(from: previous, to: notebookID, date: record.modifiedAt, revisionID: record.revision.id)]
+        approved.notebookID = notebookID; record.approved = approved; record.recordRevision(preservingModifiedAt:true)
+        record.notebookAssignmentHistory = (record.notebookAssignmentHistory ?? []) + [.init(from: previous, to: notebookID, date: Date(), revisionID: record.revision.id)]
         // Only canonical approved metadata changes; all source/artifact paths and review drafts remain intact.
         try fault?(.beforePublication)
         try writeRecord(record, at: "documents/\(id.uuidString)/metadata.json")
@@ -968,6 +968,7 @@ private struct MigrationCheckpoint: Codable {
     var libraryID: UUID, exportSHA256: String, originalFilename: String, mapping: ENEXMigrationMapping
     var exportAttributes: [String:String] = [:], entries: [MigrationEntry] = []
     var parsed = false
+    var sessionID:UUID?
 }
 
 extension LocalLibraryStore {
@@ -982,6 +983,16 @@ extension LocalLibraryStore {
         try requireIndexedWrites()
         try checkOpen(); guard storageKind.isProduction, destinationLibraryID == libraryID else { throw LibraryError.unsuitableRoot }
         try productionFiles?.checkConflicts(); productionMigrationAuthorized = true
+    }
+    public func authorizeActiveLibraryImport(destinationLibraryID:UUID) async throws {
+        while reconciliationRunning { try await Task.sleep(for:.milliseconds(50)) }
+        try checkOpen(); try requireIndexedWrites()
+        guard storageKind != .demonstration, destinationLibraryID == libraryID else { throw LibraryError.unsuitableRoot }
+        try productionFiles?.checkConflicts(); productionMigrationAuthorized=true
+    }
+    private func migrationPrefix(_ hash:String,sessionID:UUID? = nil) throws -> String {
+        guard hash.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil else { throw LibraryError.unsafePath }
+        return "migrations/\(hash)" + (sessionID.map { "/sessions/\($0)" } ?? "")
     }
     public func endProductionMigration() { productionMigrationAuthorized = false }
     public func savedProductionMigrationPlans() throws -> [ENEXWizardPlan] {
@@ -1004,9 +1015,8 @@ extension LocalLibraryStore {
     }
     private func requireMigrationTestRoot() throws {
         try checkOpen(); try requireTagReady()
-        if storageKind.isProduction {
-            guard productionMigrationAuthorized else { throw LibraryError.unsuitableRoot }; try productionFiles?.checkConflicts(); return
-        }
+        if productionMigrationAuthorized { try productionFiles?.checkConflicts(); return }
+        if storageKind.isProduction { throw LibraryError.unsuitableRoot }
         guard storageKind == .test else { throw LibraryError.unsuitableRoot }
         guard root.deletingLastPathComponent().lastPathComponent == "MigrationTestLibraries", UUID(uuidString: root.lastPathComponent) != nil,
               try JSONDecoder().decode(UUID.self, from: readLibraryData(safeURL("migration-test.json"))) == libraryID else { throw LibraryError.unsuitableRoot }
@@ -1033,7 +1043,7 @@ extension LocalLibraryStore {
     }
     private func writeMigrationCheckpoint(_ checkpoint: inout MigrationCheckpoint) throws {
         checkpoint.revision += 1
-        try migrationWrite(tagEncoder().encode(checkpoint), to: safeURL("migrations/\(checkpoint.exportSHA256)/checkpoint.json"))
+        try migrationWrite(tagEncoder().encode(checkpoint), to: safeURL("\(try migrationPrefix(checkpoint.exportSHA256,sessionID:checkpoint.sessionID))/checkpoint.json"))
     }
     private func validateMigrationMapping(_ mapping: ENEXMigrationMapping) throws {
         guard let notebook = notebookCatalog.notebooks.first(where: { $0.id == mapping.notebookID }), notebook.parentGroupID == mapping.parentGroupID else { throw LibraryError.invalidMetadata(["Choose an existing notebook and its actual parent group explicitly."]) }
@@ -1063,17 +1073,17 @@ extension LocalLibraryStore {
         try writeMigrationCheckpoint(&checkpoint); try fault?(.archived)
         return try runMigration(&checkpoint, decisions: decisions, cancelled: cancelled, fault: fault)
     }
-    public func resumeENEXMigration(exportSHA256 hash: String, decisions: ENEXMigrationDecisions = .init(), cancelled: @escaping @Sendable () -> Bool = { false }, progress: @escaping @Sendable (MigrationExecutionProgress) -> Void = { _ in }) throws -> ENEXMigrationReconciliation {
+    public func resumeENEXMigration(exportSHA256 hash: String, sessionID:UUID? = nil, decisions: ENEXMigrationDecisions = .init(), cancelled: @escaping @Sendable () -> Bool = { false }, progress: @escaping @Sendable (MigrationExecutionProgress) -> Void = { _ in }) throws -> ENEXMigrationReconciliation {
         try requireMigrationTestRoot()
         guard hash.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil else { throw LibraryError.unsafePath }
-        var checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: readLibraryData(safeURL("migrations/\(hash)/checkpoint.json")))
-        guard checkpoint.schemaVersion == 1, checkpoint.libraryID == libraryID, checkpoint.exportSHA256 == hash else { throw LibraryError.staleRevision }
+        var checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: readLibraryData(safeURL("\(try migrationPrefix(hash,sessionID:sessionID))/checkpoint.json")))
+        guard checkpoint.schemaVersion == 1, checkpoint.libraryID == libraryID, checkpoint.exportSHA256 == hash, checkpoint.sessionID == sessionID else { throw LibraryError.staleRevision }
         try validateMigrationMapping(checkpoint.mapping)
         guard try Self.checksum(of: safeURL("migrations/\(hash)/source.enex")) == hash else { throw LibraryError.integrityFailure }
         return try runMigration(&checkpoint, decisions: decisions, cancelled: cancelled, fault: nil, progress: progress)
     }
     private func runMigration(_ checkpoint: inout MigrationCheckpoint, decisions: ENEXMigrationDecisions, cancelled: @escaping @Sendable () -> Bool, fault: (@Sendable (MigrationSavePoint) throws -> Void)?, progress: @escaping @Sendable (MigrationExecutionProgress) -> Void = { _ in }) throws -> ENEXMigrationReconciliation {
-        let prefix = "migrations/\(checkpoint.exportSHA256)", fm = FileManager.default
+        let prefix = try migrationPrefix(checkpoint.exportSHA256,sessionID:checkpoint.sessionID), fm = FileManager.default
         try validateMigrationMapping(checkpoint.mapping)
         try loadTrashCatalogs()
         if !checkpoint.parsed {
@@ -1081,7 +1091,7 @@ extension LocalLibraryStore {
             if fm.fileExists(atPath: work.path) { try fm.removeItem(at: work) }
             try fm.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             let parsed: ENEXMigrationParser
-            do { parsed = try ENEXMigrationParser.parse(safeURL("\(prefix)/source.enex"), into: work, cancelled: cancelled) }
+            do { parsed = try ENEXMigrationParser.parse(safeURL("migrations/\(checkpoint.exportSHA256)/source.enex"), into: work, cancelled: cancelled) }
             catch is CancellationError {
                 var report = ENEXMigrationReconciliation(exportSHA256: checkpoint.exportSHA256, total: 0)
                 report.cancelled = true; report.totalIsKnown = false; report.diagnostics = ["Parsing cancelled before complete note count; archive/checkpoint retained for resume."]
@@ -1108,14 +1118,21 @@ extension LocalLibraryStore {
             let rebuild=try safeURL("\(prefix)/deleted-rebuild-\(UUID())")
             try fm.createDirectory(at:rebuild,withIntermediateDirectories:false)
             defer { try? fm.removeItem(at:rebuild) }
-            let parsed=try ENEXMigrationParser.parse(safeURL("\(prefix)/source.enex"),into:rebuild,cancelled:cancelled)
+            let parsed=try ENEXMigrationParser.parse(safeURL("migrations/\(checkpoint.exportSHA256)/source.enex"),into:rebuild,cancelled:cancelled)
             for entry in checkpoint.entries where rebuildOrdinals.contains(entry.note.ordinal) {
                 guard let fresh=parsed.notes.first(where:{ $0.ordinal == entry.note.ordinal }), fresh.files == entry.note.files else { throw LibraryError.integrityFailure }
                 try fm.moveItem(at:rebuild.appendingPathComponent(String(entry.note.ordinal)),to:safeURL("\(prefix)/work/\(entry.note.ordinal)"))
             }
         }
+        var importedProgress=0, skippedProgress=0, failedProgress=0
         for index in checkpoint.entries.indices {
-            defer { progress(.init(completed: index + 1, total: checkpoint.entries.count, stage: "Reconciling notes")) }
+            if cancelled() { stopped=true; break }
+            defer {
+                let state=checkpoint.entries[index].state
+                if state == "imported" { importedProgress += 1 } else if state == "skipped" { skippedProgress += 1 } else if state == "failed" || state == "unresolved" { failedProgress += 1 }
+                var update=MigrationExecutionProgress(completed:index+1,total:checkpoint.entries.count,stage:"Importing notes")
+                update.noteTitle=checkpoint.entries[index].note.title; update.imported=importedProgress; update.skipped=skippedProgress; update.failed=failedProgress; progress(update)
+            }
             var entry = checkpoint.entries[index]
             let ordinal = entry.note.ordinal, workPath = "\(prefix)/work/\(ordinal)"
             let fingerprint = entry.note.files.first(where:{ $0.path == "source-note.xml" })?.sha256
@@ -1123,14 +1140,17 @@ extension LocalLibraryStore {
                 entry.state="skipped"; entry.diagnostics=["Intentionally skipped by the migration plan."]
                 checkpoint.entries[index]=entry; try writeMigrationCheckpoint(&checkpoint); continue
             }
-            if let active=activeMigrationRecord(export:checkpoint.exportSHA256,ordinal:ordinal,fingerprint:fingerprint) {
+            let active = checkpoint.sessionID == nil ? activeMigrationRecord(export:checkpoint.exportSHA256,ordinal:ordinal,fingerprint:fingerprint) : records[entry.id].flatMap { $0.status == .approved && trashEntry($0.id)?.state != .purged ? $0 : nil }
+            if let active {
                 // A recovered/reimported note may have a different UUID or source export.
                 // Verify before recognizing it; never create a second active copy.
                 do { try verifyMigrationFiles(active,prefix:base(active)); _ = try verify(active,prefix:base(active)); entry.id=active.id; entry.record=active; entry.state="imported"; entry.diagnostics=[] }
                 catch { entry.state="failed"; entry.diagnostics=["Existing active note could not be verified; no duplicate created."] }
                 checkpoint.entries[index]=entry; try writeMigrationCheckpoint(&checkpoint); continue
             }
-            if let deleted=deletedMigrationEntry(id:entry.id,export:checkpoint.exportSHA256,ordinal:ordinal,fingerprint:fingerprint) {
+            let deleted = checkpoint.sessionID == nil ? deletedMigrationEntry(id:entry.id,export:checkpoint.exportSHA256,ordinal:ordinal,fingerprint:fingerprint) : (decisions.deletedNotes?[ordinal]).flatMap { trashEntry($0.documentID) } ?? trashEntry(entry.id)
+            if let deleted, deleted.state != .active {
+                guard matchesMigration(deleted,id:entry.id,export:checkpoint.exportSHA256,ordinal:ordinal,fingerprint:fingerprint) else { throw LibraryError.staleRevision }
                 guard let choice=decisions.deletedNotes?[ordinal], choice.documentID == deleted.id, choice.trashRevision == deleted.revision.id, choice.state == deleted.state else {
                     entry.state="skipped"; entry.diagnostics=[deleted.state == .trashed ? "Note is in Trash. Restore requires explicit confirmation." : "Previously permanently deleted note intentionally not reimported without explicit confirmation."]
                     checkpoint.entries[index]=entry; try writeMigrationCheckpoint(&checkpoint); continue
@@ -1182,7 +1202,7 @@ extension LocalLibraryStore {
                 }
                 let fingerprint = files.first(where: { $0.path == "source-note.xml" })!.sha256
                 let candidates = records.values.filter { $0.migration?.exportSHA256 != checkpoint.exportSHA256 && $0.migration?.fingerprint == fingerprint }.map(\.id).sorted { $0.uuidString < $1.uuidString }
-                if !candidates.isEmpty && !decisions.retainOverlapOrdinals.contains(ordinal) {
+                if checkpoint.sessionID == nil && !candidates.isEmpty && !decisions.retainOverlapOrdinals.contains(ordinal) {
                     entry.state = "unresolved"; entry.diagnostics = ["Potential overlapping note requires an explicit retain-or-skip decision; never deduplicated by title or attachment alone."]
                     checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint); continue
                 }
@@ -1221,9 +1241,9 @@ extension LocalLibraryStore {
                     kind = mime == "application/pdf" ? .pdf : mime.hasPrefix("image/") ? .image : .nativeFile
                 } else if !entry.note.resources.isEmpty { kind = .composite }
                 for resource in entry.note.resources where resource.mime != "application/pdf" && !resource.mime.hasPrefix("image/") { warnings.append("Native/unsupported attachment retained; no execution or automatic preview.") }
-                var record = DocumentMetadata(id: entry.id, originalFilename: checkpoint.originalFilename, sourceFormat: "enml", fileSize: files[0].bytes, sha256: files[0].sha256, importSource: "Evernote ENEX migration")
+                var record = DocumentMetadata(id: entry.id, originalFilename: checkpoint.originalFilename, sourceFormat: "enml", fileSize: files[0].bytes, sha256: files[0].sha256, importSource: "Evernote ENEX migration", originalCreatedAt:OriginalNoteDates.parse(entry.note.created), originalModifiedAt:OriginalNoteDates.parse(entry.note.updated))
                 record.status = .approved; record.storedFilePath = "content.enml"; record.approved = fields; record.reviewWarnings = warnings
-                record.migration = .init(exportSHA256: checkpoint.exportSHA256, archivePath: "\(prefix)/source.enex", noteOrdinal: ordinal, fingerprint: fingerprint, kind: kind, sourceCreated: entry.note.created, sourceUpdated: entry.note.updated, sourceTags: entry.note.tags, sourceAttributes: entry.note.attributes, resources: entry.note.resources, files: files, potentialDuplicateIDs: candidates)
+                record.migration = .init(exportSHA256: checkpoint.exportSHA256, archivePath: "migrations/\(checkpoint.exportSHA256)/source.enex", noteOrdinal: ordinal, fingerprint: fingerprint, kind: kind, sourceCreated: entry.note.created, sourceUpdated: entry.note.updated, sourceTags: entry.note.tags, sourceAttributes: entry.note.attributes, resources: entry.note.resources, files: files, potentialDuplicateIDs: candidates)
                 if let prepared=entry.record {
                     // Reusing the exact durable proposal keeps interrupted/rebuilt publication
                     // idempotent instead of inventing a fresh revision for the same document.
@@ -1231,14 +1251,17 @@ extension LocalLibraryStore {
                           prepared.migration?.exportSHA256 == checkpoint.exportSHA256, prepared.migration?.noteOrdinal == ordinal else { throw LibraryError.staleRevision }
                     record=prepared
                 }
-                // The prepared record, stable UUID and original source archive are durable first.
-                entry.record = record; entry.state = "prepared"; entry.diagnostics = []
-                checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint)
+                // Persist tag identities before the proposal references them, so a crash
+                // cannot leave a prepared record bound to uncommitted random tag UUIDs.
                 if catalog != tagCatalog {
                     try catalog.validate()
                     try migrationWrite(tagEncoder().encode(catalog), to: safeURL("tags.json")); tagCatalog = catalog
                 }
+                entry.record = record; entry.state = "prepared"; entry.diagnostics = []
+                checkpoint.entries[index] = entry; try writeMigrationCheckpoint(&checkpoint)
                 try migrationWrite(MetadataCodec.encode(record), to: safeURL("\(workPath)/metadata.json"))
+                var verification=MigrationExecutionProgress(completed:index,total:checkpoint.entries.count,stage:"Verifying attachments")
+                verification.noteTitle=entry.note.title; verification.imported=importedProgress; verification.skipped=skippedProgress; verification.failed=failedProgress; progress(verification)
                 try verifyMigrationFiles(record, prefix: workPath)
                 try fault?(.beforePublication(ordinal))
                 try fm.moveItem(at: safeURL(workPath), to: safeURL(destination)); try syncMigrationDirectory(safeURL("documents")); try syncMigrationDirectory(safeURL("\(prefix)/work"))
@@ -1264,7 +1287,14 @@ extension LocalLibraryStore {
             }
             report.diagnostics += entry.diagnostics.map { "Note \(entry.note.ordinal): \($0)" }
         }
-        do { try synchronizeSearchIndex() } catch { report.diagnostics.append("Search index refresh pending; use Rebuild Search Index.") }
+        var indexing=MigrationExecutionProgress(completed:checkpoint.entries.count,total:checkpoint.entries.count,stage:"Indexing local search")
+        indexing.imported=report.imported+report.alreadyImported; indexing.skipped=report.skipped; indexing.failed=report.failed+report.unresolved; progress(indexing)
+        do { try synchronizeSearchIndex(cancelled:cancelled) } catch { report.indexPending=true; report.diagnostics.append("Search index refresh pending; retry the import to finish indexing without creating new copies.") }
+        if cancelled() { report.cancelled=true; report.indexPending=true }
+        if checkpoint.entries.contains(where:{ entry in
+            guard entry.state == "imported", let record=records[entry.id] else { return false }
+            return searchIndex?.revisions[entry.id.uuidString] != "package1-v1:"+record.revision.id.uuidString+notebookCatalog.revision.id.uuidString
+        }) { report.indexPending=true; report.diagnostics.append("Imported content is retained; its search indexing is not complete.") }
         return report
     }
     private func verifyMigrationFiles(_ record: DocumentMetadata, prefix: String) throws {
@@ -1301,11 +1331,12 @@ extension LocalLibraryStore {
         }
         guard try Self.checksum(of: archive) == hash else { throw LibraryError.integrityFailure }; return archive
     }
-    public func prepareWizardExport(from source: URL, originalFilename: String, cancelled: @escaping @Sendable () -> Bool = { false }) throws -> (String, WizardExportPreview) {
+    public func prepareWizardExport(from source: URL, originalFilename: String, sessionID:UUID? = nil, cancelled: @escaping @Sendable () -> Bool = { false }) throws -> (String, WizardExportPreview) {
         try requireMigrationTestRoot()
         guard source.isFileURL, try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]).isRegularFile == true,
               try source.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else { throw LibraryError.unsafePath }
-        let hash = try Self.checksum(of: source), archive = try archiveWizardSource(source, hash: hash), prefix = "migrations/\(hash)"
+        let hash = try Self.checksum(of: source), archive = try archiveWizardSource(source, hash: hash), prefix = try migrationPrefix(hash,sessionID:sessionID)
+        try FileManager.default.createDirectory(at:safeURL(prefix),withIntermediateDirectories:true)
         let inspection = try ENEXInspector.inspect(archive, cancelled: cancelled); defer { inspection.removeTemporaryResults() }
         let prepared: WizardPreparedSource
         if FileManager.default.fileExists(atPath: try safeURL("\(prefix)/checkpoint.json").path) {
@@ -1325,8 +1356,8 @@ extension LocalLibraryStore {
         }
         let notes = prepared.notes.map { note -> WizardNotePreview in
             let fingerprint = note.files.first(where: { $0.path == "source-note.xml" })?.sha256 ?? ""
-            let duplicates = records.values.filter { $0.migration?.exportSHA256 != hash && $0.migration?.fingerprint == fingerprint }.map(\.id)
-            return .init(ordinal: note.ordinal, fingerprint: fingerprint, attachments: note.resources.count, potentialDuplicates: duplicates)
+            let duplicates = records.values.filter { (sessionID != nil || $0.migration?.exportSHA256 != hash) && $0.migration?.fingerprint == fingerprint }.map(\.id)
+            return .init(ordinal: note.ordinal, fingerprint: fingerprint, attachments: note.resources.count, potentialDuplicates: duplicates,title:note.title)
         }
         var tags: [String] = [], seen: Set<Data> = []
         for tag in prepared.notes.flatMap(\.tags) where seen.insert(Data(tag.utf8)).inserted { tags.append(tag) }
@@ -1334,28 +1365,32 @@ extension LocalLibraryStore {
         let estimate = inspection.exportBytes + payload + Int64(try tagEncoder().encode(prepared).count * 4) + Int64(notes.count) * 65536
         return (hash, .init(notes: notes, sourceTags: tags, warnings: inspection.warningSummary, estimatedBytes: estimate))
     }
-    public func executeWizardExport(hash: String, mapping: ENEXMigrationMapping, decisions: ENEXMigrationDecisions, cancelled: @escaping @Sendable () -> Bool = { false }, progress: @escaping @Sendable (MigrationExecutionProgress) -> Void = { _ in }) throws -> ENEXMigrationReconciliation {
+    public func executeWizardExport(hash: String, mapping: ENEXMigrationMapping, decisions: ENEXMigrationDecisions, sessionID:UUID? = nil, cancelled: @escaping @Sendable () -> Bool = { false }, progress: @escaping @Sendable (MigrationExecutionProgress) -> Void = { _ in }) throws -> ENEXMigrationReconciliation {
         try requireMigrationTestRoot(); try validateMigrationMapping(mapping)
         guard hash.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil else { throw LibraryError.unsafePath }
-        let prefix = "migrations/\(hash)"
-        guard try Self.checksum(of: safeURL("\(prefix)/source.enex")) == hash else { throw LibraryError.integrityFailure }
+        let prefix = try migrationPrefix(hash,sessionID:sessionID)
+        guard try Self.checksum(of: safeURL("migrations/\(hash)/source.enex")) == hash else { throw LibraryError.integrityFailure }
         if !FileManager.default.fileExists(atPath: try safeURL("\(prefix)/checkpoint.json").path) {
             let source = try tagDecoder().decode(WizardPreparedSource.self, from: readLibraryData(safeURL("\(prefix)/wizard-prepared.json")))
             guard source.schemaVersion == 1, source.libraryID == libraryID, source.hash == hash else { throw LibraryError.staleRevision }
             var checkpoint = MigrationCheckpoint(libraryID: libraryID, exportSHA256: hash, originalFilename: source.originalFilename, mapping: mapping, exportAttributes: source.exportAttributes, entries: source.notes.map { MigrationEntry(note: $0) }, parsed: true)
-            try writeMigrationCheckpoint(&checkpoint)
+            checkpoint.sessionID=sessionID; try writeMigrationCheckpoint(&checkpoint)
         } else {
             let checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: readLibraryData(safeURL("\(prefix)/checkpoint.json")))
-            guard checkpoint.mapping == mapping || !(decisions.deletedNotes?.isEmpty ?? true) else { throw LibraryError.staleRevision }
+            guard checkpoint.sessionID == sessionID, checkpoint.mapping == mapping || !(decisions.deletedNotes?.isEmpty ?? true) else { throw LibraryError.staleRevision }
             if checkpoint.mapping != mapping { var updated=checkpoint; updated.mapping=mapping; try writeMigrationCheckpoint(&updated) }
         }
-        return try resumeENEXMigration(exportSHA256: hash, decisions: decisions, cancelled: cancelled, progress: progress)
+        return try resumeENEXMigration(exportSHA256: hash, sessionID:sessionID, decisions: decisions, cancelled: cancelled, progress: progress)
     }
-    public func deletedMigrationNotes(hash:String,notes:[WizardNotePreview]) throws -> [MigrationDeletedNote] {
+    public func deletedMigrationNotes(hash:String,notes:[WizardNotePreview],includeActiveMatches:Bool = false) throws -> [MigrationDeletedNote] {
         try requireMigrationTestRoot(); try loadTrashCatalogs()
         return notes.compactMap { note in
-            guard activeMigrationRecord(export:hash,ordinal:note.id,fingerprint:note.fingerprint) == nil,
-                  let entry=deletedMigrationEntry(id:nil,export:hash,ordinal:note.id,fingerprint:note.fingerprint) else { return nil }
+            if !includeActiveMatches, activeMigrationRecord(export:hash,ordinal:note.id,fingerprint:note.fingerprint) != nil { return nil }
+            let matches=trashEntries.values.filter { $0.state != .active && matchesMigration($0,id:nil,export:hash,ordinal:note.id,fingerprint:note.fingerprint) }.sorted {
+                if includeActiveMatches, ($0.state == .trashed) != ($1.state == .trashed) { return $0.state == .trashed }
+                return $0.modifiedAt > $1.modifiedAt
+            }
+            guard let entry=matches.first else { return nil }
             return .init(ordinal:note.id,entry:entry)
         }
     }
@@ -1367,13 +1402,13 @@ extension LocalLibraryStore {
         var catalog = notebookCatalog; try catalog.createGroup(name: name, parent: parentID, id: id)
         try publishNotebookCatalog(catalog)
     }
-    public func wizardNoteResults(hash: String) throws -> [WizardNoteReconciliation] {
+    public func wizardNoteResults(hash: String,sessionID:UUID? = nil) throws -> [WizardNoteReconciliation] {
         try requireMigrationTestRoot()
         guard hash.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil else { return [] }
-        let url = try safeURL("migrations/\(hash)/checkpoint.json")
+        let url = try safeURL("\(try migrationPrefix(hash,sessionID:sessionID))/checkpoint.json")
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
         let checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: readLibraryData(url))
-        guard checkpoint.libraryID == libraryID, checkpoint.exportSHA256 == hash else { throw LibraryError.staleRevision }
+        guard checkpoint.libraryID == libraryID, checkpoint.exportSHA256 == hash, checkpoint.sessionID == sessionID else { throw LibraryError.staleRevision }
         return checkpoint.entries.map { entry in
             var verified = 0, state = entry.state, diagnostics = entry.diagnostics
             let destination = "documents/\(entry.id.uuidString)"
@@ -1388,13 +1423,13 @@ extension LocalLibraryStore {
             return .init(ordinal: entry.note.ordinal, documentID: entry.id, fingerprint: entry.note.files.first(where: { $0.path == "source-note.xml" })?.sha256 ?? "", status: state, attachments: entry.note.resources.count, verifiedAttachments: verified, sha256: entry.note.resources.compactMap { $0.file?.sha256 }, md5: entry.note.resources.compactMap(\.md5), diagnostics: diagnostics)
         }
     }
-    public func rebuildWizardUnpublishedNotes(hash: String, ordinals: Set<Int>, cancelled: @escaping @Sendable () -> Bool = { false }) throws {
+    public func rebuildWizardUnpublishedNotes(hash: String, ordinals: Set<Int>, sessionID:UUID? = nil, cancelled: @escaping @Sendable () -> Bool = { false }) throws {
         try requireMigrationTestRoot()
         guard hash.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil else { throw LibraryError.unsafePath }
-        let prefix = "migrations/\(hash)", archive = try safeURL("\(prefix)/source.enex")
+        let prefix = try migrationPrefix(hash,sessionID:sessionID), archive = try safeURL("migrations/\(hash)/source.enex")
         guard try Self.checksum(of: archive) == hash else { throw LibraryError.integrityFailure }
         var checkpoint = try tagDecoder().decode(MigrationCheckpoint.self, from: readLibraryData(safeURL("\(prefix)/checkpoint.json")))
-        guard checkpoint.libraryID == libraryID, checkpoint.exportSHA256 == hash else { throw LibraryError.staleRevision }
+        guard checkpoint.libraryID == libraryID, checkpoint.exportSHA256 == hash, checkpoint.sessionID == sessionID else { throw LibraryError.staleRevision }
         let selected = checkpoint.entries.indices.filter { ordinals.contains(checkpoint.entries[$0].note.ordinal) && checkpoint.entries[$0].state != "imported" && !FileManager.default.fileExists(atPath: (try? safeURL("documents/\(checkpoint.entries[$0].id.uuidString)"))?.path ?? "") }
         guard !selected.isEmpty else { return }
         let rebuild = try safeURL("\(prefix)/rebuild-\(UUID())")
@@ -1471,7 +1506,7 @@ extension LocalLibraryStore {
             if FileManager.default.fileExists(atPath: old.path) { try FileManager.default.moveItem(at: old, to: safeURL("capture-recovery/\(captureID.uuidString)-\(UUID())")) }
             records[captureID] = nil
         }
-        _ = try importPDF(from: source, importSource: origin, retainDuplicate: false, documentID: captureID, ignoreIncompleteCaptures: true)
+        _ = try importPDF(from: source, importSource: origin, retainDuplicate: true, documentID: captureID, ignoreIncompleteCaptures: true)
         return try verifyCapturedDocument(captureID, expectedSHA256: expectedSHA256)
     }
 }
@@ -1556,7 +1591,7 @@ public extension LocalLibraryStore {
         guard try Self.checksum(of:target) == resource.file!.sha256 else { throw LibraryError.integrityFailure }
         return target
     }
-    func synchronizeSearchIndex(rebuild:Bool = false,limit:Int = .max) throws {
+    func synchronizeSearchIndex(rebuild:Bool = false,limit:Int = .max,cancelled:@Sendable ()->Bool = { false }) throws {
         try checkOpen()
         try openLocalIndex(rebuild:rebuild)
         guard let index = searchIndex else { throw LibraryError.invalidState }
@@ -1566,6 +1601,7 @@ public extension LocalLibraryStore {
         var updated=0
         let notebookNames=Dictionary(uniqueKeysWithValues:notebookCatalog.choices.map { ($0.id,$0.classificationName) })
         for record in records.values where record.status != .trashed {
+            if cancelled() { break }
             let key = "package1-v1:" + record.revision.id.uuidString + notebookCatalog.revision.id.uuidString
             guard index.revisions[record.id.uuidString] != key else { continue }
             if indexedMode, let retry=searchRetryAfter[record.id], retry > Date() { continue }

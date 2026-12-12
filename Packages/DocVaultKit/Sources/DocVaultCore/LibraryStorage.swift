@@ -2,7 +2,7 @@ import Foundation
 public enum LibraryStorageKind: String, Codable, Sendable, CaseIterable {
     case test, demonstration, privateProduction, sharedProduction
     public var isProduction:Bool { self == .privateProduction || self == .sharedProduction }
-    public var label:String { switch self { case .test:"Local Test Library"; case .demonstration:"Demonstration Library"; case .privateProduction:"Private Production Library"; case .sharedProduction:"Shared Production Library" } }
+    public var label:String { switch self { case .test:"Local Test Library"; case .demonstration:"Demonstration Library"; case .privateProduction,.sharedProduction:"DocVault Library" } }
 }
 public struct LibraryDescriptor: Codable, Sendable {
     public let schemaVersion:Int, id:UUID, purpose:String

@@ -1,5 +1,12 @@
 # Changelog
 
+## V2 Package 2 — Simplified Library and Import
+
+- Present one active DocVault library with location/sync/backup controls and Keep Downloaded guidance, preserving existing storage markers, sharing and identity. Replace the visible ENEX wizard with file/notebook/Import and a concise completion summary.
+- New intentional import sessions create independent UUIDs; retries and legacy recovery retain their IDs and deletion/conflict safeguards. Offer bulk Import Anyway/Skip/Restore, permit duplicate PDFs/titles/filenames and distinct capture inputs, and preserve filesystem-event idempotency.
+- Preserve original dates (including read-time compatibility for older imports), formatting/tags/resources, truthful progress/cancellation/indexing status and automatic workspace/destination refresh. No AI/OCR, production migration or Package 3 changes.
+- Five focused synthetic cases passed, including duplicate/deleted copies, interruption/index failure, legacy/data compatibility and the two-note UAT fixture. Debug build/signature verified; installed V1 untouched. UAT and known limits: docs/V2Backlog.md.
+
 ## V2 Package 1 — Performance and Reliability
 
 - Close V1 UAT at 5141d4c / local v1-uat-complete tag; establish codex/v2-package1 and consolidated V2Backlog. Preserve the installed V1 app and production data/configuration.

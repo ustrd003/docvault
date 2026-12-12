@@ -77,8 +77,8 @@ struct LibraryView: View {
             }
             .listStyle(.sidebar).navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
             .safeAreaInset(edge: .bottom) {
-                Label(model.libraryLabel, systemImage: "externaldrive")
-                    .font(.caption).foregroundStyle(.primary).padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                if !model.libraryKind.isProduction { Label(model.libraryLabel, systemImage: "externaldrive")
+                    .font(.caption).foregroundStyle(.primary).padding(12).frame(maxWidth: .infinity, alignment: .leading) }
             }
         } content: {
             VStack(spacing: 0) {
@@ -139,7 +139,7 @@ struct LibraryView: View {
                     ContentUnavailableView("Select a document", systemImage: "doc.text.viewfinder", description: Text("Import a PDF, analyze it on-device, and review before saving."))
                 }
             }
-            .navigationTitle("DocVault · " + model.libraryLabel)
+            .navigationTitle("DocVault")
         }
     }
     private var configuredWorkspace: some View {
@@ -152,7 +152,7 @@ struct LibraryView: View {
         .focusedSceneValue(\.newNotebook, { notebookAction = .create(assign: false) })
         .focusedSceneValue(\.toggleMetadataInspector, { toggleInspector() })
         .navigationTitle("DocVault")
-        .navigationSubtitle(model.libraryLabel)
+        .navigationSubtitle(model.libraryKind.isProduction ? "" : model.libraryLabel)
         .background(SplitPersistence(name: "DocVault.workspace"))
         .background(WindowSizeObserver(width: $workspaceWidth, preferenceKey: model.demonstration ? "workspace.demoWindowSize" : "workspace.windowSize"))
         .sheet(item: Binding(get: { compactInspector ? nil : notebookAction }, set: { notebookAction = $0 })) { action in
@@ -211,6 +211,7 @@ struct LibraryView: View {
         .task { await model.open() }
         .onChange(of: model.draft) { model.draftChanged() }
         .onChange(of: model.libraryID) { restoreDestination() }
+        .onChange(of:model.notebookNavigationVersion) { if let id=model.requestedNotebook { destination=id.uuidString } }
         .sheet(isPresented:$newNote) { NoteEditorWorkspace(model:model,record:nil) }
         .sheet(isPresented:$phoneCapture) { IPhoneCaptureWorkspace(library:model) }
         .sheet(isPresented:$nativeScanning) { NativeScannerWorkspace(library:model) }
@@ -259,7 +260,9 @@ struct LibraryView: View {
             if case .success(let url) = result { Task { await model.importPDF(url) } }
         }
         .alert("Identical document found", isPresented: $model.showDuplicateChoice) {
-            Button("Keep Separate Copy") { Task { await model.retainDuplicate() } }
+            Button("Import Anyway") { Task { await model.retainDuplicate() } }
+            if model.duplicateMatches.contains(where:{ $0.status == .trashed }) { Button("Restore Trashed Document") { Task { await model.restoreDuplicate() } } }
+            Button("Skip") { model.cancelDuplicate() }
             Button("Cancel Import", role: .cancel) { model.cancelDuplicate() }
         } message: { Text(model.duplicateDescription) }
         .confirmationDialog("Analyze incomplete extraction?", isPresented: $confirmingPartialAnalysis) {
@@ -366,6 +369,9 @@ struct LibraryView: View {
                         Text("Will save as: \(model.sanitizedFilename)").font(.caption).textSelection(.enabled)
                     }
                     InspectorSection("Document Information") {
+                        LabeledContent("Created",value:record.contentCreatedAt.formatted(date:.abbreviated,time:.shortened))
+                        LabeledContent("Modified",value:record.contentModifiedAt.formatted(date:.abbreviated,time:.shortened))
+                        LabeledContent("Imported",value:record.importedAt.formatted(date:.abbreviated,time:.shortened))
                         if model.isSaved { savedInformation(record.approved ?? record.editableFields) }
                         else { documentInformation.disabled(!model.canReview) }
                     }

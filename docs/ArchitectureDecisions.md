@@ -194,3 +194,9 @@ V1 deleted-note migration decisions are explicit, plan-persisted and pinned to l
 | ADR | Status | Decision and trade-off |
 |---|---|---|
 | 078 | V2 Package 1 | Extend the existing device-local SQLite FTS database with a checksum-validated library projection, catalog/count cache and per-record file signatures. Return cached state before touching document trees; perform cooperative background reconciliation and changed-content indexing. Cached metadata is never authoritative: validate catalog/lifecycle/conflict state before writes, retain stale records when files are unavailable, verify selected originals/attachments on demand, and preserve explicit baseline adoption and immutable receipts. No portable schema change or external dependency. |
+
+## V2 Package 2
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 079 | V2 Package 2 | Keep private/shared values as compatible internal storage markers but present one active whole-folder library. Reuse the migration service with per-intent session checkpoints under `migrations/<export SHA>/sessions/<session UUID>`; one verified source archive remains shared. New intent means new document UUIDs, automatic retries mean the same UUIDs and tombstones still gate them. Legacy jobs keep their original namespace. No source format relocation, external dependency or weakened XML/conflict protection. Source dates populate new records and legacy dates remain read-time projections; notebook moves preserve modification dates. |

@@ -1,174 +1,206 @@
-# Metadata schema v1
+# Current V2 import flow
+
+Package 2 supersedes the user-facing V1 wizard described below: File → Import from Evernote uses the active library, file/notebook/Import, bulk advisory duplicate choices and a concise completion view. Plans/checkpoints remain internal. See V2Backlog.md for UAT. New intentional imports use separate sessions and independent UUIDs; retries retain session IDs and deletion protection. Existing source archives, legacy checkpoints, metadata and permissions are preserved. No AI/OCR or active-content/network fetching is introduced.
+
+# Architecture decisions
+
+Accepted by user after discovery; production choices listed as provisional are not accepted implementations.
+
+| ADR | Status | Decision, rationale and trade-off |
+|---|---|---|
+| 001 | Accepted | SwiftUI with AppKit bridges; native UX over a cross-platform web shell. Apple-platform coupling is intentional. |
+| 002 | Accepted | One Xcode app and local Swift package with Core/Services. Avoid many micro-modules; split later only for demonstrated need. |
+| 003 | Accepted | macOS 26 deployment target subject to compile/runtime validation. Avoid unnecessary 27-only APIs. |
+| 004 | Accepted | SystemLanguageModel on-device only behind provider protocol. Unavailability yields manual fallback; no cloud API or Ollama installation. |
+| 005 | Accepted | Versioned JSON/files authoritative, UUID identities, SHA-256 integrity, local rebuildable FTS5. More file coordination work than database-only authority, but portable recovery. |
+| 006 | Accepted for prototype | UUID document directories and readable filenames. Production layout remains open; compare notebook folders and complete readable export. |
+| 007 | Accepted | Separate suggested/approved metadata, durable private staging and persistent Inbox. More lifecycle state than ephemeral imports; necessary for recovery. |
+| 008 | Accepted | Exact checksum duplicate detection initially. Filename equality is not identity; semantic rescans/revisions deferred, never silently discarded. |
+| 009 | Accepted | Evidence where practical: page/excerpt/explicit-or-inferred/missing-or-ambiguous; no fabricated evidence or confidence scores. Excerpt matching does not prove a claim. |
+| 010 | Provisional | Separate shared/private library roots. Requires two-account iCloud experiments; notebook ACLs cannot supersede filesystem permissions. |
+| 011 | Provisional | HTML plus assets for rich notes. Compare ENEX fidelity, editor behavior and sanitization before selection. |
+| 012 | Accepted | Synthetic committed development fixtures (user-supplied redacted samples remain uncommitted) and distinct demo/test libraries. App local AI privacy does not make Codex an on-device development service. |
+| 013 | Accepted | Swift Testing for package unit/integration tests, XCTest UI tests. AI evaluations assert grounded fields rather than exact prose. |
+| 014 | Accepted by user follow-up | AI independently chooses an appropriate descriptive filename from actual contents. No mandatory templates; examples are illustrative. Names remain editable; preserve source filename, correct extension, compatibility and collision safety. Never invent missing details. Migration titles remain unchanged by default. Optional user preferences may be evaluated later. |
+| 015 | Accepted diagnostic milestone; extended by 016–020 | Extend the diagnostic with read-only PDF selection, page-aware PDFKit text extraction and on-device analysis. Add only user-selected read-only sandbox entitlement. Keep supplied PDF/output local; defer OCR and all durable filing. |
+
+| 016 | Accepted milestone implementation | Schema v1 JSON with immutable import identity/provenance, separate suggested/review-draft/approved fields, optional partial dates/decimal amounts and UUID revision ancestry. Reject unsupported versions without rewriting. Original bytes are authoritative; extracted text is a checksummed derivative. |
+| 017 | Accepted milestone implementation | Sandbox-local Application Support test root, UUID staging/document directories and a marked manifest. Advisory single-writer lock plus actor serialization. No live database or cloud changes. Production layout remains provisional. |
+| 018 | Accepted milestone implementation | Write approval transaction outside documents/, verify hashes, then publish by same-volume directory rename. Only verified approved records appear saved. Startup reconciles complete approved transactions and interrupted processing; incomplete/conflicting files are retained with warnings. Staged originals remain after approval pending future cleanup policy. |
+| 019 | Accepted milestone implementation | Exact SHA-256 matches require an explicit cancel/retain-copy choice. Same filenames can coexist in separate UUID directories; existing destinations are never replaced. Semantic duplicate/revision recognition deferred. |
+| 020 | Accepted milestone implementation | Evidence has exact, whitespace-normalized, unverified or missing state plus matched pages. Normalize whitespace only; never silently convert paraphrases into quotations. Recompute matches from checksummed page text on recovery. Evidence failures warn and permit human approval; no automatic factual verification. |
+
+## OCR milestone decisions
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 021 | Accepted OCR milestone implementation | Page-level native-layer assessment with Automatic/Existing Text Only/Force OCR. A nonempty layer is not presumed usable; fluently misleading text cannot be detected semantically by character heuristics. Force OCR is the explicit alternative. |
+| 022 | Accepted OCR milestone implementation | Vision VNRecognizeTextRequest revision 3, accurate mode, selected supported languages, real recognition-confidence values only. Text-box geometry plus overlapping strips refine orientation/order and short-line coverage. No OCR/customWords bias toward fixture terms. |
+| 023 | Accepted OCR milestone implementation | Derived artifact schema v2 and immutable checkpoint files; metadata remains additive schema v1. Cache ties identity/source/configuration/engine versions; legacy data read without eager rewrite. Keep originals and approved filing fields immutable during extraction. |
+| 024 | Accepted OCR milestone implementation | Explicit partial-input consent and page markers; long input is blocked with a bounded page grouping plan. No silent truncation or automatic multi-pass fact synthesis. Reanalysis and extraction preserve manual drafts. |
+| 025 | Accepted OCR milestone implementation | Cooperative cancellation of worker and current Vision request; page checkpoints survive interruption. Recovery retains completed/failed/pending page information and reruns extraction, rather than claiming exact resume from an unfinished request. Saved-PDF re-extraction updates derivatives, not approved fields or bytes. |
+
+## Long-document processing decisions (baseline 5394897)
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 026 | Implemented for review | Default Quick selects five identification candidates: first, last, second and keyword-ranked extracted pages, expanding by five if identification is insufficient. A model identification flag or complete filename/title/type proposal suffices for routine identification; neither implies factual completeness. Optional Deep submits every usable extracted page. No Q&A, embeddings or retrieval service. Supersedes ADR 024's single-request limit for the Apple page provider. |
+| 027 | Implemented for review | Query installed `SystemLanguageModel.contextSize`; on macOS 26.4+ count instruction, schema and prompt tokens, reserve 1,400 output tokens plus 384 margin. Older systems use conservative UTF-8 byte estimates and larger schema reserve. Fresh sessions contain no growing transcript. Split oversized pages at nearby whitespace while preserving every character offset and original page number. |
+| 028 | Implemented for review | Consolidate deterministically instead of asking another model to resolve conflicts. Deduplicate case/whitespace equivalents; conflicting document-level values stay unset. Apply explicit factual metadata only with source-matched excerpts; retain inference and unsupported claims for review. Editorial filename/title use the earliest identified proposal, with safe basename normalization only. |
+| 029 | Implemented for review | Immutable analysis snapshots and atomic metadata pointers before/after requests. Resume completed chunks only for identical source/extraction/mode/provider/policy/budget. Failed/interrupted requests can be retried; preserve drafts. Publish both current extraction and older referenced AI basis when approving a re-extracted document. |
+| 030 | Implemented for review | Cleanup preview only, with persisted audit (path/hash/bytes/reason). Preserve originals, metadata, drafts, current and analysis-referenced extraction, all analysis snapshots, active/cancelled/unknown/transaction directories and two extra recent checkpoints. No delete API or automatic cleanup. |
+| 031 | Measured decision | First Vision recognition dominates CLI startup; optional tiny-image preparation pays the same cost earlier. Keep preparation off app launch and retain explicit first-use progress. Framework-internal model/service initialization cannot be separately attributed from these public measurements. |
 
-Implemented in DocVaultCore/DocumentMetadata.swift. JSON is portable and authoritative alongside original bytes. Document identity and revision identity are UUIDs, never names or paths. Timestamp JSON uses UTC ISO 8601 at whole-second precision; revision UUIDs distinguish updates within the same second.
+
+## V0.1 naming acceptance decisions (baseline 6d88df2)
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 032 | Implemented for review | Strong semantic naming priorities, bounded source cues and a prominent filename guide ahead of generic title/type fields. Optional refinement copies factual naming components before proposing three complete alternatives. Natural spaces; no template or required date when absent/irrelevant. Bounded untrusted source cues emphasize product/subject and applicable date role. Concrete example facts are kept out of runtime prompts to reduce copying. |
+| 033 | Implemented for review | Compare completed-chunk filename quality instead of always taking the first identified chunk (supersedes ADR 028's naming tie rule). Quick ranks explicit identification signals and may expand once for naming. Substantive lint failures can trigger one counted, bounded filename refinement, never a second request for every document. |
+| 034 | Implemented for review | Source-based naming lint and submitted-slice evidence checks guard specificity. Only a better grounded refinement with matching explicit excerpts is accepted. Disputed recognizable dates may be omitted without changing the AI wording or adding dates; other unsupported names remain in diagnostics and use a safe review placeholder when necessary; human correction remains essential. This trades occasional conservative review prompts for avoiding fabricated identifying details. |
+| 035 | Implemented for review | Add optional filename assessment/refinement/expansion fields to analysis schema v1, keeping existing artifacts readable. Record refinement budget/request/time/source and reuse compatible completed work. Existing drafts, approved names, collision rules and originals are not rewritten. |
+
 
-| JSON field | Meaning |
-|---|---|
-| schemaVersion | Currently 1; unsupported versions are rejected and preserved |
-| id | Stable document UUID |
-| originalFilename | Original source basename, unchanged by AI or user filing edits |
-| sourceFormat | pdf in this milestone; preserved output extension is .pdf |
-| fileSize, sha256 | Original byte size and lowercase SHA-256 |
-| importSource, importedAt | Capture mechanism and import timestamp, distinct from document date |
-| createdAt, modifiedAt | Record timestamps |
-| revision | UUID, parentID and monotonic number; ancestry information, not a full revision history |
-| status | pendingImport, readyForAnalysis, processing, awaitingReview, approved, failed, cancelled |
-| storedFilePath | Relative original.pdf in staging; descriptive approved basename in documents/ |
-| extractedTextPath, extractedTextSHA256 | Optional page-text JSON derivative and its checksum |
-| suggested | Optional original AI proposal; never replaced by human draft edits |
-| reviewDraft | Optional human review draft, persisted as edits are committed by the UI |
-| approved | Optional fields explicitly approved for filing; populated only during approval publication |
-| aiProvider | Name, onDevice, optional generatedAt and durationSeconds; no invented model version |
-| evidence | Field, optional original excerpt/claimed page, disposition and validation result |
-| reviewWarnings, failureCode | Review/recovery diagnostics without content-bearing log messages |
+## V0.1 closeout and V0.2 planning decisions — December 7, 2026
 
-Each suggested/reviewDraft/approved group is FilingMetadata: filename, optional title/type/documentDate/billingPeriod/notebookID/merchant/amount/summary, and tags. Suggested and approved filenames/notebook IDs/tags are therefore separately addressable in JSON. Empty optional values remain absent; no guessed dates, merchants or amounts are introduced. The initial model provider still generates the original diagnostic fields; merchant, amount and document date may be entered manually.
+| ADR | Status | Decision |
+|---|---|---|
+| 036 | Accepted by user | 367cc1d is the approved application baseline; descriptive naming is sufficient for V0.1. Freeze built-in prompt refinement and accept remaining prototype limitations. Do not infer unperformed interactive acceptance from milestone acceptance. |
+| 037 | Accepted permanent requirement; not implemented | Native Settings provides eight independent user-editable AI instruction capabilities, with versioned portable data/factory defaults. Protected policy and enforcement remain outside user control; no mandatory filename templates. |
+| 038 | Proposed design for approval | Immutable effective instruction snapshots/hashes, full context accounting and configuration/catalog compatibility gate checkpoints. Running jobs pin old snapshots; changes never trigger automatic document mutation or bulk reanalysis. |
+| 039 | User-selected design direction; implementation pending approval | PDF detail with collapsible metadata inspector; basic notebook create/rename with stable UUIDs. Use a real library catalog consistently; no approved file rename on notebook rename. |
+| 040 | Proposed staged implementation | Workspace → basic notebooks → basic AI editing/default restore → local testing/comparison → history/rollback/import/export. Optional per-notebook/terminology preferences later. No app source changes before plan approval. |
 
-DocumentDate stores a value string and precision (year, month or day); validate actual calendar dates, never fill missing month/day. Billing period is an optional YYYY-MM and must not be confused with import/statement/due dates. MonetaryAmount uses a decimal string to avoid binary floating-point loss, plus an optional three-letter currency code. Notebook references are optional stable UUIDs into the actual persistent catalog. Basic notebook management is implemented in Increment 2; advanced organization and tag management remain deferred.
 
-Extracted text is separate JSON with numbered page/text pairs. Evidence validation reports exact text match, whitespace-normalized match, unverified or missing, with matching page numbers. A text match is not factual verification of a field. Claimed-page mismatch remains unverified; paraphrase is never silently rewritten as a quote. Verification is recomputed against the checksummed derivative on recovery rather than trusted from cached JSON flags.
+## Approved V0.2 Increment 1 boundary
 
-## Evolution
+| ADR | Status | Decision |
+|---|---|---|
+| 041 | User-authorized Increment 1 | Implement native workspace, PDF controls, resizable/collapsible inspector, functional native Settings, preserved diagnostics and isolated fictional demonstration. Use NavigationSplitView/PDFKit and existing Core/Services; freeze naming. Supersedes ADR 040's initial approval gate for Increment 1 only. |
+| 042 | Increment 1 implementation | Expose existing manifest notebook catalog read-only, never rewrite it during navigation. Notebook creation/rename remains Increment 2. User-selected future notebook work in ADR 039 is not current authorization. |
+| 043 | Increment 1 implementation | Serialize thumbnail rendering and bound memory caching. Guard asynchronous selection loads and flush drafts before switching; running jobs keep their document identity and do not steal selection. Native inspector and Settings use persistent workspace preferences, with separate UI test suites. |
 
-Schema version is checked before full decoding. Unknown versions, malformed records, unsafe paths and invalid hashes remain on disk with visible warnings, not rewritten or silently discarded. Add optional fields compatibly within v1; incompatible structural changes require an explicit version and migration with preserved backups and round-trip fixtures. Unknown extra v1 fields are not guaranteed to survive an edit by this initial decoder; future extensions that require retention must use a new version. No production migration is performed.
 
-## Lifecycle
+## Permanent future remote access — accepted direction, implementation deferred
 
-Import intent is persisted as pendingImport before copying. Verified staging becomes readyForAnalysis. Analyze persists processing before extraction/generation; success becomes awaitingReview. AI unavailable permits awaitingReview/manual filing, while extraction or generation failure becomes failed and can be retried. Reanalysis preserves a human draft until Use Latest AI Suggestions is chosen. Manual approval is allowed from readyForAnalysis, awaitingReview or failed, provided original bytes verify and editable fields validate.
+These decisions clarify future architectural compatibility only; they do not authorize application changes, network dependencies, NAS/Docker/iCloud setup or deployment. Detailed trade-offs and unperformed gates: [RemoteAccess.md](RemoteAccess.md).
 
-Approval creates a verified transaction, then publishes approved metadata and bytes together into documents/<UUID>/. The staged original is retained; saved records are canonical. Interrupted processing resets to readyForAnalysis on restart. Partial imports become failed with copies retained. Cancelled retains all staged resources and can be restored. No permanent deletion UI or automatic filing exists.
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 044 | Accepted permanent requirement; future implementation | Support native Mac, native iPhone/iPad, browser, off-home-network access and separate authorized users/Apple IDs. ADRs 001/002 remain the current native-client/repository choices, not constraints banning future web/server targets. Reuse platform-independent Core values where feasible; platform adapters remain distinct. |
+| 045 | Accepted storage direction; production mechanics provisional | iCloud Drive remains planned primary storage for original documents, attachments, rich notes and portable authoritative metadata. Mac stays local-first/offline and independent of NAS/API availability. Clarifies ADRs 005/010/017: disposable local/NAS indexes are separate from file authority, and current single-writer test storage is not distributed coordination. |
+| 046 | Required future evaluation; no deployment selected | Evaluate DS923+ Docker serving replica, portable metadata/text sync, authenticated REST API, responsive web, independent full-text index and separate versioned backup/recovery. FTS5 first candidate; evaluate PostgreSQL only when justified. Never synchronize a live index or expose database ports publicly. |
+| 047 | Required future feasibility; protocol unresolved | Assume neither a native NAS iCloud client nor direct private-iCloud access by a conventional browser. Evaluate an authorized macOS publisher with hydration, incremental coherent UUID/revision/hash manifests, resumable/idempotent staged publication, conflict/deletion/restore and permission handling. Local locks/renames in ADRs 017/018 are not a cross-host transaction protocol. NAS serves prior verified authorized content without the Mac. |
+| 048 | Accepted security constraints; mechanisms require evaluation | Tailscale is preferred private-access candidate; authenticated HTTPS proxy/tunnel alternatives remain under evaluation. Require individual authentication and authorization at API/index/resource boundaries; no unauthorized results/snippets/counts/thumbnails/downloads. Explicitly decide Apple-ID mapping, policy authority and Mac-offline revocation/freshness trade-offs. Private reachability is not application authorization. ADR 004's on-device AI restriction remains intact. |
+| 049 | Accepted staged client direction; future implementation | Initial web access is read-only; native iOS plans include search/browse/view/download/share, appropriate direct iCloud access, offline cache and Face ID, with scanning/Share Sheet later. End-user remote edits/uploads wait for validated sync/conflict/restore behavior. Future schemas must preserve portable IDs/text/relative references/revisions and handle unknown fields safely; no speculative interfaces or migrations now. |
 
-## Extraction artifact schema v2 (OCR milestone)
+## V0.2 Increment 2 — basic notebook management
 
-Document metadata remains schema v1. Added optional `extractionSummary`, `extractionConfiguration` and `aiExtractionSHA256`; existing v1 documents decode with these absent. `extractedTextPath` may now reference an immutable `extraction-<UUID>.json` rather than the old fixed filename. The old `{"pages":[{"number":1,"text":"..."}]}` format is decoded as legacy artifact v1; legacy empty pages are unknown/skipped, not assumed visually blank. No eager migration or source rewrite occurs. Unsupported future artifact versions are rejected/preserved; explicit re-extraction writes a new file.
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 050 | Implemented under Increment 2 authorization | Separate versioned portable notebook catalog with stable UUIDs, timestamps/revisions and retained historical notebook versions. Atomic whole-catalog updates under the existing single-writer lock suit dozens of notebooks; no database/network dependency or speculative organization model. |
+| 051 | Implemented compatibility strategy | Preserve manifest v1 bytes and migrate inline notebook identities once to notebooks.json. Preserve document references/drafts/filenames; unresolved and duplicate-name identities remain explicit, never merged. Missing legacy creation dates use catalog-record migration time, not claimed historical dates. Older binaries must not edit upgraded catalogs. |
+| 052 | Implemented manual assignment boundary | Rename only the catalog; explicitly move one approved document by atomically updating its approved notebook UUID and revision/provenance after integrity verification. Keep original path/bytes and all other metadata; no implicit or bulk movement. |
+| 053 | Implemented catalog-aware AI context | Pin actual notebook choices plus revision for prompt counting, generation, unique-name resolution and checkpoint compatibility. No AI creation or silent draft replacement. Oversized catalogs fail within existing budgets; no truncation or naming-instruction changes. |
+| 054 | Implemented navigation; future organization deferred | Counts include non-cancelled saved and pending assignments; calculate once per metadata snapshot, sort notebook display names alphabetically and persist destination by library UUID. Parent stacks/order/archive/ACLs/ENEX mapping and distributed conflict semantics require later versioned design, not placeholder functionality. |
 
-Artifact v2 fields: schemaVersion, documentID (persistent imports use the stable UUID), sourceSHA256, configuration, engine signature (algorithm, PDFKit/Vision versions, request revision and OS), startedAt/finishedAt, actual monotonic durations, status, warnings and ordered pages. Artifact timestamps are UTC ISO 8601. Configuration includes mode, ordered recognition languages, requested DPI, maximum pixel dimension and native-quality policy version. Diagnostic-only extraction has no durable library identity until saved by the repository.
+## V0.2 Increment 3 — user-local AI instructions
 
-Each page records original number, selected text, method (nativeText/ocr/none), status (pending/completed/blank/skipped/failed/cancelled), native quality reasons, warnings, native/render-OCR durations, timestamp, recognition languages, actual Vision candidate confidence where available, rendered pixel dimensions and applied derived-image orientation. OCR confidence is recognition confidence for detected text only, not a factual or completeness score. A blank classification never removes a page.
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 055 | Implemented under Increment 3 authorization | Eight stable capability IDs in a bundled versioned factory resource and portable private JSON overrides. Missing override selects factory; exact empty text deliberately omits optional advice. Native Settings owns drafts; explicit Save publishes, Revert reloads, restore changes drafts only. Bulk restore confirms first. |
+| 056 | Implemented factory compatibility boundary | Factory-only requests retain accepted literal instructions, schema descriptions, source cues and naming selection. Custom requests use a separate protected policy and neutral structural guides, with resolved capability advice in the same combined request. Custom filename generation avoids factory editorial ranking/refinement when grounded; evidence/date/safety guards remain. No new request per editor. |
+| 057 | Implemented persistence and provenance | User/device-local Configuration/active.json and immutable revisions/UUID.json, atomic active replacement, exact-text canonical SHA-256, revision ancestry and compare-before-publication. Invalid files remain untouched until explicit Restore All and Save, which preserves their bytes. This is local single-process persistence, not distributed synchronization or backup. |
+| 058 | Implemented conservative compatibility | Pin configuration before extraction/analysis. Record revision/hash/factory/composer/custom-capability identity on runs and derived document metadata. Resume requires matching full provenance plus prior catalog/source/extraction/provider/policy/budget identities. Legacy missing identities and new restore revisions invalidate reuse. No Settings-triggered document mutation. |
+| 059 | Implemented capacity boundary | Save validates current on-device schema/instructions/catalog with source and response reserves. Execution preserves factory-planned source slices and rejects custom prompts that cannot fit them; no silent truncation or additional chunking to accommodate settings. Save-time acceptance cannot guarantee every future document/catalog fits. |
 
-Metadata stores only the artifact path/hash, compact counts/status/configuration and which artifact hash AI suggestions used; large text is not duplicated into metadata. Evidence adds optional native/OCR source methods and is revalidated against completed pages only. OCR source matching means matching a derived OCR transcript, not independent verification against pixels or proof of a proposed fact.
+## V0.3.1 — Notebook Groups and Hierarchy
 
-Every checkpoint is a separate complete JSON file. The metadata pointer is published atomically after writing/hashing the artifact; a crash may leave an orphan artifact but cannot invalidate the prior pointer. Staging and saved originals remain unchanged. Saved-document re-extraction preserves approved metadata/status and persists only derivative updates; interrupted derived work is reported on reopening. Cleanup is now preview-only; current and recoverable artifacts remain retained.
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 060 | Implemented under V0.3.1 authorization | Extend the existing catalog to schema 2 for group UUIDs, optional parents, ordering and retained group revisions/tombstones. Atomically upgrade flat catalogs; preserve document files and notebook identity/history. Validate parent existence/cycles and disallow nonempty deletion; no second storage authority or physical filing change. |
+| 061 | Implemented classification context | Supply hierarchy-qualified notebook labels, with UUID disambiguation for colliding paths, within existing combined AI requests. Resolve only existing notebook UUIDs. Pin exact labels and catalog revision using existing budgeting/checkpoint guards; no new classification request or filename-guidance changes. Group expansion is a local library-keyed UI preference, not portable document authority. |
 
+## V0.3.2 — Advanced Tag Management
 
-## Analysis schema v1 (metadata remains backward-compatible v1)
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 062 | Implemented | Portable UUID tag authority with exact legacy spellings and parallel optional document tag IDs. Normalize uniqueness only for new names; retain ambiguous legacy variants. Marker version 2 rejects old writers. No PDF moves or content changes. |
+| 063 | Implemented | Durable tag-only before/after journal, atomic per-record writes and idempotent roll-forward recovery; block competing metadata writes while pending. Retain completed plans privately. Pin bounded tag vocabulary and revision into existing combined prompts/checkpoint compatibility; proposals require explicit approval. No distributed transaction or undo UI. |
 
-Optional metadata fields: `analysisPath`, `analysisSHA256`, `analysisCoverage`. Missing keys decode as nil. `AnalysisRun` records schema/id/documentID/mode, source checksum, extraction filename/checksum, selection-policy/provider/budget identity, timestamps/duration/request count, selected/extracted/available pages, chunks, status, warnings, conflicts, filing proposal and comprehensive summary.
+## V0.4.1 — ENEX inspection boundary
 
-Each chunk records index, original page/character slices, prompt tokens, pending/processing/completed/failed state, result/warning/duration. Findings retain field/value/page/excerpt/disposition and exact/normalized/unverified/missing validation. Sections retain title/page/excerpt. Coverage derives total/extracted/available/submitted/analyzed/omitted/failed-extraction/unsuccessful-analysis pages. A split page is analyzed only after every selected slice completes. Completed mode execution is distinct from all-page coverage; Quick's completed state does not mean comprehensive.
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 064 | Implemented | Standalone read-only service uses Foundation streaming XML, disabled external resolution, explicit entity rejection, incremental attachment size counting and private per-note temporary records. Parse ENML after the outer XML pass; show inert source only. Native paged inspection has no store dependency. Explicit caps/unsupported warnings prevent implying complete migration readiness; preservation mapping and limits are in ENEXInspection.md. No migration engine, new dependency or library schema change. |
 
-Checksummed analysis snapshots are immutable; old snapshots remain retained. Unknown schemas are not rewritten. On reopening, source and referenced extraction checksum must match; stale extraction warnings preserve prior analysis for review. Evidence rejected against a submitted slice cannot be upgraded merely because its text occurs elsewhere in the full document. `CleanupPreview` is an auditable versioned decision record, not a deletion transaction.
+## V0.4.2 — restartable source-preserving migration
 
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 065 | Implemented in isolated test libraries only | Extend existing document authority with optional migration provenance and ENML-anchored packages for PDF/image/rich-note/native/composite sources. Preserve exact per-export archives plus complete note-level content, unknown metadata and attachment relationships. Marker 3 rejects old writers; legacy PDFs still decode. No production rich-note format or wizard is selected. |
+| 066 | Implemented | Pin explicit notebook/group/tag mapping and stable export-hash/ordinal UUID plans; checkpoint all staged file hashes before synchronized verified publication. Resume recognizes already published directories. Cross-export complete-note fingerprints require explicit retain/skip decisions; never deduplicate by title or attachment alone. Persist skips and retain failed/unresolved source data. Recovery limits and production gates are in MigrationStrategy.md. |
 
-## Optional filename acceptance diagnostics
+## V0.4.3 — wizard plans and reports
 
-AnalysisRun adds optional `filenameAssessment`, `filenameReview` and `filenameExpansionPages`; old records decode without these keys. FilenameReview stores initial/proposed/accepted filenames and up to three alternatives, initial/final issues, refinement state, optional dateOmissionApplied flag, original analyzed slices, actual prompt count/budget, duration and explicit source evidence. Request counts include refinements; they do not grant new page coverage. Raw proposals stay separate from the selected FilingMetadata filename. Existing metadata schema, approved filenames, review drafts and original filename provenance are unchanged.
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 067 | Implemented for isolated development libraries | Keep the native five-step wizard separate from the current library. Persist schema-1 library-bound plans and verified full-source preparations; adopt them into existing engine checkpoints after explicit mapping/destination confirmation. Stable proposed UUIDs support restart without duplicate catalog creation. Reconciliation verifies published packages and exposes failed/unresolved/skip/retain decisions; retries rebuild only unpublished source from the archive and retain old staging. Portable JSON reports omit bodies/bytes and cannot be imported as execution authority. Production migration and broader recovery remain gated. |
 
+## V0.5.1 — filesystem scanner integration
 
-## Future replication and cross-client compatibility — no schema change now
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 068 | Implemented for while-open PDF capture | Use top-level polling and app-scoped bookmarks for explicitly chosen non-overlapping folders; reject library/Git/recursive loops. Persist library-bound capture intents with document UUIDs and monotonic state revisions, reuse verified Inbox imports, and retain incomplete attempts. Optional processing is separate from detection; optional Processed moves follow durable verification. No daemon, driver, new dependency or change to manual approval. Stability remains a producer heuristic; hardware/power-loss gates are documented in FolderCapture.md. |
 
-Permanent remote-access requirements are [FR-REMOTE-001–012](Requirements.md#permanent-future-remote-access-requirements); the candidate protocol and unresolved fields are in [RemoteAccess.md](RemoteAccess.md). Retain portable authoritative metadata alongside iCloud-primary originals, attachments and rich notes. NAS serving replicas, API projections, local/iOS/browser caches and search indexes must have explicit roles and must not silently become the document authority.
+## V0.5.2 — native scanning and PDF preparation
 
-Plan versioned publication manifests with stable library/document/asset UUIDs, document and derivative revision identities, ancestry/base revision, original byte size/SHA-256, metadata/extracted-text checksums and schema/provenance versions. A manifest must identify one coherent revision, with acknowledgements/cursors and idempotency keys for incremental retry. API resources identify authorized objects/revisions; never expose absolute Mac paths, security-scoped bookmarks or arbitrary filesystem-path reads. Root-relative references must remain validated across storage adapters and attachments/rich-note assets.
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 069 | Implemented for review | ImageCaptureCore discovery remains unselected until explicit user choice; use Apple’s native scanner view for supported controls and private reusable profiles. Assemble received files through PDF preparation into the existing Inbox. Monitored folders remain the universal fallback; no driver/daemon. Hardware acquisition is unverified. |
+| 070 | Implemented for review | PDF edits create new Inbox UUIDs with verified source-byte archives and output-page provenance. Existing originals/manual metadata/checkpoints are immutable; new identities have fresh analysis state. Verify archives during import/approval/reopen. Temporary plans are session-only; split retries skip acknowledged outputs within the session. Details and limits: NativeCapturePreparation.md. |
 
-Future design must define portable catalogs (including stable notebook/stack/tag identity where required), principal/group/grant records and policy epochs, tombstones/restoration ancestry, conflict records, retention and per-target synchronization status. These are planning concerns, not new v1 fields or a selected wire schema. Separate replicated content from device-specific hydration/cache state, serving commit/index status, API credentials and independent backup manifests. Do not export local recovery transactions, manual drafts or personal AI configurations implicitly.
+## V0.5.3 — mobile capture inputs
 
-Current `revision.number`/parent identity does not provide complete distributed history or ordering; UTC timestamps alone cannot resolve concurrent edits. The initial decoder may discard unknown v1 fields when editing. Version negotiation, explicit migration/preservation and incompatible-client read-only/refusal behavior must be designed before introducing remote permission/asset/tombstone fields. Replicated extracted text retains source/artifact hashes, page association, extraction method and analysis provenance, without implying that NAS/iOS can execute Apple services or reuse incompatible checkpoints.
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 071 | Implemented for review | Keep iCloud capture in the existing folder/history authority. Wait for current local cloud state, request downloads, reset stability on unavailability and preserve verified copy/duplicate recovery; do not synchronize the library. Native AppKit service-pasteboard capture preserves multipage payloads and reuses PDF preparation/Inbox approval. Files fallback stays available; actual iPhone/shared-account/live-cloud checks remain manual. Details: FolderCapture.md. |
 
-Feasibility gates RA-F02/03/04/10 must prove coherent transfer/commit, old-client safety, cross-language round trips, conflict retention, permission changes and restore without unauthorized resurrection. An absent placeholder or disconnected root is not a tombstone. Initial web/iOS remote access is read-only; remote editing/end-user uploads remain deferred. No codec, schema, migration, store or application source is modified by this documentation update.
+## Accelerated Version 1 — Package 1
 
-## Notebook catalog v1 — Increment 2
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 072 | Implemented for review | Use system SQLite FTS5 as a rebuildable local derived index, reconciled from portable records/text; no new external dependency or storage authority. Render ENML through an XML-to-native-formatting allowlist, never a web view. Basic edits append verified plain-text revisions while immutable ENML/originals/attachments and approved metadata stay intact. Attachment views/opens use verified copies. Rich editing and UI polish defer to Version 2; production storage/sync/backup and migration/release remain Package 2/3 gates. |
 
-`notebooks.json` is authoritative notebook configuration relative to the library root. It contains `schemaVersion` (1), catalog `revision` (UUID/parent UUID/number), `notebooks` (current NotebookRecord values) and `history` (each migrated/created version and subsequent renamed version). Each NotebookRecord has schemaVersion 1, stable UUID `id`, Unicode display `name`, `createdAt`, `modifiedAt` and revision UUID/parent/number. UTC ISO timestamps have whole-second precision; revision UUIDs distinguish same-second changes. Legacy record creation timestamps mean **creation of the portable catalog record at migration**, not a fabricated historical notebook creation date.
+## Accelerated Version 1 — Package 2
 
-Names normalize canonical Unicode and trim outer whitespace. Empty/control/newline names or names above 100 characters are rejected for new edits. Duplicate comparison is deterministic case-insensitive canonical Unicode, preserving diacritic distinctions. Display punctuation is allowed and never used as a filesystem path. Legacy duplicate names remain separate records; AI resolution requires one unique matching name and UI labels append a full UUID for ambiguity. Duplicate UUIDs and unsupported schema versions reject the catalog without deleting it.
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 073 | Implemented for review | Schema-4 library descriptors distinguish test/private/shared authority. Keep device state and FTS outside production roots; use file coordination, optimistic checksum baselines and immutable revision receipts. Detect replicated branches without automatic merging; OS/Finder grants sharing, labels do not. Backups copy verified portable authority into independent immutable versions; restore publishes only a new library. See ProductionStorage.md for limitations and recovery semantics. |
 
-The library manifest schema remains 1 and is preserved byte-for-byte during migration. Existing inline notebook ID/name pairs become the initial atomic catalog and historical versions. Documents are not rewritten during this migration; missing notebook references are retained, never guessed. Once a catalog exists it supersedes inline legacy names. Restore the manifest, catalog and document metadata together; the stale inline list is a migration source, not a current backup of later renames/creations. Older application binaries do not understand the new catalog and should not be used to edit upgraded libraries. No separate backup/recovery product is implemented here.
+## Version 1 release candidate
 
-DocumentMetadata schema remains 1, with additive optional `notebookAssignmentHistory` entries containing `from`, `to`, date and the corresponding document revision UUID. Existing JSON without that field decodes unchanged. Explicit approved movement changes only `approved.notebookID`, record modification/revision and this history; review drafts, suggestions, other approved fields, source paths and checksums remain untouched. The original approval lineage remains in revision ancestry. This is assignment provenance, not a complete audit of every historical document field.
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 074 | Implemented for manual production acceptance | Production wizard borrows the active coordinated store with explicit library-UUID authorization, leaving its lifecycle intact. Final plan confirmation still gates execution. Production retains schema 4; plans/checkpoints use coordinated reads/writes and unique publication tokens to prevent repeated operational states appearing as revision branches. Debug libraries/preferences are isolated and production opening is refused; Release keeps the existing bundle identity and sandbox. Local release/install instructions and acceptance limits: Version1Setup.md. |
 
-AnalysisRun schema remains 1 with additive optional `notebookCatalog` (the exact UUID/name choices) and `notebookCatalogRevision`. Missing legacy fields decode but disqualify reuse in the current catalog-aware analyzer. New runs record a coherent vocabulary snapshot; catalog mutations do not themselves launch analysis, alter approved assignments or overwrite drafts.
+| 075 | Version 1 correction, implemented for manual acceptance | Reuse local processing with device-local staging/transactions associated with destination UUID/root. Publish only approved verified packages with immutable checksum manifests; readers gate visibility on complete assets, independent of iCloud event ordering. Retain local work for replay and include it in backups. Schema-5 libraries/schema-2 published records gate older binaries; no automatic conversion/repair of legacy pending cloud files. Details: ProductionStorage.md. |
 
-Future parent-stack UUIDs, order keys, archive state and external Evernote GUID mappings can be introduced through explicit versioned fields/migrations without changing notebook IDs or source paths. Do not preallocate fake stack/permission data now. Permission-bearing schema changes will require fail-closed compatibility and principal/grant authority; an older reader must not silently ignore required authorization semantics. Cross-host revision conflict rules and coherent replica publication remain future feasibility work, not solved by these local revision chains.
+| 076 | V1 read-only rich viewing; supersedes ADR 072’s no-web-view choice | XML/tag/inline-CSS allowlists produce sanitized HTML for nonpersistent WKWebView. Verified raster images use opaque memory-only resource tokens; content JavaScript, network/file schemes and navigation are blocked independently. Current edits remain separate from original formatting. Attachment-only PDF/image notes reuse native viewers with verified temporary copies; generated opaque attachment links dispatch only mapped resource indexes to native controls, never network navigation. Mixed notes retain formatting. No original/migration writes. |
 
-## Implemented AI configuration (V0.2 Increment 3)
+| 077 | V1 Trash, implemented for manual acceptance | Keep soft-deleted payloads in place, with compact versioned lifecycle catalogs (shared for approved records; local for unpublished work). Overlay Trash status in memory, filter derived indexes/counts, and journal purged intent before deleting owned payloads/revisions. Retain minimal tombstones; compare high-water catalogs and immutable receipt evidence to refuse stale state. Schema 6 gates old clients. Source ENEX archives/migration evidence and independent backups remain; no secure-erasure claim. |
 
-Portable configuration schema 1 uses profileID, revisionID, optional parentRevisionID, modifiedAt (UTC ISO whole seconds), factoryIdentity, effectiveFingerprint and customInstructions keyed by stable capability IDs: filename.generation, filename.refinement, notebook.classification, tags, summary, metadata, analysis.quick, analysis.deep. Missing keys resolve to the bundled factory resource; an explicit empty string differs from missing. Text is preserved exactly, including whitespace. Unknown schemas/keys, factory mismatches, NUL and excessive lengths are rejected. Limits: 16,384 UTF-8 bytes per override, 32,768 combined, plus actual context checks.
+V1 deleted-note migration decisions are explicit, plan-persisted and pinned to lifecycle revisions. Restore retains identity; permanent-deletion reimport uses a new identity while old tombstones remain authoritative. Verified active source matches prevent duplicate recovery; later deletion invalidates old decisions.
 
-Configuration lives separately from any library in sandbox Application Support/DocVault/Configuration. active.json is atomic authority; revisions/<revision UUID>.json retain private immutable copies for provenance. Recovery preserves unreadable bytes under a generated preserved-invalid name. These are private configuration files, not document data, cloud synchronization or independent backups. No history/import/export/rollback UI is implemented.
+## V2 Package 1
 
-AnalysisRun and DocumentMetadata retain schema 1 with optional aiInstructions: profile/revision UUIDs, factory identity, effective SHA-256, composer identity and sorted custom capability IDs. No raw custom text is copied into document metadata; reconstruct it from private revision archives and the matching application factory/composer version. Moving a library alone does not carry personal instructions. Old metadata decodes without this field. Checkpoint reuse requires identical provenance, as well as exact notebook snapshot/revision and existing source/extraction/provider/policy/budget checks. Hash identity covers exact resolved text, override selection, factory/composer/schema and OS prompt flavor; IDs/timestamps are excluded. Notebook context remains separately recorded and compared.
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 078 | V2 Package 1 | Extend the existing device-local SQLite FTS database with a checksum-validated library projection, catalog/count cache and per-record file signatures. Return cached state before touching document trees; perform cooperative background reconciliation and changed-content indexing. Cached metadata is never authoritative: validate catalog/lifecycle/conflict state before writes, retain stale records when files are unavailable, verify selected originals/attachments on demand, and preserve explicit baseline adoption and immutable receipts. No portable schema change or external dependency. |
 
-## Instruction transfer schema 1 (Increment 5)
+| 079 | V2 Package 2 | Keep private/shared values as compatible internal storage markers but present one active whole-folder library. Reuse the migration service with per-intent session checkpoints under `migrations/<export SHA>/sessions/<session UUID>`; one verified source archive remains shared. New intent means new document UUIDs, automatic retries mean the same UUIDs and tombstones still gate them. Legacy jobs keep their original namespace. No source format relocation, external dependency or weakened XML/conflict protection. Source dates populate new records and legacy dates remain read-time projections; notebook moves preserve modification dates. |
 
-The portable JSON envelope uses format `DocVaultAIInstructions`, schemaVersion `1`, exportedAt (ISO UTC), active (existing AIInstructionConfiguration schema 1) and optional history (configuration array). Export encodes these known fields only; no document/extraction/trial data or filesystem paths are collected. Legacy raw configuration JSON is also accepted. Limits are 16 MB per transfer and 256 historical records, in addition to existing per-capability/total text bounds and context validation.
+## V2 import compatibility
 
-Import replaces profile/revision authority with local values, remaps included historical IDs/ancestry and recomputes effective fingerprints. Active publication remains atomic through the existing store; restores copy only instruction choices/text into a new revision. Historical dates are imported descriptive data, not authorization. Existing archives remain immutable. The active file and archive record schemas are unchanged. See AIConfiguration.md for UI behavior and validation.
-
-## Notebook catalog schema 2 — V0.3.1
-
-`notebooks.json` remains the sole portable notebook/group authority. NotebookRecord stays schema 1, adding optional parentGroupID and order fields. NotebookGroup schema 1 adds stable UUID, name, optional parentGroupID/order, creation/modification timestamps, revision ancestry and a deletion flag for archived versions. Catalog schema 2 adds groups, immutable groupHistory and alphabetical/manual ordering alongside existing notebooks/history/revision. UUID spaces are disjoint. Current parent references must resolve to existing groups; cycles, orphan parents and nesting beyond 64 groups are rejected. History retains prior references and tombstones rather than requiring historical parents to remain current.
-
-Schema 1 catalog migration validates first, then atomically publishes schema 2 with existing notebooks at the root. Existing notebook identities, record revisions/history, document assignments/files and library manifest are preserved. An interrupted or failed publication leaves the old catalog bytes usable for retry. Older binaries must not edit upgraded catalogs; their schema-1 validator rejects schema 2. Organization changes update only catalog references/order and revisions, never PDF paths or approved metadata. Groups can be deleted only when they have neither notebooks nor child groups; deletion never cascades.
-
-NotebookChoice gains optional path, with classificationName resolving to the path or legacy name. Paths use group names plus the notebook name; colliding display paths receive UUID disambiguation. Classification resolves existing notebook UUIDs only, retaining unambiguous legacy-name fallback. Pinned choices now include paths; the existing catalog revision and context-budget/checkpoint comparisons cover renames, moves and ordering. Original filename-generation instructions and request structure are unchanged.
-
-## Tag authority and recovery — V0.3.2
-
-Versioned `tags.json` schema 1 contains stable UUID records, exact display names, revision ancestry, retained historical definitions and retired/merged records. FilingMetadata retains its portable string tags and adds parallel optional tagIDs; nil slots are unapproved proposals. Migration registers approved/draft legacy spellings byte-for-byte, including case, whitespace and Unicode variants; only identical spellings coalesce. AI-only suggestions do not create catalog entries. New names use normalized case-insensitive uniqueness. Ambiguous legacy names require exact resolution; identifiers preserve their associations.
-
-The library marker upgrades atomically to version 2 before tag-aware metadata writes; older clients must reject it. Original files and identities remain unchanged. `tag-operation.json` records catalog and document before/after revisions before multi-document writes; each replacement is atomic. Completion publishes the catalog and archives the plan under `tag-history/<UUID>.json`. Reopening resumes idempotently; a pending operation blocks other metadata writes and exposes Resume in Manage Tags. Archived plans contain private metadata, remain outside Git and are neither synchronization nor independent backup.
-
-Global rename/merge/delete preflight every known affected record. Bulk edits report selected-record failures and valid successes separately. Recovery rolls forward; original-integrity or unexpected revision conflicts must be resolved before retry. There is no undo UI. Explicit approval may create a valid unused catalog tag if later document filing fails. Counts exclude cancelled records; destructive-operation affected counts also inspect drafts/suggestions.
-
-## Migration provenance and library marker 3 — V0.4.2
-
-DocumentMetadata remains schema 1 with an optional ENEXMigrationProvenance schema-1 value; absent fields retain legacy PDF compatibility. Migrated records permit `sourceFormat = enml` only with supported migration provenance. Provenance carries export SHA-256/relative archive path, source ordinal/full-note fingerprint, declared record kind, original timestamps/tags/attributes, resource filename/MIME/metadata/MD5 and relative file manifests (SHA-256/size), plus potential duplicate UUIDs. Complete unknown nested metadata and ENML remain companion files, with original lexical source preserved in the per-export archive. Existing catalogs remain authoritative; mapping never replaces notebook identities or unrelated metadata.
-
-Migrated libraries upgrade to marker version 3; current readers accept 1/2/3, while prior binaries reject 3. Package and archive manifests are verified on recovery, with archive verification cached per open store. Checkpoint schema 1 and state transitions are documented once in [MigrationStrategy.md](MigrationStrategy.md). No permission/sync/search authority or production rich-note format is defined by these source-preservation packages.
-
-## Wizard plan/report schema 1 — V0.4.3
-
-`wizard-plans/<UUID>.json` stores plan/library UUIDs, dates, step/status/confirmation, source names/SHA-256/previews, explicit notebook/tag mappings, proposed notebook/group UUIDs, decisions and latest attempt results. `migrations/<SHA>/wizard-prepared.json` binds full parsed summaries, export attributes and prepared file manifests to the library/source for checkpoint adoption. Existing document/catalog schemas and engine checkpoint schema stay unchanged. ENEXMigrationDecisions becomes Codable for these new plans; no prior checkpoint decision encoding is replaced.
-
-Portable reconciliation schema 1 carries plan/library identity, generated status/time, source fingerprints, known/unknown counts, note identities/status/diagnostics and attachment verification/hash totals without source bodies or absolute source paths. It is an exported report, not an editable/imported plan. Detailed persistence and recovery semantics: [MigrationStrategy.md](MigrationStrategy.md).
-
-## Capture state schema 1 — V0.5.1
-
-Private `capture/state.json` stores library UUID, monotonic revision, named folder UUIDs/bookmarks/paths/options/access errors and persistent capture history. Each intent carries its capture/document UUID, source folder UUID/basename, size/timestamp/inode/device signature, SHA-256, timestamps, capture/processing/move states and pinned options/messages. Store-side revision ordering rejects stale saves. Security-scoped bookmarks are app/device-local access data, not portable authoritative document or sharing metadata.
-
-Existing DocumentMetadata/manifest schemas remain unchanged; originalFilename/SHA-256/importSource and manual lifecycle are reused. Capture importSource identifies its intent UUID; copied-before-history recovery verifies the correlated record. Incomplete attempts are retained under capture-recovery and Processed filenames use UUIDs. Detailed state transitions and limits: [FolderCapture.md](FolderCapture.md).
-
-### V0.5.2 compatible capture/extraction additions
-
-Capture schema 1 adds optional folder/intent `ocrDPI` (absent means 200). SourceTextPage adds optional visual assessment and suggested preview rotation. DocumentMetadata adds optional schema-1 ProcessingDiagnostic with state, reason and explicit usable/blank/unavailable/analyzed page lists. Existing UUIDs, approved metadata and original documents are unchanged. Portable extraction heuristic version 2 and the OCR engine identity prevent reuse of incompatible extraction/analysis artifacts. See FolderCapture.md for behavior and validation.
-
-### V0.5.2 preparation provenance and scan profiles
-
-Optional `DocumentMetadata.preparation` schema 1 records session UUID/time/kind, stable source UUIDs/optional original-document UUIDs, source filenames/SHA-256/relative archive paths, and ordered output-page references with rotation. Source archives travel with the derivative during approval and are verified on reopening. New output UUIDs have no inherited extraction/AI state. Private scan-profile JSON has schema 1 with profile UUID/name/unit/resolution/pixel type/duplex; no document contents or production catalog authority. Detailed behavior/limits: [NativeCapturePreparation.md](NativeCapturePreparation.md).
-
-### V0.5.3 capture availability
-
-Capture-state schema 1 adds optional history `synchronization` text; older entries remain valid. Unavailable inputs use existing waiting UUID intents with an unknown signature until local bytes exist. Legacy iCloud placeholder names and downloaded logical PDF names share history identity. Per-path download throttling is ephemeral and safely restarts; no second database. Continuity uses temporary validated payloads and existing preparation provenance/Inbox records, not a new schema or iCloud library authority. Behavior and evidence: [FolderCapture.md](FolderCapture.md).
-
-### Version 1 Package 1 — notes and derived search
-
-Schema-1 metadata adds optional `note` (revision UUID, parent UUID, relative `notes/<UUID>.json` path and SHA-256). New native records use sourceFormat `txt`, immutable original UTF-8 bytes and `original.txt` staging; existing PDF/ENML records remain compatible. New JSON note revisions are immutable and verified; metadata publication atomically selects the current version, approval carries history, and edits preserve original SHA/source and manual/approved fields. Migrated ENML and attachment manifests remain untouched.
-
-`cache/search.sqlite` is disposable local FTS5, not portable authority. Record/catalog revision keys drive incremental replacement; rebuilding reads JSON, current note content, verified extraction and available native PDF text. Missing/corrupt caches do not change originals. The library remains local in Package 1; Package 2 must keep this per-device cache out of production iCloud synchronization/backup authority.
-
-### Version 1 Package 2 — portable storage
-
-Schema-4 `library.json` retains UUID and adds storage kind; legacy test descriptors remain readable. Optional metadata `processingDeviceID` identifies recoverable local work without resetting another device's job. Immutable `revisions/<UUID>.json` receipts contain logical path, parent/content SHA-256, device identity and payload. Production device state (lock, capture bookmarks/history, FTS and rejected writes) lives in local Application Support keyed by library/root. Backup schema 1 lists relative paths, byte counts and SHA-256; `backup.sha256` verifies the manifest. Restore preserves identities unless explicitly copying test data into a new production identity. See ProductionStorage.md.
-
-### Version 1 release candidate migration
-
-Production migration retains schema-4 descriptors rather than downgrading them to legacy schema 3. Production wizard/checkpoint JSON may contain `_storageRevision`, a unique publication UUID ignored by existing decoders, ensuring repeated operational states remain distinct in immutable revision chains. Existing note/export/attachment and plan schemas remain unchanged. Authorization is session-local and destination-UUID-bound, never inferred from imported paths or persisted source content.
-
-### Local staging and approved publication
-
-Metadata schema 2 adds optional publication UUID/manifest SHA-256; schema-1 records remain readable/writable. Library schema 5 gates the approval-publication workflow; schema 4 is read without automatic upgrade. Immutable publication manifests list required payload paths, sizes and SHA-256 including an approval snapshot. Current metadata remains separately revisioned for approved edits. Local work is associated with destination UUID/root; backups include that device's staging and preserve legacy cloud staging separately. See ProductionStorage.md for visibility, compatibility and recovery semantics.
-
-### Trash lifecycle
-
-Library schema 6 requires `trash-state.json` for shared lifecycle authority. Catalog schema 1 has library/catalog revisions and per-document active/trashed/purged state, entry revision, original status, metadata revision/number, source SHA, published scope, migration export/ordinal/fingerprint and purge completion. No note contents or filenames are embedded. Lifecycle modifiedAt is encoded as numeric seconds from 2001-01-01 UTC (schema-1 Foundation reference epoch); ordering relies on revisions, not wall-clock time. Unpublished work uses device-local `local-trash-state.json` with immutable lifecycle history. Backups snapshot that local state/history alongside staging. Existing metadata schema 1/2 remains unchanged on disk; `trashed` is a runtime status overlay. Tombstones and immutable catalog receipts persist after purge to block stale records and exact-source migration retries.
+Portable library schema/identity/location and internal storage-kind values remain unchanged. Optional `simpleImport` plan metadata selects a per-intent `migrations/<SHA>/sessions/<UUID>` checkpoint/work namespace, with one original `migrations/<SHA>/source.enex` archive. Legacy namespace readers remain supported. Optional index-pending status prevents premature completion. New imports set typed creation/modification dates from valid original Evernote timestamps and keep importedAt distinct. Legacy records retain source timestamps in migration provenance; content date accessors expose them without rewriting old metadata. Metadata revision/move timestamps are distinct from content modification dates.

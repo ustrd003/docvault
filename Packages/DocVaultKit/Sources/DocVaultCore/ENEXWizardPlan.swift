@@ -2,6 +2,8 @@ import Foundation
 
 public struct MigrationExecutionProgress: Sendable {
     public let completed: Int, total: Int, stage: String
+    public var noteTitle:String?
+    public var imported=0, skipped=0, failed=0
     public init(completed: Int, total: Int, stage: String) { self.completed = completed; self.total = total; self.stage = stage }
 }
 public struct WizardNotebookProposal: Codable, Sendable, Identifiable {
@@ -14,7 +16,8 @@ public struct WizardGroupProposal: Codable, Sendable, Identifiable {
 }
 public struct WizardNotePreview: Codable, Sendable, Identifiable {
     public var id: Int, fingerprint: String, attachments: Int, potentialDuplicates: [UUID]
-    public init(ordinal: Int, fingerprint: String, attachments: Int, potentialDuplicates: [UUID]) { id = ordinal; self.fingerprint = fingerprint; self.attachments = attachments; self.potentialDuplicates = potentialDuplicates }
+    public var title:String?
+    public init(ordinal: Int, fingerprint: String, attachments: Int, potentialDuplicates: [UUID],title:String? = nil) { self.title=title; id = ordinal; self.fingerprint = fingerprint; self.attachments = attachments; self.potentialDuplicates = potentialDuplicates }
 }
 public struct WizardExportPreview: Codable, Sendable {
     public var crossExportOverlapOrdinals: [Int] = []
@@ -31,6 +34,7 @@ public struct WizardExportPlan: Codable, Sendable, Identifiable {
 public struct ENEXWizardPlan: Codable, Sendable, Identifiable {
     public var schemaVersion = 1, id = UUID(), libraryID: UUID
     public var createdAt = Date(), updatedAt = Date(), step = 0, status = "draft", confirmed = false
+    public var simpleImport:Bool?
     public var exports: [WizardExportPlan] = [], notebooks: [WizardNotebookProposal] = [], groups: [WizardGroupProposal] = []
     public init(libraryID: UUID) { self.libraryID = libraryID }
 }

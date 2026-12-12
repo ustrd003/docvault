@@ -11,7 +11,7 @@ private func selectStorageFolder(message:String,action: @escaping @MainActor (UR
 struct LibraryStorageSettings: View {
     @ObservedObject var model:LibraryViewModel
     @State private var name = "DocVault Library"
-    @State private var kind = LibraryStorageKind.privateProduction
+    private let kind = LibraryStorageKind.sharedProduction
     @State private var transfer = false
     @State private var conflictID = ""
     @State private var recoveryPlan: MetadataConflictRecoveryPlan?
@@ -20,15 +20,17 @@ struct LibraryStorageSettings: View {
         Section("Active library") {
             Text(model.libraryLabel).font(.headline)
             Text(model.rootPath).font(.caption).textSelection(.enabled)
-            Button("Open Production Library…") {
+            Button("Open Library…") {
                 selectStorageFolder(message:"Select the DocVault library folder in iCloud Drive, including a shared folder you can access.") { url in do { try await model.useProductionLibrary(url) } catch { model.storageMessage = error.localizedDescription } }
             }.disabled(model.demonstration || model.storageBusy || model.busy)
+            #if DEBUG
             Button("Open Local Test Library") { Task { await model.useLocalTestLibrary() } }.disabled(model.demonstration || model.storageBusy || model.busy)
+            #endif
             Button(model.isOpen ? "Reload Synchronized Changes" : "Retry Selected Library") { Task { if model.isOpen { await model.reloadProductionLibrary() } else { await model.open() } } }.disabled(model.storageBusy || model.busy)
             Button("Show Library in Finder") { model.revealLibrary() }.disabled(!model.isOpen)
-            Text("Downloaded documents remain local. Waiting cloud items and conflicts are reported; conflicting revisions are never silently overwritten. Close editors before explicitly reloading revisions for writing.").font(.caption)
+            Text("For an iCloud library, choose Keep Downloaded in Finder. Share the entire folder with authorized users through iCloud. Unavailable files and conflicting revisions remain protected; synchronization status appears below.").font(.caption)
         }
-        Section("Metadata conflict recovery") {
+        DisclosureGroup("Advanced recovery") {
             TextField("Affected document UUID",text:$conflictID)
             Button("Review Ancestor Conflict…") {
                 Task {
@@ -48,24 +50,23 @@ struct LibraryStorageSettings: View {
             Button("Preserve Versions and Resolve Ancestors") { if let recoveryPlan { Task { await model.resolveMetadataAncestors(recoveryPlan) } } }
             Button("Cancel",role:.cancel) { recoveryPlan = nil }
         } message: { Text("Document: \(recoveryPlan?.documentID.uuidString ?? ""). \(recoveryPlan?.conflictSHA256.count ?? 0) older versions will be marked resolved after revalidation and verified private copies. Current metadata is not replaced; original revisions remain. This changes iCloud conflict status and may publish interrupted-job recovery. No AI runs.") }
-        Section("Create a separate production library") {
+        Section("Create a library") {
             TextField("New folder name",text:$name)
-            Picker("Library type",selection:$kind) { Text("Private").tag(LibraryStorageKind.privateProduction); Text("Shared").tag(LibraryStorageKind.sharedProduction) }
-            Text("Choose an unshared iCloud folder for private data. Share a separate folder in Finder for shared access with authorized Apple IDs. These labels do not grant or remove filesystem permissions.").font(.caption)
+            Text("Share the entire library folder through Finder/iCloud with authorized Apple IDs. In Finder, choose Keep Downloaded for this folder. Existing permissions and sharing arrangements are preserved.").font(.caption)
             Button("Create in Chosen Folder…") {
                 selectStorageFolder(message:"Choose the parent iCloud Drive folder. A new, empty named DocVault folder will be created; existing content is never adopted.") { parent in
                     do { let value = try NotebookCatalog.validatedName(name); await model.createProductionLibrary(at:parent.appendingPathComponent(value),kind:kind) } catch { model.storageMessage = error.localizedDescription }
                 }
             }.disabled(model.demonstration || model.storageBusy || model.busy || name.isEmpty)
-            Button("Copy Current Test Library into New Production Folder…") { transfer = true }.disabled(model.libraryKind != .test || model.demonstration || !model.isOpen || model.storageBusy)
+            Button("Copy Current Test Library into New Library…") { transfer = true }.disabled(model.libraryKind != .test || model.demonstration || !model.isOpen || model.storageBusy)
             Text("Transfer is a verified copy of the whole current test library into a NEW production folder, not a merge. Originals, IDs, drafts and history are retained. No transfer occurs merely by creating or opening a production library.").font(.caption)
         }
         if model.storageBusy { ProgressView() }
         if let message = model.storageMessage { Text(message).font(.callout).textSelection(.enabled) }
-        Text("Search indexes and monitored-folder access bookmarks are private to this Mac and stay outside production iCloud storage.").font(.caption)
-        EmptyView().confirmationDialog("Copy all \(model.documents.count) test-library records into a new production library?",isPresented:$transfer) {
+        Text("Search indexes and monitored-folder access bookmarks are private to this Mac and stay outside the iCloud library.").font(.caption)
+        EmptyView().confirmationDialog("Copy all \(model.documents.count) test-library records into a new library?",isPresented:$transfer) {
             Button("Choose New Destination") {
-                selectStorageFolder(message:"Choose a parent outside the source library. A new production copy is created; nothing in the source is moved or deleted.") { parent in
+                selectStorageFolder(message:"Choose a parent outside the source library. A new library copy is created; nothing in the source is moved or deleted.") { parent in
                     do { let value = try NotebookCatalog.validatedName(name); await model.transferTestLibrary(to:parent.appendingPathComponent(value),kind:kind) } catch { model.storageMessage = error.localizedDescription }
                 }
             }
@@ -76,7 +77,7 @@ struct LibraryStorageSettings: View {
 struct LibraryBackupSettings: View {
     @ObservedObject var model:LibraryViewModel
     @State private var destination = "Not selected"
-    @State private var restoreKind = LibraryStorageKind.privateProduction
+    private let restoreKind = LibraryStorageKind.sharedProduction
     private var key:String { "storage.backup.bookmark."+(model.libraryID?.uuidString ?? "none") }
     var body: some View {
         Section("Independent versioned backup") {
@@ -97,7 +98,6 @@ struct LibraryBackupSettings: View {
             Button("Verify Backup Folder…") { selectStorageFolder(message:"Choose one completed DocVault-Backup version folder.") { await model.verifyBackup($0) } }.disabled(model.storageBusy)
         }
         Section("Restore into a separate library") {
-            Picker("Restored library",selection:$restoreKind) { Text("Private").tag(LibraryStorageKind.privateProduction); Text("Shared").tag(LibraryStorageKind.sharedProduction) }
             Text("Choose the backup version, then a parent for a new restored library. The active library is never overwritten or automatically switched.").font(.caption)
             Button("Restore Verified Backup…") {
                 selectStorageFolder(message:"Choose the completed backup version to restore.") { backup in

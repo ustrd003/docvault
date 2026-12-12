@@ -151,10 +151,12 @@ final class ProductionLibraryFiles {
     /// stay byte-for-byte retained; malformed bindings and same-document branches fail closed.
     private func revisionIdentity(path:String,data:Data) throws -> String {
         let parts=path.split(separator:"/").map(String.init)
-        guard parts.count == 5, parts[0] == "migrations", parts[2] == "work", parts[4] == "metadata.json" else { return path }
+        let legacy=parts.count == 5 && parts[0] == "migrations" && parts[2] == "work" && parts[4] == "metadata.json"
+        let session=parts.count == 7 && parts[0] == "migrations" && parts[2] == "sessions" && UUID(uuidString:parts[3]) != nil && parts[4] == "work" && parts[6] == "metadata.json"
+        guard legacy || session else { return path }
         let record=try MetadataCodec.decode(data)
         guard parts[1].range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil,
-              let ordinal=Int(parts[3]), ordinal > 0, String(ordinal) == parts[3],
+              let ordinal=Int(parts[parts.count-2]), ordinal > 0, String(ordinal) == parts[parts.count-2],
               record.status == .approved, record.sourceFormat == "enml", record.storedFilePath == "content.enml",
               let migration=record.migration, migration.schemaVersion == 1, migration.exportSHA256 == parts[1], migration.noteOrdinal == ordinal,
               migration.archivePath == "migrations/\(parts[1])/source.enex",

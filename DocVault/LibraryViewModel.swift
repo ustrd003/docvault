@@ -52,6 +52,9 @@ final class LibraryViewModel: ObservableObject {
     @Published var duplicateMatches: [DuplicateMatch] = []
     @Published var showDuplicateChoice = false
     @Published var savingDraft = false
+    @Published var importBusy=false
+    @Published var requestedNotebook:UUID?
+    @Published var notebookNavigationVersion=UUID()
     private var duplicateURL: URL?
     private var store: LocalLibraryStore?
     @Published var captureSnapshot: FolderCaptureSnapshot?
@@ -92,14 +95,14 @@ final class LibraryViewModel: ObservableObject {
         return "LocalTestLibrary"
         #endif
     }
-    func migrationDidChange(_ destination:LocalLibraryStore) async {
+    func migrationDidChange(_ destination:LocalLibraryStore,notebookID:UUID? = nil) async {
         guard store === destination else { return }
         // Migration borrows this store. Own writes deliberately do not look like remote
         // synchronization events; adopt its verified snapshot without discarding drafts.
-        do { try await refresh() } catch { show(error) }
+        do { try await refresh(); if let notebookID { requestedNotebook=notebookID; notebookNavigationVersion=UUID() } } catch { show(error) }
     }
     func migrationDestination() throws -> LocalLibraryStore {
-        guard let store, libraryKind.isProduction, !busy, processingID == nil, !storageBusy else { throw LibraryStorageError.pending("Open the intended production library and finish active processing first.") }; return store
+        guard let store, !demonstration, !busy, processingID == nil, !storageBusy else { throw LibraryStorageError.pending("Open the intended library and finish active processing first.") }; return store
     }
     var libraryLabel: String { demonstration ? LibraryStorageKind.demonstration.label : libraryKind.label }
     var isOpen: Bool { store != nil }
@@ -266,6 +269,15 @@ final class LibraryViewModel: ObservableObject {
         } catch { show(error) }
     }
     func retainDuplicate() async { if let duplicateURL { await importPDF(duplicateURL, retainDuplicate: true) } }
+    func restoreDuplicate() async {
+        guard let store, let match=duplicateMatches.first(where:{ $0.status == .trashed }) else { return }
+        do {
+            let snapshot=try await store.snapshot(), record=try await store.document(match.id)
+            let result=try await store.performTrashAction(.restore,selections:[.init(id:record.id,metadataRevision:record.revision.id,trashRevision:snapshot.trashRevisions[record.id])])
+            guard result.succeeded == 1 else { throw LibraryError.staleRevision }
+            cancelDuplicate(); try await refresh(); await select(record.id)
+        } catch { show(error) }
+    }
     func cancelDuplicate() { duplicateURL = nil; duplicateMatches = []; showDuplicateChoice = false }
     func analyze(allowPartialAnalysis: Bool = false) async { await runProcessing(extractOnly: false, allowPartialAnalysis: allowPartialAnalysis) }
     func extract() async { await runProcessing(extractOnly: true, allowPartialAnalysis: false) }
@@ -512,7 +524,7 @@ extension LibraryViewModel {
         if !allowTest { throw LibraryStorageError.invalid("Development builds cannot open production libraries. Use the installed Release application.") }
         guard try LibraryStorageService.descriptor(at:url).kind?.isProduction != true else { throw LibraryError.unsuitableRoot }
         #endif
-        guard !busy, processingID == nil, !storageBusy else { throw LibraryStorageError.pending("Finish active operations before switching libraries.") }
+        guard !busy, !importBusy, processingID == nil, !storageBusy else { throw LibraryStorageError.pending("Finish active operations before switching libraries.") }
         draftChanged(); await draftWrite?.value
         guard ensureDraftSaved(selectedID) else { throw LibraryError.staleRevision }
         if store?.root.standardizedFileURL == url.standardizedFileURL { return }
@@ -594,7 +606,7 @@ extension LibraryViewModel {
         do {
             var root = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("DocVault")
             if let id = ProcessInfo.processInfo.environment["DOCVAULT_UI_TEST_LIBRARY"], UUID(uuidString:id) != nil { root.appendPathComponent("UITestLibraries/"+id) }
-            else { root.appendPathComponent("LocalTestLibrary") }
+            else { root.appendPathComponent(Self.defaultLibraryFolder) }
             try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
             try await useProductionLibrary(root,allowTest:true)
         } catch { storageMessage = error.localizedDescription }

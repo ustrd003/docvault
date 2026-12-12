@@ -24,6 +24,8 @@ struct PDFPreparationWorkspace: View {
     @State private var discard = false
     @State private var duplicate = false
     @State private var retainDuplicate = false
+    @State private var retainAllDuplicates=false
+    @State private var skippedOutputs=0
     @State private var outputs: [PreparedPDF] = []
     @State private var published = 0
     private var locked: Bool { committing || !outputs.isEmpty }
@@ -85,7 +87,7 @@ struct PDFPreparationWorkspace: View {
             Button("Create in Inbox") { Task { await publish() } }; Button("Keep Previewing",role:.cancel) {}
         } message: { Text("Destination: \(library.rootPath). Source bytes and page provenance are retained. Each new document needs its own metadata review and approval; previous OCR/AI checkpoints are not reused.") }
         .confirmationDialog("Discard this preparation preview?",isPresented:$discard) { Button("Discard Preview",role:.destructive) { dismiss() }; Button("Keep Previewing",role:.cancel) {} }
-        .alert("Identical PDF already exists",isPresented:$duplicate) { Button("Keep Separate Copy") { retainDuplicate = true; Task { await publish() } }; Button("Keep Previewing",role:.cancel) {} } message: { Text("Nothing was overwritten. Explicitly retain a separate new Inbox document or keep the current preparation for review.") }
+        .alert("Identical PDF already exists",isPresented:$duplicate) { Button("Import Anyway") { retainDuplicate = true; Task { await publish() } }; Button("Import All Remaining Duplicates") { retainAllDuplicates=true; Task { await publish() } }; Button("Skip This Output") { published += 1; skippedOutputs += 1; Task { await publish() } }; Button("Keep Previewing",role:.cancel) {} } message: { Text("Nothing was overwritten. Explicitly retain a separate new Inbox document or keep the current preparation for review.") }
     }
     private func edit(_ action: () throws -> Void) {
         do { try action(); splitIndex = nil; previewPart = 0; version += 1; updatePreview() } catch { message = error.localizedDescription }
@@ -110,10 +112,10 @@ struct PDFPreparationWorkspace: View {
                 } else { outputs = [try session.prepare(kind:kind)] }
             }
             while published < outputs.count {
-                try await library.importPrepared(outputs[published],retainDuplicate:retainDuplicate)
+                try await library.importPrepared(outputs[published],retainDuplicate:retainDuplicate || retainAllDuplicates)
                 retainDuplicate = false; published += 1
             }
-            message = "\(published) prepared document(s) safely copied to Inbox. Originals and existing metadata are unchanged. Review and approve each new document."
+            message = "\(published-skippedOutputs) prepared document(s) copied; \(skippedOutputs) skipped. Originals preserved. Documents safely copied to Inbox. Originals and existing metadata are unchanged. Review and approve each new document."
         } catch LibraryError.duplicate { duplicate = true; message = "\(published)/\(outputs.count) outputs created. Duplicate decision required for the next output." }
         catch { message = "\(published)/\(outputs.count) outputs created. Remaining outputs were not acknowledged: \(error.localizedDescription). Retry retains completed outputs." }
     }

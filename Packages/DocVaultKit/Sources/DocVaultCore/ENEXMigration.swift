@@ -52,6 +52,7 @@ public struct ENEXMigrationDecisions: Codable, Sendable {
 }
 public struct ENEXMigrationReconciliation: Codable, Sendable {
     public var exportSHA256: String, total: Int, imported = 0, alreadyImported = 0, failed = 0, skipped = 0, unresolved = 0
+    public var indexPending:Bool?
     public var cancelled = false, totalIsKnown = true
     public var diagnostics: [String] = []
     public init(exportSHA256: String, total: Int) { self.exportSHA256 = exportSHA256; self.total = total }

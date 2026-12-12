@@ -1,8 +1,8 @@
 # DocVault V2 roadmap and consolidated backlog
 
-V1 UAT accepted by Bill on December 12, 2026. Baseline `5141d4c`, local tag `v1-uat-complete`; V2 branch `codex/v2-package1`. Preserve V1 production libraries, installed app, preferences and AI configurations. Historical incomplete native UI/accessibility, multi-device/iCloud and NAS verification are retained limitations, not retroactively passed tests. Package 1 only is authorized; stop for UAT before Package 2.
+V1 UAT accepted by Bill on December 12, 2026. Baseline `5141d4c`, local tag `v1-uat-complete`; V2 branch `codex/v2-package1`. Preserve V1 production libraries, installed app, preferences and AI configurations. Historical incomplete native UI/accessibility, multi-device/iCloud and NAS verification are retained limitations, not retroactively passed tests. Package 1 is provisionally accepted; Package 2 only is authorized now. Retain real-world iCloud and native performance checks for final release. Stop for UAT before Package 3.
 
-## Package 1 — Performance and Reliability (current)
+## Package 1 — Performance and Reliability (provisionally accepted)
 
 - Persistent device-local library projection reusing SQLite/FTS; immediate cached notes, notebooks and counts, no complete startup metadata scan.
 - Cooperative incremental background reconciliation and changed-content indexing; automatic workspace refresh after own imports/changes.
@@ -10,7 +10,7 @@ V1 UAT accepted by Bill on December 12, 2026. Baseline `5141d4c`, local tag `v1-
 - Preserve tombstones, revision/conflict checks, originals, drafts and portable authoritative format. Cached state does not authorize writes until reconciliation validates catalogs/lifecycle/conflicts.
 - Synthetic 10,000+ note validation. Proposed targets: application display 1 s, indexed library 2 s, notebook switching 250 ms, typical search 500 ms. Separate measured library/API times from unmeasured native launch/render times; first population and reconciliation are background work.
 
-## Package 2 — Simplified Library and Import (not started)
+## Package 2 — Simplified Library and Import (implemented for UAT)
 
 - One library shared in its entirety; remove user-facing private/shared production distinction, simplify settings, recommend Keep Downloaded.
 - Replace the Evernote wizard with file selection, destination notebook and Import. Hide plans/reconciliation while retaining durable internal recovery.
@@ -71,4 +71,18 @@ Three focused V2 synthetic safety tests passed for offline/delayed packages, inc
 
 UAT with isolated synthetic/test libraries: launch the V2 Debug app; confirm first-run indexing status and responsive preview/navigation; restart to confirm cached notes/counts appear immediately; edit/import and verify automatic counts/search refresh; temporarily make a test package unavailable and restore it, checking retained cached rows and automatic retries; use Reload for explicit baseline adoption and confirm conflict warnings remain. Leave installed V1 and production data alone.
 
-Limits: first-time index population is substantial; each sweep still performs O(n) shallow signature checks; large legacy local-test/retained-transaction recovery retains existing routines. The small library descriptor must be accessible to establish identity/access before cache startup. Actual provider placeholders, multi-device iCloud, native rendering/accessibility and wall-clock application launch remain manual acceptance. Packages 2–7 have not begun.
+Limits: first-time index population is substantial; each sweep still performs O(n) shallow signature checks; large legacy local-test/retained-transaction recovery retains existing routines. The small library descriptor must be accessible to establish identity/access before cache startup. Actual provider placeholders, multi-device iCloud, native rendering/accessibility and wall-clock application launch remain manual acceptance. Packages 3–7 have not begun.
+
+## Package 2 validation and UAT
+
+One active library UI: generic location/sync/backup controls and Keep Downloaded guidance; old private/shared markers, identity, paths, permissions and sharing remain unchanged. The ENEX dialog uses the active store, file/notebook/Import controls, optional bulk duplicate decisions, stage/count/title/elapsed progress and a short Done/Import Another File summary. Internal plans are not exposed. Confirmed interrupted jobs, including legacy jobs, can resume using their original namespace and IDs.
+
+Each new intentional import has a UUID session under its original export archive. New copies are independent; retries/deleted session IDs cannot resurrect themselves. Choices apply to all candidate notes in the file: Import Anyway, Skip, or restore the most recent recoverable matching trashed note (preserving its original assignments) while importing others as new. PDF/prepare duplicates retain Import Anyway, and monitored capture permits separate input copies while preserving event/capture-ID idempotency. Native notes and filenames may repeat.
+
+Valid source creation/modification dates populate new imports; legacy source dates display through read-time accessors without rewriting old metadata. Notebook moves and Restore preserve these dates; content edits can update modification time. Search/index failures keep published notes, report unfinished indexing and resume without new copies; 100% is withheld until finalization and workspace refresh finish.
+
+Focused synthetic checks cover independent copies in same/different notebooks, Trash/Restore/permanent-deletion copies and tombstone retention, interrupted and indexing-failed recovery, legacy-plan adoption, original dates/tags/formatting, new notebook/count/search refresh, identical PDF/title/filename creation and capture retry identity. Five focused cases passed, including the actual UAT fixture; only changed cancellation/legacy-recovery paths were repeated. The final Debug build/signature check passed; the installed V1 app was not replaced. The new two-note fixture is `Tests/Fixtures/ENEX/v2-import-uat.enex`; existing 10,001-note synthetic UAT profile remains unchanged. No Package 1 benchmark, V1 suite, AI/OCR or production access was run.
+
+UAT: quit the old Debug instance; run `/Users/bill/Developer/DocVault/.local/launch-v2-uat.sh`. In File → Import from Evernote, choose the fixture and create “Package 2 Imports”; import and wait for indexing/finalization. Check two imported notes, two attachments, original 2019/2020 creation dates and tags. Import again into the same or a different notebook using Import Anyway; check independent IDs/counts. Try Skip, Trash → Restore or Import as New, permanent deletion → Import Anyway, cancellation/reopening, and repeated note titles/PDF filenames. Done should leave the destination notebook selected, without reload/restart.
+
+Limits: one ENEX selection per new import; bulk policy applies to duplicate candidates in that file. Restore picks the most recent matched Trash copy. Preparation, indexing and final verification use indeterminate progress where totals are not reliable; estimates cover remaining notes only. Creating/renaming notebooks can invalidate existing search keys, so larger libraries may spend time indexing. Native click-through/real iCloud/provider sharing still need manual acceptance. Debug production-opening restrictions remain; use the isolated synthetic profile. No new rich viewer/editor, icon or Package 3 work.
