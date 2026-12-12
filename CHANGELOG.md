@@ -1,5 +1,11 @@
 # Changelog
 
+## V2 Package 4 — Unified Note Viewer and Editor
+
+- Continuous offline mixed-content notes with lazy inline PDF pages, native single-attachment viewing and verified file controls.
+- Native rich editing appends checksum-protected ENML/asset revisions, preserving originals, metadata/history and conflict guards; older clients reject the new record format.
+- Applicable print/PDF and portable JSON export; fixed Command-N. Complex editing fidelity and native image-picker/print acceptance remain limited; details in V2Backlog.md.
+
 ## V2 Package 3 — Workspace Redesign
 
 - Approved lighter icon; notebook plus/top-level organization, lazy cached preview cards, breadcrumbs, pane controls, native menus and context-sensitive note actions.

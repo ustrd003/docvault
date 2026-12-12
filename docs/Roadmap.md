@@ -1,6 +1,6 @@
 # Current track — Version 2
 
-V1 UAT accepted December 12, 2026 at `5141d4c`; preserved by local tag `v1-uat-complete`. V2 development branch: `codex/v2-package1`. [V2Backlog.md](V2Backlog.md) is the consolidated package order and backlog; Package 1 is provisionally accepted and only Package 2 is authorized now. Historical entries below retain prior evidence, not current scope restrictions.
+V1 UAT accepted December 12, 2026 at `5141d4c`; preserved by local tag `v1-uat-complete`. V2 development branch: `codex/v2-package1`. [V2Backlog.md](V2Backlog.md) is the consolidated package order and backlog; Packages 1 and 2 are provisionally accepted; Bill accepted Package 3 at e083aa0. Only Package 4 is authorized now; stop before Packages 5–7. Real iCloud, accessibility and measured smoothness remain unverified. Historical entries below retain prior evidence, not current scope restrictions.
 
 # Roadmap and backlog
 

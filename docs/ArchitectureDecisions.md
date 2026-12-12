@@ -200,3 +200,9 @@ V1 deleted-note migration decisions are explicit, plan-persisted and pinned to l
 | ADR | Status | Decision and trade-off |
 |---|---|---|
 | 079 | V2 Package 2 | Keep private/shared values as compatible internal storage markers but present one active whole-folder library. Reuse the migration service with per-intent session checkpoints under `migrations/<export SHA>/sessions/<session UUID>`; one verified source archive remains shared. New intent means new document UUIDs, automatic retries mean the same UUIDs and tombstones still gate them. Legacy jobs keep their original namespace. No source format relocation, external dependency or weakened XML/conflict protection. Source dates populate new records and legacy dates remain read-time projections; notebook moves preserve modification dates. |
+
+## V2 Package 4
+
+| ADR | Status | Decision and trade-off |
+|---|---|---|
+| 080 | Implemented for manual UAT | Reuse the offline allowlisted ENML renderer and native PDF viewer. Mixed-note PDFs become lazy PNG page requests through the existing opaque custom scheme; decode verified immutable snapshots off the main actor with bounded image/document caches. No JavaScript, PDF plug-ins, network access or broad file grants. Native editing imports only sanitized inert HTML after media references become private attachment tokens; plain-text paste and explicit file insertion prevent arbitrary pasted file wrappers. Append rich ENML plus bounded checksummed added bytes inside existing immutable note JSON; original imported resources remain in place. Metadata schema 3 and body/reference schema 2 fail closed in older clients; legacy records remain unchanged. Existing coordinated publication/conflict, local index and backup authority are reused. Embedded new attachments trade revision size for a small atomic persistence boundary; deduplicated asset storage and exact advanced CSS round-trip remain future work. |

@@ -179,7 +179,7 @@ public enum MetadataCodingError: Error, Equatable { case unsupportedSchema(Int),
 
 public enum MetadataCodec {
     public static func encode(_ metadata: DocumentMetadata) throws -> Data {
-        guard [1,2].contains(metadata.schemaVersion), metadata.publication == nil || metadata.schemaVersion == 2 else { throw MetadataCodingError.unsupportedSchema(metadata.schemaVersion) }
+        guard [1,2,3].contains(metadata.schemaVersion), metadata.publication == nil || [2,3].contains(metadata.schemaVersion) else { throw MetadataCodingError.unsupportedSchema(metadata.schemaVersion) }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]; encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(metadata)
     }
@@ -187,10 +187,12 @@ public enum MetadataCodec {
         struct Header: Decodable { let schemaVersion: Int }
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
         let version = try decoder.decode(Header.self, from: data).schemaVersion
-        guard [1,2].contains(version) else { throw MetadataCodingError.unsupportedSchema(version) }
+        guard [1,2,3].contains(version) else { throw MetadataCodingError.unsupportedSchema(version) }
         let value = try decoder.decode(DocumentMetadata.self, from: data)
         guard value.fileSize >= 0, value.sha256.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil,
-              value.revision.number > 0, value.revision.number < Int.max, (value.sourceFormat == "pdf" || (value.sourceFormat == "enml" && value.migration?.schemaVersion == 1) || (value.sourceFormat == "txt" && value.note?.schemaVersion == 1)) else { throw MetadataCodingError.invalidRecord }
+              value.revision.number > 0, value.revision.number < Int.max, (value.sourceFormat == "pdf" || (value.sourceFormat == "enml" && value.migration?.schemaVersion == 1) || (value.sourceFormat == "txt" && [1,2].contains(value.note?.schemaVersion ?? 0))) else { throw MetadataCodingError.invalidRecord }
+        if value.note?.schemaVersion == 2, version != 3 { throw MetadataCodingError.invalidRecord }
+        if version == 3, value.note == nil { throw MetadataCodingError.invalidRecord }
         if let hash = value.extractedTextSHA256, hash.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) == nil { throw MetadataCodingError.invalidRecord }
         return value
     }

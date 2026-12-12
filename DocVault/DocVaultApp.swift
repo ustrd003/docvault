@@ -46,7 +46,7 @@ struct WorkspaceCommands: Commands {
     @FocusedValue(\.toggleMetadataInspector) private var toggleInspector
     @Environment(\.openWindow) private var openWindow
     var body: some Commands {
-        CommandGroup(after: .newItem) {
+        CommandGroup(replacing: .newItem) {
             Button("New Note…") { newNote?() }.keyboardShortcut("n",modifiers:.command).disabled(newNote == nil)
             Button("New Notebook…") { newNotebook?() }.keyboardShortcut("n",modifiers:[.command,.shift]).disabled(newNotebook == nil)
             Divider()

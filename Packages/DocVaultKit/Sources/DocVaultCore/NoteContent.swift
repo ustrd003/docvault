@@ -30,3 +30,20 @@ public enum NoteAttachmentPresentation {
         resource.originalFilename.isEmpty ? "Attachment \(index+1) (\(resource.mime))" : resource.originalFilename
     }
 }
+
+/// Portable rich revision payload. Embedded additions are covered by the immutable
+/// note-body checksum; imported resources continue referencing their preserved originals.
+public struct RichNoteAsset:Codable,Equatable,Sendable,Identifiable {
+    public let id:UUID
+    public let name:String, mime:String, sha256:String, md5:String
+    public let data:Data?
+    public let importedIndex:Int?
+    public init(id:UUID=UUID(),name:String,mime:String,sha256:String,md5:String,data:Data?=nil,importedIndex:Int?=nil) {
+        self.id=id; self.name=name; self.mime=mime; self.sha256=sha256; self.md5=md5; self.data=data; self.importedIndex=importedIndex
+    }
+}
+public struct RichNoteDocument:Codable,Equatable,Sendable {
+    public let enml:String, text:String
+    public var assets:[RichNoteAsset]
+    public init(enml:String,text:String,assets:[RichNoteAsset]=[]) { self.enml=enml; self.text=text; self.assets=assets }
+}

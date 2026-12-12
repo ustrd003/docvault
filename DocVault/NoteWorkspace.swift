@@ -3,140 +3,284 @@ import AppKit
 import WebKit
 import DocVaultServices
 import DocVaultCore
+import UniformTypeIdentifiers
+import PDFKit
 
-struct NoteEditorWorkspace: View {
-    @ObservedObject var model: LibraryViewModel
-    let record: DocumentMetadata?
-    @Environment(\.dismiss) private var dismiss
-    @State private var title = "Untitled note"
-    @State private var text = ""
-    @State private var initial = ""
-    @State private var message = ""
-    @State private var loading = true
-    @State private var saving = false
-    @State private var discard = false
-    var body: some View {
-        VStack(alignment:.leading,spacing:12) {
-            Text(record == nil ? "New Note" : "Edit Note").font(.title2.bold())
-            if let record { Text(record.displayTitle).font(.headline) }
-            else { TextField("Title",text:$title) }
-            if record?.migration != nil { Text("Save creates a new plain-text revision. Original ENML formatting, source metadata and attachments remain preserved.").font(.caption) }
-            TextEditor(text:$text).font(.body).disabled(loading || saving).border(Color.secondary.opacity(0.3))
-            if !message.isEmpty { Text(message).font(.caption).textSelection(.enabled) }
-            HStack {
-                Button("Cancel") { if text != initial { discard = true } else { dismiss() } }.disabled(saving)
-                Spacer()
-                if saving { ProgressView().controlSize(.small) }
-                Button("Save Note") { Task { saving = true; defer { saving = false }; do { try await model.writeNote(id:record?.id,title:title,text:text,revision:record?.revision.id); dismiss() } catch { message = error.localizedDescription } } }.disabled(loading || saving || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+@MainActor private final class RichEditingSession:ObservableObject {
+    @Published var dirty=false
+    weak var view:NSTextView?
+    var initial=NSAttributedString(string:"")
+    var assets:[RichNoteAsset]=[]
+    func value() -> NSAttributedString { view?.attributedString() ?? initial }
+    func format(_ action:String) {
+        guard let view else { return }; view.window?.makeFirstResponder(view)
+        switch action {
+        case "bold","italic":
+            let range=view.selectedRange(),mask:NSFontTraitMask=action == "bold" ? .boldFontMask : .italicFontMask
+            func changed(_ font:NSFont) -> NSFont {
+                let present=NSFontManager.shared.traits(of:font).contains(mask)
+                return present ? NSFontManager.shared.convert(font,toNotHaveTrait:mask) : NSFontManager.shared.convert(font,toHaveTrait:mask)
             }
-        }.padding(20).frame(minWidth:700,minHeight:500)
-        .task { defer { loading = false }; if let record { do { text = try await model.noteContent(record.id).text; initial = text; title = record.displayTitle } catch { message = error.localizedDescription } } }
-        .interactiveDismissDisabled(text != initial || saving)
-        .confirmationDialog("Discard unsaved note changes?",isPresented:$discard) { Button("Discard Changes",role:.destructive) { dismiss() }; Button("Keep Editing",role:.cancel) {} }
+            if range.length == 0 { var attributes=view.typingAttributes;attributes[.font]=changed(attributes[.font] as? NSFont ?? .systemFont(ofSize:15));view.typingAttributes=attributes }
+            else {
+                let selected=NSMutableAttributedString(attributedString:view.attributedString().attributedSubstring(from:range))
+                selected.enumerateAttribute(.font,in:NSRange(location:0,length:selected.length)) { font,part,_ in selected.addAttribute(.font,value:changed(font as? NSFont ?? .systemFont(ofSize:15)),range:part) }
+                view.insertText(selected,replacementRange:range);view.setSelectedRange(range);dirty=true
+            }
+        case "underline":view.underline(nil)
+        case "font":NSFontManager.shared.orderFrontFontPanel(nil)
+        default:break
+        }
+    }
+    func insert(_ asset:RichNoteAsset) {
+        guard let view else { return }
+        let selected=assets.first(where:{ $0.md5 == asset.md5 && $0.sha256 == asset.sha256 }) ?? asset
+        if !assets.contains(where:{ $0.id == selected.id }) { assets.append(selected) }
+        let range=view.selectedRange();view.insertText(RichNoteEditing.attachment(selected),replacementRange:range)
+        view.setSelectedRange(NSRange(location:range.location+1,length:0));dirty=true
     }
 }
-struct NoteDocumentWorkspace: View, Equatable {
-    nonisolated static func == (lhs:Self,rhs:Self) -> Bool { lhs.record == rhs.record && lhs.model === rhs.model }
-    let record: DocumentMetadata
-    let model: LibraryViewModel
-    @State private var content: SafeNoteContent?
-    @State private var rich: RichNotePreview?
-    @State private var mode = "plain"
-    @State private var message = ""
-    @State private var editing = false
-    @State private var preview: AttachmentChoice?
-    @State private var external: Int?
-    @State private var attachmentIndex = 0
-    @State private var attachmentLoading = false
-    @State private var attachmentError = ""
-    var body: some View {
+private struct NativeRichEditor:NSViewRepresentable {
+    let session:RichEditingSession
+    final class Coordinator:NSObject,NSTextViewDelegate {
+        let session:RichEditingSession
+        init(_ session:RichEditingSession) { self.session=session }
+        func textDidChange(_ notification:Notification) { session.dirty=true }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(session) }
+    final class Editor:NSTextView {
+        override func paste(_ sender:Any?) {
+            if let value=NSPasteboard.general.string(forType:.string) { insertText(value,replacementRange:selectedRange()) }
+        }
+        override func readSelection(from pboard:NSPasteboard,type:NSPasteboard.PasteboardType) -> Bool {
+            guard type == .string else { return false };return super.readSelection(from:pboard,type:type)
+        }
+    }
+    func makeNSView(context:Context) -> NSScrollView {
+        let scroll=NSScrollView();scroll.hasVerticalScroller=true;scroll.borderType = .bezelBorder
+        let text=Editor(frame:.init(x:0,y:0,width:650,height:450))
+        text.isRichText=true;text.importsGraphics=false;text.allowsUndo=true;text.isAutomaticLinkDetectionEnabled=false
+        text.isAutomaticDataDetectionEnabled=false;text.isVerticallyResizable=true;text.isHorizontallyResizable=false
+        text.autoresizingMask = [.width];text.textContainer?.widthTracksTextView=true
+        text.textContainerInset = .init(width:16,height:16)
+        text.textStorage?.setAttributedString(session.initial);text.delegate=context.coordinator
+        scroll.documentView=text;session.view=text;return scroll
+    }
+    func updateNSView(_ view:NSScrollView,context:Context) { }
+}
+struct NoteEditorWorkspace:View {
+    @ObservedObject var model:LibraryViewModel
+    let record:DocumentMetadata?
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var session=RichEditingSession()
+    @State private var title="Untitled note"
+    @State private var message=""
+    @State private var loading=true
+    @State private var saving=false
+    @State private var discard=false
+    @State private var failedLoad=false
+    var body:some View {
         VStack(alignment:.leading,spacing:12) {
-            HStack { Spacer(); Button("Edit Note…") { editing = true }.disabled(content == nil || (record.status == .cancelled || record.status == .trashed)) }
-            if record.migration != nil {
-                Picker("Note view",selection:$mode) {
-                    Text("Original Formatting").tag("rich")
-                    Text(record.note == nil ? "Plain Text" : "Current Revision · Plain Text").tag("plain")
-                    if !(record.migration?.resources.isEmpty ?? true) { Text("Attachment Preview").tag("attachment") }
-                }.pickerStyle(.segmented)
-                if record.note != nil, mode == "rich" { Text("Viewing original imported ENML. Your edited note revision remains preserved; select Current Revision to view it.").font(.caption) }
+            Text(record == nil ? "New Note" : "Edit Note").font(.title2.bold())
+            if record == nil { TextField("Title",text:$title) } else { Text(record!.displayTitle).font(.headline) }
+            Text("Rich editing preserves supported text styles and tables. Complex source CSS may simplify; Original Formatting and all original attachments remain preserved. Paste inserts text; use Add Attachment for files.").font(.caption)
+            HStack {
+                Button("Bold") { session.format("bold") }.keyboardShortcut("b",modifiers:.command)
+                Button("Italic") { session.format("italic") }.keyboardShortcut("i",modifiers:.command)
+                Button("Underline") { session.format("underline") }.keyboardShortcut("u",modifiers:.command)
+                Button("Fonts…") { session.format("font") }
+                Button("Add Attachment…") { addAttachment() }
+            }.disabled(loading || saving || failedLoad)
+            if loading { ProgressView("Loading verified note…").frame(maxWidth:.infinity,maxHeight:.infinity) }
+            else if failedLoad { ContentUnavailableView("Editing unavailable",systemImage:"exclamationmark.triangle",description:Text("The note was not changed. Original viewing remains available.")) }
+            else { NativeRichEditor(session:session) }
+            if !message.isEmpty { Text(message).font(.caption).textSelection(.enabled) }
+            HStack {
+                Button("Cancel") { if session.dirty { discard=true } else { dismiss() } }.keyboardShortcut(.cancelAction).disabled(saving)
+                Spacer()
+                if saving { ProgressView().controlSize(.small) }
+                Button("Save Note") { Task { await save() } }.keyboardShortcut(.defaultAction).disabled(loading || saving || failedLoad || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
-            if mode == "attachment" {
-                if let resources = record.migration?.resources, resources.count > 1 {
-                    Picker("Attachment",selection:$attachmentIndex) {
-                        ForEach(Array(resources.enumerated()),id:\.offset) { index,resource in Text(NoteAttachmentPresentation.label(resource,index:index)).tag(index) }
-                    }
+        }.padding(20).frame(minWidth:700,minHeight:520)
+        .task {
+            do {
+                if let record { let document=try await model.editableNote(record.id);session.assets=document.assets;session.initial=try RichNoteEditing.decode(document);title=record.displayTitle }
+                else { session.initial=NSAttributedString(string:"",attributes:[.font:NSFont.systemFont(ofSize:15)]) }
+                loading=false
+            } catch { loading=false;failedLoad=true;message="Editing could not start safely. "+error.localizedDescription }
+        }
+        .interactiveDismissDisabled(session.dirty || saving)
+        .confirmationDialog("Discard unsaved note changes?",isPresented:$discard) { Button("Discard Changes",role:.destructive) { dismiss() };Button("Keep Editing",role:.cancel) {} }
+    }
+    private func save() async {
+        saving=true;defer { saving=false }
+        do { let document=try RichNoteEditing.encode(session.value(),assets:session.assets)
+            try await model.writeNote(id:record?.id,title:title,text:document.text,revision:record?.revision.id,rich:document);session.dirty=false;dismiss()
+        } catch { message="Save failed; your edits remain open. "+error.localizedDescription }
+    }
+    private func addAttachment() {
+        let panel=NSOpenPanel();panel.canChooseDirectories=false;panel.allowsMultipleSelection=false
+        guard panel.runModal() == .OK,let url=panel.url else { return }
+        Task {
+            do {
+                let data=try await Task.detached {
+                    let access=url.startAccessingSecurityScopedResource();defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    guard (try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max) <= 25_000_000 else { throw LibraryStorageError.invalid("Choose a file up to 25 MB.") }
+                    return try Data(contentsOf:url)
+                }.value
+                let mime=UTType(filenameExtension:url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                let asset=try RichNoteEditing.newAsset(name:url.lastPathComponent,mime:mime,data:data);session.insert(asset)
+            } catch { message=error.localizedDescription }
+        }
+    }
+}
+struct NoteDocumentWorkspace:View,Equatable {
+    nonisolated static func == (lhs:Self,rhs:Self) -> Bool { lhs.record == rhs.record && lhs.model === rhs.model }
+    let record:DocumentMetadata
+    let model:LibraryViewModel
+    var actionsChanged:(UUID,[NoteCommand:()->Void])->Void = { _,_ in }
+    @State private var content:SafeNoteContent?
+    @State private var rich:RichNotePreview?
+    @State private var webView:OfflineRichNoteWebView?
+    @State private var mode="unified"
+    @State private var message=""
+    @State private var editing=false
+    @State private var attachmentSheet=false
+    @State private var attachmentLoading=false
+    @State private var preview:AttachmentChoice?
+    @State private var external:Int?
+    @State private var attachmentIndex=0
+    @State private var attachmentError=""
+    @State private var added:[RichNoteAsset]=[]
+    private var originalCount:Int { record.migration?.resources.count ?? 0 }
+    private var resources:[MigratedResource] {
+        (record.migration?.resources ?? [])+added.map { .init(file:.init(path:"rich-assets/"+$0.id.uuidString,sha256:$0.sha256,bytes:Int64($0.data?.count ?? 0)),mime:$0.mime,originalFilename:$0.name,md5:$0.md5,attributes:[:]) }
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack {
+                Menu("View") {
+                    Button("Note · Original Formatting") { mode="unified" }
+                    Button("Plain Text") { mode="plain" }
+                    if record.note != nil,record.migration != nil { Button("Original Imported Formatting") { mode="original" } }
+                }.fixedSize()
+                if !resources.isEmpty {
+                    Menu("Attachments (\(resources.count))") {
+                        ForEach(Array(resources.enumerated()),id:\.offset) { index,resource in Button(NoteAttachmentPresentation.label(resource,index:index)) { showAttachment(index) } }
+                    }.fixedSize()
                 }
+                Spacer()
+                Button("Edit Note…") { editing=true }.disabled(content == nil || record.status == .trashed || record.status == .cancelled)
+            }
+            if mode == "original" { Text("Original imported ENML. Current edits and every previous revision remain preserved.").font(.caption) }
+            if mode == "attachment" {
                 if attachmentLoading { ProgressView("Loading verified attachment…").frame(maxWidth:.infinity,maxHeight:.infinity) }
                 else if let preview { AttachmentPreview(choice:preview).id(preview.id).frame(maxWidth:.infinity,maxHeight:.infinity) }
-                else { ContentUnavailableView("Attachment unavailable",systemImage:"icloud.slash",description:Text(attachmentError.isEmpty ? "Select an attachment to retry." : attachmentError)).frame(maxWidth:.infinity,maxHeight:.infinity)
-                    Button("Retry Attachment") { Task { await loadAttachment() } }
-                }
-            } else if let content {
-                if mode == "rich", let rich {
-                    RichENMLWebView(preview:rich,failed:{ error in message = error; mode = "plain" },attachmentSelected:{ index in attachmentIndex = index; mode = "attachment" }).id(rich.id).frame(maxWidth:.infinity,maxHeight:.infinity)
-                    ForEach(Array(rich.warnings.enumerated()),id:\.offset) { _,warning in Text(warning).font(.caption).lineLimit(3) }
-                } else { SafeNoteTextView(content:content); ForEach(Array(content.warnings.enumerated()),id:\.offset) { _,warning in Text(warning).font(.caption) } }
-            }
-            else { Text(message.isEmpty ? "Loading note…" : message).textSelection(.enabled); Spacer() }
-            if !record.reviewWarnings.isEmpty { DisclosureGroup("Source Warnings (\(record.reviewWarnings.count))") { ForEach(Array(record.reviewWarnings.enumerated()),id:\.offset) { _,warning in Text(warning).font(.caption).textSelection(.enabled) } } }
-            if let resources = record.migration?.resources, !resources.isEmpty {
-                DisclosureGroup("Original Attachments (\(resources.count))") {
+                else { unavailableAttachment }
+            } else if mode != "plain",let rich {
+                RichENMLWebView(preview:rich,failed:{ error in message=error;mode="plain" },attachmentSelected:showAttachment,created:{ view in webView=view;publishActions() },ready:{ publishActions() })
+                    .id(rich.id).frame(maxWidth:.infinity,maxHeight:.infinity)
+                if !rich.warnings.isEmpty { DisclosureGroup("Formatting & Coverage (\(rich.warnings.count))") { ForEach(rich.warnings,id:\.self) { Text($0).font(.caption).textSelection(.enabled) } } }
+            } else if let content { SafeNoteTextView(content:content) }
+            else { ProgressView("Loading verified note…").frame(maxWidth:.infinity,maxHeight:.infinity) }
+            if !resources.isEmpty {
+                DisclosureGroup("Original Attachments & Added Files (\(resources.count))") {
                     ScrollView {
-                        ForEach(Array(resources.enumerated()),id:\.offset) { index, resource in
+                        ForEach(Array(resources.enumerated()),id:\.offset) { index,resource in
                             HStack {
                                 Text(NoteAttachmentPresentation.label(resource,index:index)).lineLimit(2)
-                                Text(resource.file == nil ? "Missing archived attachment · \(resource.mime)" : "\(resource.mime) · \(resource.file!.bytes) bytes").font(.caption)
+                                Text(resource.mime).font(.caption)
                                 Spacer()
-                                Button(NoteAttachmentPresentation.supportsInline(resource.mime) ? "Preview" : "Details") { attachmentIndex = index; mode = "attachment" }
-                                Button("Open Original…") { external = index }.disabled(resource.file == nil)
+                                Button("View") { showAttachment(index) }
+                                Button("Export…") { exportAttachment(index) }.disabled(resource.file == nil)
+                                Button("Open…") { external=index }.disabled(resource.file == nil)
                             }
+                            if resource.file == nil { Text("Missing archived attachment; no substitute file is used.").font(.caption) }
                         }
                     }.frame(maxHeight:140)
                 }
             }
-            if !message.isEmpty, content != nil { Text(message).font(.caption).textSelection(.enabled) }
-        }.padding(18)
+            if !message.isEmpty { Text(message).font(.caption).textSelection(.enabled) }
+        }.padding(16)
         .task(id:record.revision.id) {
-            content = nil; rich = nil; message = ""; mode = "plain"; clearAttachment()
-            if let migration = record.migration, let index = NoteAttachmentPresentation.defaultAttachment(kind:migration.kind,resources:migration.resources,hasEditedNote:record.note != nil) { attachmentIndex = index; mode = "attachment" }
-            do {
-                let plain = try await model.noteContent(record.id)
-                guard !Task.isCancelled else { return }; content = plain
-                if record.migration != nil {
-                    do {
-                        let preview = try await model.richNotePreview(record.id)
-                        guard !Task.isCancelled else { return }; rich = preview
-                        if record.note == nil, mode != "attachment" { mode = "rich" }
-                    } catch { message = "Original rich preview unavailable. Plain Text and attachments remain available. " + error.localizedDescription }
-                }
-            } catch { message = error.localizedDescription }
+            content=nil;rich=nil;webView=nil;message="";mode="unified";clearAttachment();actionsChanged(record.id,[:])
+            added=(try? await model.editableNote(record.id).assets.filter { $0.data != nil }) ?? []
+            if let migration=record.migration,let index=NoteAttachmentPresentation.defaultAttachment(kind:migration.kind,resources:migration.resources,hasEditedNote:record.note != nil) { attachmentIndex=index;mode="attachment" }
+            do { let plain=try await model.noteContent(record.id);guard !Task.isCancelled else { return };content=plain
+                if mode != "attachment" { await loadRich(original:false) }
+                publishActions()
+            } catch { message=error.localizedDescription;mode="plain" }
         }
-        .sheet(isPresented:$editing) { NoteEditorWorkspace(model:model,record:record) }
+        .onChange(of:mode) { Task { if mode == "unified" || mode == "original" { await loadRich(original:mode == "original") };publishActions() } }
         .task(id:"\(record.id)-\(record.revision.id)-\(mode)-\(attachmentIndex)") { if mode == "attachment" { await loadAttachment() } }
-        .onDisappear { clearAttachment() }
-        .confirmationDialog("Open a verified copy in its default application?",isPresented:Binding(get:{ external != nil },set:{ if !$0 { external = nil } })) {
-            if let index = external { Button("Open Attachment") { Task { do { let url = try await model.noteAttachment(record.id,index:index,export:true); if !NSWorkspace.shared.open(url) { message = "No application could open this attachment." } } catch { message = error.localizedDescription } }; external = nil } }
-            Button("Cancel",role:.cancel) { external = nil }
-        } message: { Text("External applications may run active content or access the network. DocVault preserves the archived original; changes to this temporary copy are not saved into the library.") }
+        .sheet(isPresented:$editing) { NoteEditorWorkspace(model:model,record:record) }
+        .sheet(isPresented:$attachmentSheet) {
+            VStack {
+                HStack { Text(resources.indices.contains(attachmentIndex) ? NoteAttachmentPresentation.label(resources[attachmentIndex],index:attachmentIndex) : "Attachment").font(.headline);Spacer();Button("Done") { attachmentSheet=false } }.padding(12)
+                if attachmentLoading { ProgressView("Loading verified attachment…").frame(maxWidth:.infinity,maxHeight:.infinity) }
+                else if let preview { AttachmentPreview(choice:preview) }
+                else { unavailableAttachment }
+            }.frame(minWidth:600,minHeight:500)
+        }
+        .onChange(of:attachmentSheet) { if !attachmentSheet,mode != "attachment" { clearAttachment() } }
+        .onDisappear { clearAttachment();actionsChanged(record.id,[:]) }
+        .confirmationDialog("Open a verified copy in its default application?",isPresented:Binding(get:{ external != nil },set:{ if !$0 { external=nil } })) {
+            if let index=external { Button("Open Attachment") { external=nil;Task { do { let url=try await attachmentCopy(index);if !NSWorkspace.shared.open(url) { message="No application could open this attachment." } } catch { message=error.localizedDescription } } } }
+            Button("Cancel",role:.cancel) { external=nil }
+        } message: { Text("External applications may run active content or access the network. DocVault preserves the archived original; changes to the exported copy are not saved into the library.") }
+    }
+    private var unavailableAttachment:some View {
+        VStack { ContentUnavailableView("Attachment unavailable",systemImage:"doc.badge.ellipsis",description:Text(attachmentError.isEmpty ? "Choose a file to retry. Unsupported formats can be exported or explicitly opened." : attachmentError));Button("Retry") { Task { await loadAttachment() } } }.frame(maxWidth:.infinity,maxHeight:.infinity)
+    }
+    private func loadRich(original:Bool) async {
+        do { let value=try await model.richNotePreview(record.id,original:original);guard !Task.isCancelled,original == (mode == "original") else { return };rich=value }
+        catch { message="Formatted preview unavailable; Plain Text and verified attachments remain accessible. "+error.localizedDescription;mode="plain" }
+    }
+    private func showAttachment(_ index:Int) {
+        attachmentIndex=index
+        if mode != "attachment" { attachmentSheet=true;Task { await loadAttachment() } }
+        else { Task { await loadAttachment() } }
+    }
+    private func attachmentCopy(_ index:Int) async throws -> URL {
+        if index < originalCount { return try await model.noteAttachment(record.id,index:index,export:true) }
+        guard added.indices.contains(index-originalCount) else { throw LibraryError.missingDocument }
+        return try await model.exportNoteAsset(record.id,assetID:added[index-originalCount].id)
     }
     private func clearAttachment() {
-        if let preview { try? FileManager.default.removeItem(at:preview.url.deletingLastPathComponent()) }
-        preview = nil
+        if let preview { try? FileManager.default.removeItem(at:preview.url.deletingLastPathComponent()) };preview=nil
     }
-    @MainActor private func loadAttachment() async {
-        let id = record.id, index = attachmentIndex
-        clearAttachment(); attachmentError = ""; attachmentLoading = true
-        defer { attachmentLoading = false }
-        guard let resources = record.migration?.resources, resources.indices.contains(index), resources[index].file != nil else { attachmentError = "The export did not contain a preserved file for this attachment. Original note content remains available."; return }
+    private func loadAttachment() async {
+        let index=attachmentIndex
+        clearAttachment();attachmentError="";attachmentLoading=true
+        defer { if attachmentIndex == index { attachmentLoading=false } }
         do {
-            let url = try await model.noteAttachment(id,index:index,export:true)
-            guard !Task.isCancelled else { try? FileManager.default.removeItem(at:url.deletingLastPathComponent()); return }
-            preview = .init(url:url,mime:resources[index].mime)
-        } catch let error as LibraryStorageError {
-            attachmentError = error.localizedDescription
-        } catch {
-            attachmentError = "The archived attachment is missing or could not be verified. No substitute file was opened. " + error.localizedDescription
+            let url=try await attachmentCopy(index)
+            guard !Task.isCancelled,index == attachmentIndex,resources.indices.contains(index) else { try? FileManager.default.removeItem(at:url.deletingLastPathComponent());return }
+            preview = .init(url:url,mime:resources[index].mime);publishActions()
+        } catch { attachmentError="Missing, unavailable for download, or unverifiable: "+error.localizedDescription }
+    }
+    private func exportAttachment(_ index:Int) {
+        Task {
+            do { let url=try await attachmentCopy(index);defer { try? FileManager.default.removeItem(at:url.deletingLastPathComponent()) }
+                let panel=NSSavePanel();panel.nameFieldStringValue=url.lastPathComponent
+                if panel.runModal() == .OK,let target=panel.url { try Data(contentsOf:url).write(to:target,options:.atomic) }
+            } catch { message=error.localizedDescription }
         }
+    }
+    private func publishActions() {
+        var commands:[NoteCommand:()->Void]=[.export:{ Task { await exportNote() } }]
+        if mode == "attachment",let preview,preview.mime == "application/pdf" {
+            commands[.printNote]={ guard let document=PDFDocument(url:preview.url),let operation=document.printOperation(for:NSPrintInfo.shared,scalingMode:.pageScaleDownToFit,autoRotate:true) else { return };operation.run() }
+            commands[.pdf]={ exportAttachment(attachmentIndex) }
+        } else if mode != "plain",let webView,webView.previewReady,rich?.pdfPages.isEmpty == true,!resources.contains(where:{ $0.mime.lowercased() == "application/pdf" }) {
+            commands[.printNote]={ webView.printOperation(with:NSPrintInfo.shared).run() }
+            commands[.pdf]={ Task { do { let bytes=try await webView.renderedPDF();let panel=NSSavePanel();panel.allowedContentTypes=[.pdf];panel.nameFieldStringValue=record.displayTitle+".pdf";if panel.runModal() == .OK,let url=panel.url { try bytes.write(to:url,options:.atomic) } } catch { message=error.localizedDescription } } }
+        }
+        actionsChanged(record.id,commands)
+    }
+    private func exportNote() async {
+        do { let bytes=try await model.portableNote(record.id);let panel=NSSavePanel();panel.allowedContentTypes=[.json];panel.nameFieldStringValue=record.displayTitle+".docvault-note.json";if panel.runModal() == .OK,let url=panel.url { try bytes.write(to:url,options:.atomic) } }
+        catch { message="Export did not complete; no partial note was exported. "+error.localizedDescription }
     }
 }
 private struct SafeNoteTextView: NSViewRepresentable {
@@ -179,7 +323,12 @@ private struct RichENMLWebView:NSViewRepresentable {
     let preview:RichNotePreview
     let failed:@MainActor (String)->Void
     let attachmentSelected:@MainActor (Int)->Void
-    func makeNSView(context:Context) -> OfflineRichNoteWebView { OfflineRichNoteWebView(preview:preview,failed:failed,attachmentSelected:attachmentSelected) }
+    var created:@MainActor (OfflineRichNoteWebView)->Void = { _ in }
+    var ready:@MainActor ()->Void = {}
+    func makeNSView(context:Context) -> OfflineRichNoteWebView {
+        let view=OfflineRichNoteWebView(preview:preview,failed:failed,attachmentSelected:attachmentSelected,ready:ready)
+        DispatchQueue.main.async { created(view) };return view
+    }
     func updateNSView(_ view:OfflineRichNoteWebView,context:Context) { }
     static func dismantleNSView(_ view:OfflineRichNoteWebView,coordinator:()) { view.stopLoading(); view.navigationDelegate = nil }
 }

@@ -1,5 +1,7 @@
 import SwiftUI
 import AppKit
+import CryptoKit
+import UniformTypeIdentifiers
 import DocVaultCore
 import DocVaultServices
 
@@ -522,14 +524,29 @@ extension LibraryViewModel {
         do { try await store.synchronizeSearchIndex(rebuild:true); searchMessage = "Local search index rebuilt."; snapshotVersion += 1 }
         catch { searchMessage = error.localizedDescription }
     }
-    func richNotePreview(_ id:UUID) async throws -> RichNotePreview { guard let store else { throw LibraryError.closed }; return try await store.richNotePreview(id) }
+    func richNotePreview(_ id:UUID,original:Bool=false) async throws -> RichNotePreview { guard let store else { throw LibraryError.closed }; return try await store.richNotePreview(id,original:original,inlinePDFs:true) }
+    func editableNote(_ id:UUID) async throws -> RichNoteDocument { guard let store else { throw LibraryError.closed }; return try await store.editableNote(id) }
+    func noteAsset(_ id:UUID,assetID:UUID) async throws -> (Data,String,String) { guard let store else { throw LibraryError.closed }; return try await store.richNoteAsset(id,assetID:assetID) }
     func noteContent(_ id:UUID) async throws -> SafeNoteContent { guard let store else { throw LibraryError.closed }; return try await store.noteContent(id) }
-    func writeNote(id:UUID?,title:String,text:String,revision:UUID?) async throws {
+    func writeNote(id:UUID?,title:String,text:String,revision:UUID?,rich:RichNoteDocument?=nil) async throws {
         guard let store else { throw LibraryError.closed }
         let saved:DocumentMetadata
-        if let id, let revision { saved = try await store.saveNote(id,text:text,expectedRevision:revision) }
-        else { saved = try await store.createNote(title:title,text:text) }
+        if let id, let revision { saved = try await store.saveNote(id,text:text,expectedRevision:revision,rich:rich) }
+        else { saved = try await store.createNote(title:title,text:text,rich:rich) }
         try await refresh(); await select(saved.id)
+    }
+    func exportNoteAsset(_ id:UUID,assetID:UUID) async throws -> URL {
+        let (data,mime,name)=try await noteAsset(id,assetID:assetID)
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent("DocVault-Attachment-\(UUID())")
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        let ext=UTType(mimeType:mime)?.preferredFilenameExtension ?? "bin"
+        let url=folder.appendingPathComponent(FilenamePolicy.sanitize(name.isEmpty ? "Attachment" : name,fileExtension:ext))
+        try data.write(to:url,options:.withoutOverwriting)
+        guard try LocalLibraryStore.checksum(of:url) == SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() else { try? FileManager.default.removeItem(at:folder);throw LibraryError.integrityFailure };return url
+    }
+    func portableNote(_ id:UUID) async throws -> Data {
+        guard let store else { throw LibraryError.closed }
+        return try await store.exportPortableNote(id)
     }
     func noteAttachment(_ id:UUID,index:Int,export:Bool = false) async throws -> URL {
         guard let store else { throw LibraryError.closed }

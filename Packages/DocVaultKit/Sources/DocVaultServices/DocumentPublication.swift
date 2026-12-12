@@ -10,7 +10,7 @@ enum DocumentPublication {
     }
     static func verify(_ record:DocumentMetadata,folder:URL,libraryID:UUID) throws {
         guard let reference = record.publication else { return } // Legacy and migrated packages.
-        guard record.schemaVersion == 2, record.status == .approved else { throw LibraryError.integrityFailure }
+        guard [2,3].contains(record.schemaVersion), record.status == .approved else { throw LibraryError.integrityFailure }
         let url = try ProductionLibraryFiles.safe("publication.json",under:folder)
         try ProductionLibraryFiles.available(url,current:false)
         let bytes = try Data(contentsOf:url)

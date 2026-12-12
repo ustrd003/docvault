@@ -1539,6 +1539,7 @@ private struct NoteBodyFile: Codable {
     let id: UUID, parentID: UUID?
     let modifiedAt: Date
     let text: String
+    var rich:RichNoteDocument?
 }
 public extension LocalLibraryStore {
     func noteContent(_ id:UUID) throws -> SafeNoteContent {
@@ -1550,10 +1551,11 @@ public extension LocalLibraryStore {
         guard try Self.checksum(of:url) == source.sha256 else { throw LibraryError.integrityFailure }
         return SafeNoteReader.readENML(try String(contentsOf:url,encoding:.utf8))
     }
-    func createNote(title:String,text:String) throws -> DocumentMetadata {
+    func createNote(title:String,text:String,rich:RichNoteDocument? = nil) throws -> DocumentMetadata {
         try checkOpen(); try requireTagReady()
         let title = title.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !title.isEmpty, title.count <= 200, text.utf8.count <= 5_000_000 else { throw LibraryError.invalidMetadata(["Enter a title up to 200 characters and note text up to 5 MB."]) }
+        if let rich { guard rich.text == text else { throw LibraryError.invalidState }; try validateRichNote(rich,record:nil) }
         let data = Data(text.utf8), id = UUID(), prefix = "staging/\(id.uuidString)"
         try FileManager.default.createDirectory(at:safeURL(prefix),withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
         let original = try safeURL("\(prefix)/original.txt")
@@ -1561,16 +1563,19 @@ public extension LocalLibraryStore {
         let hash = try Self.checksum(of:original)
         var record = DocumentMetadata(id:id,originalFilename:FilenamePolicy.sanitize(title,fileExtension:"txt"),sourceFormat:"txt",fileSize:Int64(data.count),sha256:hash,importSource:"native-note")
         record.storedFilePath = "original.txt"; record.reviewDraft = .init(filename:record.originalFilename,title:title)
-        record.note = try writeNoteBody(text,parent:nil,prefix:prefix)
+        record.note = try writeNoteBody(text,parent:nil,prefix:prefix,rich:rich)
+        if rich != nil { record.schemaVersion=3 }
         record.status = .awaitingReview; record.recordRevision(); try persistStaged(record); return record
     }
-    func saveNote(_ id:UUID,text:String,expectedRevision:UUID) throws -> DocumentMetadata {
+    func saveNote(_ id:UUID,text:String,expectedRevision:UUID,rich:RichNoteDocument? = nil) throws -> DocumentMetadata {
         try requireIndexedWrites()
         try checkOpen(); var record = try document(id)
         guard record.revision.id == expectedRevision else { throw LibraryError.staleRevision }
         guard record.note != nil || record.migration != nil, record.status != .processing, record.status != .cancelled, record.status != .trashed, text.utf8.count <= 5_000_000 else { throw LibraryError.invalidState }
         _ = try documentURL(id)
-        record.note = try writeNoteBody(text,parent:record.note?.id,prefix:base(record))
+        if let rich { guard rich.text == text else { throw LibraryError.invalidState }; try validateRichNote(rich,record:record) }
+        record.note = try writeNoteBody(text,parent:record.note?.id,prefix:base(record),rich:rich)
+        if rich != nil { record.schemaVersion=3 }
         record.analysisPath = nil; record.analysisSHA256 = nil; record.analysisCoverage = nil; record.aiExtractionSHA256 = nil
         record.recordRevision(); try persistProcessingRecord(record); return record
     }
@@ -1647,20 +1652,26 @@ private extension LocalLibraryStore {
         return parts.joined(separator:"\n")
     }
     func readNoteBody(_ record:DocumentMetadata,prefix:String) throws -> NoteBodyFile {
-        guard let reference = record.note, reference.schemaVersion == 1, reference.path == "notes/\(reference.id.uuidString).json" else { throw LibraryError.invalidState }
+        guard let reference = record.note, [1,2].contains(reference.schemaVersion), reference.path == "notes/\(reference.id.uuidString).json" else { throw LibraryError.invalidState }
         let url = try safeURL("\(prefix)/\(reference.path)")
         if productionFiles != nil { try ProductionLibraryFiles.available(url,current:false) }
         guard try Self.checksum(of:url) == reference.sha256 else { throw LibraryError.integrityFailure }
+        guard (try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max) <= 100_000_000 else { throw LibraryError.integrityFailure }
         let body = try tagDecoder().decode(NoteBodyFile.self,from:Data(contentsOf:url))
-        guard body.schemaVersion == 1, body.id == reference.id, body.parentID == reference.parentID else { throw LibraryError.integrityFailure }; return body
+        guard body.schemaVersion == reference.schemaVersion, body.id == reference.id, body.parentID == reference.parentID else { throw LibraryError.integrityFailure }
+        if body.schemaVersion == 1,body.rich != nil { throw LibraryError.integrityFailure }
+        if body.schemaVersion == 2 { guard let rich=body.rich,rich.text == body.text,record.schemaVersion == 3 else { throw LibraryError.integrityFailure }; try validateRichNote(rich,record:record) }
+        return body
     }
-    func writeNoteBody(_ text:String,parent:UUID?,prefix:String) throws -> NoteContentReference {
+    func writeNoteBody(_ text:String,parent:UUID?,prefix:String,rich:RichNoteDocument? = nil) throws -> NoteContentReference {
         try FileManager.default.createDirectory(at:safeURL("\(prefix)/notes"),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         let id = UUID(), path = "notes/\(id.uuidString).json", url = try safeURL("\(prefix)/\(path)")
-        let data = try tagEncoder().encode(NoteBodyFile(id:id,parentID:parent,modifiedAt:Date(),text:text))
+        let body=NoteBodyFile(schemaVersion:rich == nil ? 1 : 2,id:id,parentID:parent,modifiedAt:Date(),text:text,rich:rich)
+        let data = try tagEncoder().encode(body)
         try data.write(to:url,options:.withoutOverwriting)
         let handle = try FileHandle(forWritingTo:url); try handle.synchronize(); try handle.close()
-        return .init(id:id,parentID:parent,path:path,sha256:try Self.checksum(of:url))
+        try syncMigrationDirectory(safeURL("\(prefix)/notes"))
+        var reference=NoteContentReference(id:id,parentID:parent,path:path,sha256:try Self.checksum(of:url)); reference.schemaVersion=body.schemaVersion; return reference
     }
 }
 
@@ -1858,7 +1869,7 @@ private extension LocalLibraryStore {
         _ = try verify(record,prefix:prefix)
         if record.publication == nil {
             // Final record omits device-only drafts/progress; those remain in retained local staging.
-            record.schemaVersion = 2; record.reviewDraft = nil; record.processingDiagnostic = nil; record.processingDeviceID = nil
+            record.schemaVersion = max(2,record.schemaVersion); record.reviewDraft = nil; record.processingDiagnostic = nil; record.processingDeviceID = nil
             let approval = transaction.appendingPathComponent("approval.json")
             let approvalBytes = try MetadataCodec.encode(record)
             if FileManager.default.fileExists(atPath:approval.path) {
@@ -2063,24 +2074,38 @@ private extension LocalLibraryStore {
 
 public extension LocalLibraryStore {
     /// Always the immutable migrated ENML; edited note revisions remain independently selected.
-    func richNotePreview(_ id:UUID) throws -> RichNotePreview {
-        let record = try document(id), prefix = try base(record)
-        guard let migration = record.migration, let enml = migration.files.first(where:{ $0.path == "content.enml" }) else { throw LibraryError.invalidState }
-        let url = try safeURL("\(prefix)/content.enml")
-        if productionFiles != nil { try ProductionLibraryFiles.available(url,current:false) }
-        guard enml.bytes <= 10_000_000, Int64(try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? -1) == enml.bytes, try Self.checksum(of:url) == enml.sha256 else { throw LibraryError.integrityFailure }
-        var images:[String:Data] = [:], ambiguous:Set<String> = []
-        var total:Int64 = 0
-        for (index,resource) in migration.resources.enumerated() where resource.mime.lowercased().hasPrefix("image/") {
-            guard let hash = resource.md5?.lowercased(), hash.range(of:"^[0-9a-f]{32}$",options:.regularExpression) != nil,
-                  let file = resource.file, file.bytes <= 25_000_000, total + file.bytes <= 64_000_000 else { continue }
-            guard images.count < 128, let data = try? Data(contentsOf:attachmentURL(id,index:index)) else { continue }
-            total += Int64(data.count)
-            if let existing = images[hash], existing != data { ambiguous.insert(hash) }
-            else { images[hash] = data }
+    func richNotePreview(_ id:UUID,original:Bool=false,inlinePDFs:Bool=false) throws -> RichNotePreview {
+        let record=try document(id),prefix=try base(record)
+        var resources=record.migration?.resources ?? [],added:[RichNoteAsset]=[]
+        let enml:String
+        if !original,record.note != nil {
+            let body=try readNoteBody(record,prefix:prefix)
+            enml=body.rich?.enml ?? "<en-note><pre>"+SafeENMLRenderer.escaped(body.text)+"</pre></en-note>"
+            added=body.rich?.assets.filter { $0.data != nil } ?? []
+            resources += added.map { asset in MigratedResource(file:.init(path:"rich-assets/"+asset.id.uuidString,sha256:asset.sha256,bytes:Int64(asset.data!.count)),mime:asset.mime,originalFilename:asset.name,md5:asset.md5,attributes:[:]) }
+        } else {
+            guard let file=record.migration?.files.first(where:{ $0.path == "content.enml" }),file.bytes <= 10_000_000 else { throw LibraryError.invalidState }
+            let url=try safeURL("\(prefix)/content.enml")
+            if productionFiles != nil { try ProductionLibraryFiles.available(url,current:false) }
+            guard try Self.checksum(of:url) == file.sha256 else { throw LibraryError.integrityFailure }
+            enml=try String(contentsOf:url,encoding:.utf8)
         }
-        for hash in ambiguous { images[hash] = nil }
-        return try SafeENMLRenderer.render(String(contentsOf:url,encoding:.utf8),images:images,resources:migration.resources)
+        var images:[String:Data]=[:],pdfs:[String:InlinePDFSource]=[:],ambiguous:Set<String>=[]
+        var total=0
+        let originalCount=record.migration?.resources.count ?? 0
+        for (index,resource) in resources.enumerated() {
+            guard let hash=resource.md5?.lowercased(),let file=resource.file,file.bytes <= 50_000_000 else { continue }
+            if resources.filter({ $0.md5?.lowercased() == hash }).count != 1 { ambiguous.insert(hash); continue }
+            if inlinePDFs,resource.mime.lowercased() == "application/pdf" {
+                if index >= originalCount,let data=added[index-originalCount].data { pdfs[hash]=InlinePDFSource(data:data,sha256:file.sha256) }
+                else if let url=try? attachmentURL(id,index:index) { pdfs[hash]=InlinePDFSource(url:url,sha256:file.sha256) }
+            } else if resource.mime.lowercased().hasPrefix("image/"),file.bytes <= 25_000_000,total+Int(file.bytes) <= 64_000_000 {
+                let data=index >= originalCount ? added[index-originalCount].data : (try? Data(contentsOf:attachmentURL(id,index:index)))
+                if let data { images[hash]=data; total += data.count }
+            }
+        }
+        for hash in ambiguous { images[hash]=nil; pdfs[hash]=nil }
+        return try SafeENMLRenderer.render(enml,images:images,resources:resources,pdfs:pdfs)
     }
 }
 
@@ -2498,5 +2523,71 @@ public extension LocalLibraryStore {
         }) { url=try? attachmentURL(id,index:index); mime=resources[index].mime }
         else if record.sourceFormat == "pdf", record.migration == nil, record.fileSize <= 50_000_000 { url=try? documentURL(id); mime="application/pdf" }
         return .init(key:DocumentPreviewSource.identity(libraryID:libraryID,root:root,record:record),excerpt:excerpt,url:url,mime:mime,cacheDirectory:cache)
+    }
+}
+
+extension LocalLibraryStore {
+    private func validateRichNote(_ rich:RichNoteDocument,record:DocumentMetadata?) throws {
+        guard rich.enml.utf8.count <= 5_000_000,rich.text.utf8.count <= 5_000_000,rich.assets.count <= 128,
+              Set(rich.assets.map(\.id)).count == rich.assets.count,
+              rich.assets.reduce(0,{ $0+($1.data?.count ?? 0) }) <= 64_000_000 else { throw LibraryError.invalidState }
+        _ = try SafeENMLRenderer.render(rich.enml)
+        for asset in rich.assets {
+            guard asset.name.utf8.count <= 1024,asset.mime.range(of:"^[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+$",options:.regularExpression) != nil else { throw LibraryError.invalidState }
+            if let data=asset.data {
+                guard asset.importedIndex == nil,data.count <= 25_000_000,ProductionLibraryFiles.hash(data) == asset.sha256,
+                      Insecure.MD5.hash(data:data).map({String(format:"%02x",$0)}).joined() == asset.md5 else { throw LibraryError.integrityFailure }
+            } else {
+                guard let index=asset.importedIndex,let resources=record?.migration?.resources,resources.indices.contains(index),
+                      resources[index].md5 == asset.md5,resources[index].file?.sha256 == asset.sha256,resources[index].mime == asset.mime else { throw LibraryError.integrityFailure }
+            }
+        }
+    }
+    public func editableNote(_ id:UUID) throws -> RichNoteDocument {
+        let record=try document(id),prefix=try base(record)
+        if record.note != nil {
+            let body=try readNoteBody(record,prefix:prefix)
+            if let rich=body.rich { return rich }
+            return .init(enml:"<en-note><pre>"+SafeENMLRenderer.escaped(body.text)+"</pre></en-note>",text:body.text,assets:try importedNoteAssets(record))
+        }
+        guard let file=record.migration?.files.first(where:{ $0.path == "content.enml" }),file.bytes <= 5_000_000 else { throw LibraryError.invalidState }
+        let url=try safeURL("\(prefix)/\(file.path)")
+        if productionFiles != nil { try ProductionLibraryFiles.available(url,current:false) }
+        guard try Self.checksum(of:url) == file.sha256 else { throw LibraryError.integrityFailure }
+        return .init(enml:try String(contentsOf:url,encoding:.utf8),text:try noteContent(id).text,assets:try importedNoteAssets(record))
+    }
+    private func importedNoteAssets(_ record:DocumentMetadata) throws -> [RichNoteAsset] {
+        (record.migration?.resources ?? []).enumerated().compactMap { index,resource in
+            guard let file=resource.file,let md5=resource.md5 else { return nil }
+            let key=ProductionLibraryFiles.hash(Data("\(record.id):\(index):\(file.sha256)".utf8)),h=Array(key.prefix(32))
+            let uuid=String(h[0..<8])+"-"+String(h[8..<12])+"-"+String(h[12..<16])+"-"+String(h[16..<20])+"-"+String(h[20..<32])
+            return .init(id:UUID(uuidString:uuid)!,name:resource.originalFilename,mime:resource.mime,sha256:file.sha256,md5:md5,importedIndex:index)
+        }
+    }
+    public func richNoteAsset(_ id:UUID,assetID:UUID) throws -> (Data,String,String) {
+        let document=try editableNote(id)
+        guard let asset=document.assets.first(where:{ $0.id == assetID }) else { throw LibraryError.missingDocument }
+        if let data=asset.data { return (data,asset.mime,asset.name) }
+        guard let index=asset.importedIndex else { throw LibraryError.missingDocument }
+        return (try Data(contentsOf:attachmentURL(id,index:index)),asset.mime,asset.name)
+    }
+}
+
+public extension LocalLibraryStore {
+    /// Explicit export only: complete, verified bytes or an error, never a partial report.
+    func exportPortableNote(_ id:UUID) throws -> Data {
+        var note=try editableNote(id)
+        var total=0
+        for index in note.assets.indices {
+            let asset=note.assets[index]
+            let data:Data
+            if let embedded=asset.data { data=embedded }
+            else if let source=asset.importedIndex { data=try Data(contentsOf:attachmentURL(id,index:source)) }
+            else { throw LibraryError.missingDocument }
+            total += data.count;guard total <= 100_000_000 else { throw LibraryStorageError.invalid("Portable note export is limited to 100 MB. Export large original attachments separately.") }
+            note.assets[index] = .init(id:asset.id,name:asset.name,mime:asset.mime,sha256:asset.sha256,md5:asset.md5,data:data)
+        }
+        struct Export:Codable { let schemaVersion=1;let metadata:DocumentMetadata;let content:RichNoteDocument }
+        return try tagEncoder().encode(Export(metadata:document(id),content:note))
     }
 }

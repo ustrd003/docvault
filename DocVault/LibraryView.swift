@@ -36,6 +36,7 @@ struct LibraryView: View {
     @State private var extractionControlsExpanded = false
     @State private var workspaceWidth: CGFloat = 1320
     @State private var compactInspector = false
+    @State private var contentActions:[NoteCommand:()->Void]=[:]
 
     private var destinations: [(String, String, String)] {
         [("inbox", "Inbox", "tray"), ("all", "All Documents", "doc.on.doc"),
@@ -127,7 +128,7 @@ struct LibraryView: View {
                 if let record = model.selected {
                     noteHeading(record)
                     Group {
-                        if record.migration != nil || record.note != nil { NoteDocumentWorkspace(record:record,model:model).equatable() }
+                        if record.migration != nil || record.note != nil { NoteDocumentWorkspace(record:record,model:model,actionsChanged:{ id,commands in if model.selectedID == id { contentActions=commands } }).equatable() }
                         else { PDFWorkspace(url: model.previewURL, suggestedRotations: Dictionary(uniqueKeysWithValues: (model.extraction?.pages ?? []).compactMap { page in page.suggestedPreviewRotation.map { (page.number,$0) } })) }
                     }.frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity)
                         .inspector(isPresented: Binding(get: { inspectorVisible && workspaceWidth >= 1120 }, set: { if workspaceWidth >= 1120 { inspectorVisible = $0 } })) {
@@ -218,6 +219,7 @@ struct LibraryView: View {
             if selectedDocuments.count == 1, let id = selectedDocuments.first, id != model.selectedID { Task { await model.select(id) } }
         }
         .onChange(of: model.selectedID) {
+            contentActions=[:]
             if selectedDocuments.count <= 1 {
                 if let id = model.selectedID { selectedDocuments = Set([id]) } else { selectedDocuments.removeAll() }
             }
@@ -341,6 +343,7 @@ struct LibraryView: View {
         }
         if selection.count == 1,let record=selection.first,record.id == model.selectedID {
             actions.commands[.info]={ toggleInspector() }
+            actions.commands.merge(contentActions,uniquingKeysWith:{ _,new in new })
             if !model.busy, record.status != .approved,record.status != .cancelled,record.status != .trashed,record.migration == nil,record.sourceFormat == "pdf" {
                 actions.commands[.analyze]={ analyze() }
             }
