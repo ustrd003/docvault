@@ -74,6 +74,8 @@ import DocVaultCore
     let enml="<en-note><p>Before attachment</p><en-media hash='\(hash)' type='application/pdf'/><p>After attachment</p></en-note>"
     let preview=try SafeENMLRenderer.render(enml,resources:[resource],pdfs:[hash:.init(url:url,sha256:resource.file!.sha256)])
     #expect(preview.pdfPages.count == 2 && preview.html.components(separatedBy:"loading=\"lazy\"").count == 3)
+    #expect(!preview.html.contains("Preview attachment"))
+    #expect(try SafeENMLRenderer.render(enml,resources:[resource]).html.contains("Preview attachment"))
     #expect(preview.html.range(of:"Before attachment")!.lowerBound < preview.html.range(of:"loading=\"lazy\"")!.lowerBound)
     #expect(preview.html.range(of:"After attachment")!.lowerBound > preview.html.range(of:"loading=\"lazy\"")!.lowerBound)
     #expect(!preview.html.contains(url.path) && preview.html.contains("script-src 'none'") && preview.html.contains("object-src 'none'"))

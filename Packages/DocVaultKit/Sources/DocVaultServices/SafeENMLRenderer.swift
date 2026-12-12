@@ -102,7 +102,8 @@ private final class HTMLMarkup:NSObject,XMLParserDelegate {
                 attachmentLinks[token] = index
                 let label = SafeENMLRenderer.escaped(NoteAttachmentPresentation.label(resource,index:index))
                 let action = resource.file == nil ? "Missing archived attachment" : NoteAttachmentPresentation.supportsInline(resource.mime) ? "Preview attachment" : "Attachment · no safe inline preview"
-                output += "<a class=\"attachment-placeholder\" href=\"docvault-attachment://preview/\(token)\">\(label) — \(action)</a>"
+                let firstPage=pdfPages.count
+                let fallback="<a class=\"attachment-placeholder\" href=\"docvault-attachment://preview/\(token)\">\(label) — \(action)</a>"
                 if resource.mime.lowercased() == "application/pdf",let source=pdfs[hash],let document=source.document(),!document.isLocked {
                     let count=min(document.pageCount,200),available=max(0,400-pdfPages.count)
                     for page in 0..<min(count,available) {
@@ -114,6 +115,7 @@ private final class HTMLMarkup:NSObject,XMLParserDelegate {
                     }
                     if document.pageCount > min(count,available) { warnings.insert("Inline PDF preview is limited to 200 pages per attachment and 400 per note. Open the attachment for all pages.") }
                 }
+                if pdfPages.count == firstPage { output += fallback }
             } else { output += "<span class=\"attachment-placeholder\">Unresolved attachment reference (\(SafeENMLRenderer.escaped(attributes["type"] ?? "unknown type"))) — see Original Attachments</span>"; warnings.insert("Unresolved or external media references are not fetched.") }
         } else if tag == "en-todo" { output += attributes["checked"] == "true" ? "☑ " : "☐ " }
         else if allowed.contains(mapped) { emitted = mapped; output += "<\(mapped)" + safeAttributes(attributes,tag:mapped) + ">" }
