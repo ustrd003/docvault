@@ -2829,9 +2829,11 @@ extension LocalLibraryStore {
 }
 
 public struct InlineNoteDraft:Codable,Sendable {
+    public let documentID:UUID?
+    public let libraryID:UUID?
     public let revision:UUID
     public let document:RichNoteDocument
-    public init(revision:UUID,document:RichNoteDocument) { self.revision=revision;self.document=document }
+    public init(documentID:UUID,libraryID:UUID?,revision:UUID,document:RichNoteDocument) { self.documentID=documentID;self.libraryID=libraryID;self.revision=revision;self.document=document }
 }
 extension LocalLibraryStore {
     private func inlineDraftURL(_ id:UUID) throws -> URL {
@@ -2843,15 +2845,28 @@ extension LocalLibraryStore {
         try checkOpen();_ = try document(id)
         let url=try inlineDraftURL(id)
         guard FileManager.default.fileExists(atPath:url.path) else { return nil }
-        return try JSONDecoder().decode(InlineNoteDraft.self,from:Data(contentsOf:url))
+        let draft=try JSONDecoder().decode(InlineNoteDraft.self,from:Data(contentsOf:url))
+        guard draft.documentID == id,draft.libraryID == libraryID else { throw LibraryStorageError.invalid("An older or mismatched local note draft is retained for recovery, but cannot safely be assigned to this note automatically.") }
+        return draft
     }
     public func retainInlineDraft(_ id:UUID,draft:InlineNoteDraft) throws {
         try checkOpen();_ = try document(id)
+        guard draft.documentID == id,draft.libraryID == libraryID else { throw LibraryError.staleRevision }
         guard draft.document.enml.utf8.count <= 5_000_000 else { throw LibraryError.invalidState }
         _ = try SafeENMLRenderer.render(draft.document.enml)
         let data=try JSONEncoder().encode(draft)
         guard data.count <= 150_000_000 else { throw LibraryError.invalidState }
-        try data.write(to:inlineDraftURL(id),options:.atomic)
+        let url=try inlineDraftURL(id)
+        if FileManager.default.fileExists(atPath:url.path) {
+            let previous=try Data(contentsOf:url)
+            let old=try? JSONDecoder().decode(InlineNoteDraft.self,from:previous)
+            if old?.documentID != id || old?.libraryID != libraryID {
+                let retained=url.deletingLastPathComponent().appendingPathComponent("unverified-\(id)-\(UUID()).json")
+                try previous.write(to:retained,options:.withoutOverwriting)
+                guard try Data(contentsOf:retained) == previous else { throw LibraryError.integrityFailure }
+            }
+        }
+        try data.write(to:url,options:.atomic)
     }
     public func removeInlineDraft(_ id:UUID) throws {
         let url=try inlineDraftURL(id)

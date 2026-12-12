@@ -1,5 +1,10 @@
 # Changelog
 
+## V2 editor isolation follow-up
+
+- Scope editor state to document identity and bind local drafts to library/document UUIDs; preserve unverified older drafts for recovery.
+- Add text around PDF-only Evernote notes while retaining native PDF access and original attachments. Focused tests/native switching and save/reopen checks passed; production untouched.
+
 ## V2 review candidate — inline editing and visible controls
 
 - Same-renderer click-to-caret editing, isolated app-owned code, atomic local drafts and revision-checked Save; native keyboard focus/save access.

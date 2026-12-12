@@ -178,6 +178,9 @@ struct NoteDocumentWorkspace:View,Equatable {
                     } label: { NoteControlLabel(title:"Attachments (\(resources.count))",symbol:"paperclip") }
                         .menuStyle(.borderlessButton).fixedSize().accessibilityIdentifier("noteAttachmentsMenu")
                 }
+                if mode == "attachment",resources.indices.contains(attachmentIndex),resources[attachmentIndex].mime.lowercased() == "application/pdf",![.trashed,.cancelled].contains(record.status) {
+                    Button("Add Note Text") { mode="unified" }
+                }
                 Spacer()
                 if inlineDirty {
                     Text("Unsaved note edits").font(.caption)
@@ -224,9 +227,10 @@ struct NoteDocumentWorkspace:View,Equatable {
             guard !inlineDirty else { message="The note changed. Your local draft remains open; saving must pass revision validation.";return }
             content=nil;rich=nil;webView=nil;message="";mode="unified";clearAttachment();actionsChanged(record.id,[:])
             inlineDocument=try? await model.editableNote(record.id);inlineRevision=record.revision.id
-            if let draft=try? await model.inlineDraft(record.id) { inlineDocument=draft.document;inlineRevision=draft.revision;inlineDirty=true }
+            do { if let draft=try await model.inlineDraft(record.id) { inlineDocument=draft.document;inlineRevision=draft.revision;inlineDirty=true } }
+            catch { message=error.localizedDescription }
             added=(try? await model.editableNote(record.id).assets.filter { $0.data != nil }) ?? []
-            if let migration=record.migration,let index=NoteAttachmentPresentation.defaultAttachment(kind:migration.kind,resources:migration.resources,hasEditedNote:record.note != nil) { attachmentIndex=index;mode="attachment" }
+            if !inlineDirty,let migration=record.migration,let index=NoteAttachmentPresentation.defaultAttachment(kind:migration.kind,resources:migration.resources,hasEditedNote:record.note != nil) { attachmentIndex=index;mode="attachment" }
             do { let plain=try await model.noteContent(record.id);guard !Task.isCancelled else { return };content=plain
                 if mode != "attachment" { if inlineDirty,let inlineDocument { rich=try await model.inlinePreview(record.id,enml:inlineDocument.enml) } else { await loadRich(original:false) } }
                 publishActions()
@@ -235,7 +239,10 @@ struct NoteDocumentWorkspace:View,Equatable {
         .onChange(of:mode) { Task { if mode == "unified" || mode == "original" { if mode == "unified",inlineDirty,let inlineDocument { rich=try? await model.inlinePreview(record.id,enml:inlineDocument.enml) } else { await loadRich(original:mode == "original") } };publishActions() } }
         .onChange(of:inlineDirty) { publishActions() }
         .onChange(of:inlineSaving) { publishActions() }
-        .onDisappear { if model.inlineOwner == record.id { model.inlineFlush=nil;model.inlineOwner=nil;InlineDraftTermination.shared.flushes[inlineSessionID]=nil } }
+        .onDisappear {
+            InlineDraftTermination.shared.flushes[inlineSessionID]=nil
+            if model.inlineOwner == record.id { model.inlineFlush=nil;model.inlineOwner=nil }
+        }
         .confirmationDialog("Discard this note’s unsaved edits? The saved note and originals remain unchanged.",isPresented:$discardInline) {
             Button("Discard Edits",role:.destructive) { Task { do { try await model.clearInlineDraft(record.id);inlineDirty=false;inlineDocument=try await model.editableNote(record.id);inlineRevision=record.revision.id;await loadRich(original:false);publishActions() } catch { message=error.localizedDescription } } }
         }
@@ -304,6 +311,7 @@ struct NoteDocumentWorkspace:View,Equatable {
         publishActions()
     }
     private func registerInlineFlush() {
+        guard model.selectedID == record.id else { return }
         model.inlineOwner=record.id
         model.inlineFlush={ await flushInline() }
         InlineDraftTermination.shared.flushes[inlineSessionID]={ await flushInline() }
@@ -312,14 +320,14 @@ struct NoteDocumentWorkspace:View,Equatable {
         guard mode == "unified",canInlineEdit,var document=inlineDocument,let revision=inlineRevision,enml != inlineBaseline else { return }
         document = .init(enml:enml,text:text,assets:document.assets)
         inlineDocument=document;inlineDirty=true
-        do { try await model.retainInlineDraft(record.id,.init(revision:revision,document:document));message="Edits retained on this Mac. Save Note to publish." }
+        do { try await model.retainInlineDraft(record.id,.init(documentID:record.id,libraryID:model.libraryID,revision:revision,document:document));message="Edits retained on this Mac. Save Note to publish." }
         catch { message="Draft retention failed; keep this note open. "+error.localizedDescription }
         publishActions()
     }
     private func flushInline() async -> Bool {
         guard mode == "unified",canInlineEdit,let webView,webView.previewReady else { return true }
         do { let snapshot=try await webView.flushInlineEditor();await retainInline(enml:snapshot.0,text:snapshot.1)
-            if inlineDirty,let document=inlineDocument,let revision=inlineRevision { try await model.retainInlineDraft(record.id,.init(revision:revision,document:document)) }
+            if inlineDirty,let document=inlineDocument,let revision=inlineRevision { try await model.retainInlineDraft(record.id,.init(documentID:record.id,libraryID:model.libraryID,revision:revision,document:document)) }
             return true
         } catch { message="Draft could not be retained. Keep this note open. "+error.localizedDescription;return false }
     }

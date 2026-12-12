@@ -12,7 +12,7 @@ import DocVaultCore
     let record=try await store.createNote(title:"Inline synthetic",text:"originalquartz")
     let original=try Data(contentsOf:await store.documentURL(record.id))
     let document=RichNoteDocument(enml:"<en-note><table style=\"border:2px solid red\"><tr><td>editedamethyst</td></tr></table></en-note>",text:"editedamethyst",assets:[])
-    try await store.retainInlineDraft(record.id,draft:.init(revision:record.revision.id,document:document))
+    try await store.retainInlineDraft(record.id,draft:.init(documentID:record.id,libraryID:try await store.snapshot().libraryID,revision:record.revision.id,document:document))
     #expect(try await store.noteContent(record.id).text == "originalquartz")
     await store.close();store=try await LocalLibraryStore.open(at:root)
     let draft=try #require(await store.inlineDraft(record.id))
@@ -51,4 +51,41 @@ import DocVaultCore
     let unsafe=try SafeENMLRenderer.render("<en-note><script>window.untrustedRan=true</script><p>Safe</p></en-note>",editingSupport:true)
     #expect(!unsafe.html.contains("window.untrustedRan"))
     view.stopLoading()
+    let pdfOnly=try SafeENMLRenderer.render("<en-note><en-media hash='\(hash)' type='application/pdf'/></en-note>",resources:[resource],pdfs:[hash:InlinePDFSource(data:bytes,sha256:ProductionLibraryFiles.hash(bytes))],editingSupport:true)
+    let only=OfflineRichNoteWebView(preview:pdfOnly,failed:{ _ in },edited:{ _,_ in })
+    for _ in 0..<100 { if only.previewReady || only.previewError != nil { break };try await Task.sleep(for:.milliseconds(50)) }
+    let places=try await only.evaluateJavaScript("document.querySelector('[data-docvault-root]').querySelectorAll(':scope > p').length",in:nil,contentWorld:.defaultClient) as? Int
+    #expect(places == 2)
+    _ = try await only.evaluateJavaScript("document.querySelector('[data-docvault-root] > p').textContent='New PDF note text';true",in:nil,contentWorld:.defaultClient)
+    let pdfEdit=try await only.flushInlineEditor()
+    #expect(pdfEdit.0.contains("New PDF note text") && pdfEdit.0.contains(hash))
+    only.stopLoading()
+}
+
+@Test func inlineEditingRejectsForeignDraftsAndPreservesLegacyRecoveryBytes() async throws {
+    let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:root) }
+    let store=try await LocalLibraryStore.open(at:root)
+    let a=try await store.createNote(title:"A",text:"first original"),b=try await store.createNote(title:"B",text:"second original")
+    let library=try await store.snapshot().libraryID
+    let document=RichNoteDocument(enml:"<en-note>Only A</en-note>",text:"Only A",assets:[])
+    let draft=InlineNoteDraft(documentID:a.id,libraryID:library,revision:a.revision.id,document:document)
+    try await store.retainInlineDraft(a.id,draft:draft)
+    await #expect(throws:LibraryError.staleRevision) { try await store.retainInlineDraft(b.id,draft:draft) }
+    #expect(try await store.inlineDraft(b.id) == nil)
+    #expect(try await store.noteContent(b.id).text == "second original")
+    let directory=root.appendingPathComponent("cache/inline-drafts"),path=directory.appendingPathComponent("\(b.id).json")
+    let old=try JSONSerialization.data(withJSONObject:["revision":b.revision.id.uuidString,"document":["enml":"<en-note>Unverified older draft</en-note>","text":"Unverified older draft","assets":[]]])
+    try old.write(to:path)
+    await #expect(throws:(any Error).self) { _ = try await store.inlineDraft(b.id) }
+    #expect(try Data(contentsOf:path) == old)
+    let correct=InlineNoteDraft(documentID:b.id,libraryID:library,revision:b.revision.id,document:.init(enml:"<en-note>Only B</en-note>",text:"Only B",assets:[]))
+    try await store.retainInlineDraft(b.id,draft:correct)
+    let retained=try FileManager.default.contentsOfDirectory(at:directory,includingPropertiesForKeys:nil).filter { $0.lastPathComponent.hasPrefix("unverified-") }
+    #expect(retained.count == 1)
+    let retainedBytes=try Data(contentsOf:try #require(retained.first))
+    #expect(retainedBytes == old)
+    #expect(try await store.inlineDraft(a.id)?.document.text == "Only A")
+    #expect(try await store.inlineDraft(b.id)?.document.text == "Only B")
+    await store.close()
 }

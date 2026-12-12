@@ -77,6 +77,13 @@ import DocVaultCore
         return opening+'>'+Array.from(node.childNodes).map(serialize).join('')+'</'+tag+'>';
       }
       window.docvaultSnapshot=()=>({enml:'<en-note'+attributes(root)+'>'+Array.from(root.childNodes).map(serialize).join('')+'</en-note>',text:root.innerText});
+      // A media-only note needs real caret locations around its protected preview.
+      // Ordinary formatted notes are left structurally unchanged.
+      const prose=root.cloneNode(true);prose.querySelectorAll('[data-docvault-media]').forEach(node=>node.remove());
+      if (!prose.textContent.trim() && root.querySelector('[data-docvault-media]')) {
+        const slot=()=>{const p=document.createElement('p');p.appendChild(document.createElement('br'));return p;};
+        root.prepend(slot());root.append(slot());
+      }
       root.contentEditable='true';root.setAttribute('aria-label','Note text. Click to edit; Command S saves.');
       root.spellcheck=false;
       let timer,dirty=false;
