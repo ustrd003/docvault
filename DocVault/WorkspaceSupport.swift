@@ -270,7 +270,7 @@ extension FocusedValues {
 
 // One action set drives the native Note menu, row menu and note toolbar.
 enum NoteCommand:String,CaseIterable {
-    case newNote="New Note…",tab="Open in New Tab",window="Open in New Window",share="Share…",rename="Rename…",copy="Copy to…",duplicate="Duplicate",tags="Edit Tags…",shortcut="Add to Shortcuts",pin="Pin to Notebook",template="Save as Template…",link="Copy Note Link",ask="Ask AI…",analyze="Analyze Document",ocr="Make Searchable (OCR)",info="Note Info",export="Export…",pdf="Export as PDF…",printNote="Print…",trash="Move to Trash…",restore="Restore…",permanent="Delete Permanently…"
+    case editNote="Focus Note Text",saveNote="Save Note",newNote="New Note…",tab="Open in New Tab",window="Open in New Window",share="Share…",rename="Rename…",copy="Copy to…",duplicate="Duplicate",tags="Edit Tags…",shortcut="Add to Shortcuts",pin="Pin to Notebook",template="Save as Template…",link="Copy Note Link",ask="Ask AI…",analyze="Analyze Document",ocr="Make Searchable (OCR)",info="Note Info",export="Export…",pdf="Export as PDF…",printNote="Print…",trash="Move to Trash…",restore="Restore…",permanent="Delete Permanently…"
 }
 struct NoteActions {
     var commands:[NoteCommand:()->Void]=[:]
@@ -295,6 +295,7 @@ struct NoteActionMenu:View {
         item(.newNote)
         item(.tab); item(.window); item(.share)
         Divider()
+        item(.editNote);item(.saveNote)
         item(.rename)
         Menu("Move to") {
             Button("No Notebook") { actions.move?(nil) }

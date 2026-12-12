@@ -6,6 +6,7 @@ import DocVaultServices
 
 @main
 struct DocVaultApp: App {
+    @NSApplicationDelegateAdaptor(InlineDraftTermination.self) private var inlineTermination
     @StateObject private var library = LibraryViewModel()
     @StateObject private var demonstration = LibraryViewModel(demonstration: true)
     private var diagnosticLaunch: Bool { ProcessInfo.processInfo.arguments.contains("--pdf-diagnostic") }
@@ -68,6 +69,10 @@ struct WorkspaceCommands: Commands {
             action("iPhone / iPad Capture…")
             action("Scan from Scanner…")
             action("Prepare / Merge PDFs…")
+        }
+        CommandGroup(after:.saveItem) {
+            Button("Save Note") { noteActions?.commands[.saveNote]?() }.keyboardShortcut("s",modifiers:.command).disabled(noteActions?.commands[.saveNote] == nil)
+            Button("Focus Note Text") { noteActions?.commands[.editNote]?() }.keyboardShortcut("e",modifiers:.command).disabled(noteActions?.commands[.editNote] == nil)
         }
         CommandMenu("Tools") {
             action("Background OCR…")
@@ -327,4 +332,21 @@ struct DiagnosticView: View {
             running = false
         }
     }
+}
+
+@MainActor final class InlineDraftTermination:NSObject,NSApplicationDelegate {
+    static let shared=InlineDraftTerminationRegistry()
+    func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        let flushes=Array(Self.shared.flushes.values)
+        guard !flushes.isEmpty else { return .terminateNow }
+        Task {
+            var success=true
+            for flush in flushes { if !(await flush()) { success=false } }
+            sender.reply(toApplicationShouldTerminate:success)
+        }
+        return .terminateLater
+    }
+}
+@MainActor final class InlineDraftTerminationRegistry {
+    var flushes:[UUID:@MainActor () async -> Bool]=[:]
 }

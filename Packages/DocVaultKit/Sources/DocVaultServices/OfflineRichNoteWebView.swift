@@ -2,7 +2,8 @@ import Foundation
 import WebKit
 import DocVaultCore
 
-/// Read-only rendering surface. No file read-access grant, persistent profile, scripts or navigation.
+/// Offline rendering surface. Page scripts, file grants and remote navigation stay blocked.
+/// Optional editing runs only app-owned code in a named isolated content world.
 @MainActor public final class OfflineRichNoteWebView:WKWebView,WKNavigationDelegate {
     public private(set) var previewReady = false
     public private(set) var previewError:String?
@@ -10,7 +11,9 @@ import DocVaultCore
     private let attachmentLinks:[String:Int]
     private let failed:@MainActor (String)->Void
     private let ready:@MainActor ()->Void
-    public init(preview:RichNotePreview,failed:@escaping @MainActor (String)->Void,attachmentSelected:@escaping @MainActor (Int)->Void = { _ in },ready:@escaping @MainActor ()->Void = {}) {
+    private var editorBridge:InlineEditorBridge?
+    private static let editorWorld=WKContentWorld.world(name:"DocVaultInlineEditor")
+    public init(preview:RichNotePreview,failed:@escaping @MainActor (String)->Void,attachmentSelected:@escaping @MainActor (Int)->Void = { _ in },ready:@escaping @MainActor ()->Void = {},edited:(@MainActor (String,String)->Void)?=nil) {
         self.ready=ready; self.failed = failed; self.attachmentSelected = attachmentSelected; self.attachmentLinks = preview.attachments
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
@@ -21,6 +24,13 @@ import DocVaultCore
         configuration.setURLSchemeHandler(NoteImageScheme(images:preview.images,pages:preview.pdfPages),forURLScheme:"docvault-note")
         super.init(frame:.zero,configuration:configuration)
         navigationDelegate = self; allowsLinkPreview = false; allowsMagnification = true
+        if let edited {
+            let bridge=InlineEditorBridge(changed:edited);editorBridge=bridge
+            configuration.userContentController.add(bridge,contentWorld:Self.editorWorld,name:"noteEdit")
+            let media=String(decoding:try! JSONEncoder().encode(preview.editingMedia),as:UTF8.self)
+            let script=Self.editorScript.replacingOccurrences(of:"__DOCVAULT_MEDIA__",with:media)
+            configuration.userContentController.addUserScript(WKUserScript(source:script,injectionTime:.atDocumentEnd,forMainFrameOnly:true,in:Self.editorWorld))
+        }
         let rulesData = try! JSONSerialization.data(withJSONObject:["^https?:","^ftp:","^file:","^wss?:"].map { ["trigger":["url-filter":$0],"action":["type":"block"]] })
         let rules = String(decoding:rulesData,as:UTF8.self)
         WKContentRuleListStore.default().compileContentRuleList(forIdentifier:"DocVaultOfflineNote-v1",encodedContentRuleList:rules) { [weak self] list,error in
@@ -30,6 +40,53 @@ import DocVaultCore
             self.loadHTMLString(preview.html,baseURL:nil)
         }
     }
+    public func setInlineEditingEnabled(_ enabled:Bool) {
+        evaluateJavaScript("document.querySelector('[data-docvault-root]').contentEditable="+(enabled ? "'true'" : "'false'"),in:nil,in:Self.editorWorld,completionHandler:nil)
+    }
+    public func focusInlineEditor() {
+        evaluateJavaScript("document.querySelector('[data-docvault-root]').focus()",in:nil,in:Self.editorWorld,completionHandler:nil)
+    }
+    public func flushInlineEditor() async throws -> (String,String) {
+        let result=try await evaluateJavaScript("window.docvaultSnapshot()",in:nil,contentWorld:Self.editorWorld)
+        guard let value=result as? [String:String],let enml=value["enml"],let text=value["text"],enml.utf8.count <= 5_000_000 else { throw LibraryError.invalidState }
+        return (enml,text)
+    }
+    // App-owned isolated-world code only. Page scripts remain disabled by both
+    // preferences and CSP. No source code or paths are interpolated into this code.
+    private static let editorScript = #"""
+    (() => {
+      const media=__DOCVAULT_MEDIA__;
+      const root=document.querySelector('[data-docvault-root]');
+      if (!root) return;
+      const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      const allowed=new Set('div span p br hr h1 h2 h3 h4 h5 h6 b strong i em u s strike del ins sub sup small big font blockquote pre code ul ol li dl dt dd table thead tbody tfoot tr td th caption colgroup col center a'.split(' '));
+      const attrs=new Set('style title width height colspan rowspan cellpadding cellspacing border align valign bgcolor color face type start reversed value noshade'.split(' '));
+      const attributes=node=>Array.from(node.attributes).filter(a=>attrs.has(a.name)).map(a=>' '+a.name+'="'+esc(a.value)+'"').join('');
+      function serialize(node) {
+        if (node.nodeType===3) return esc(node.nodeValue);
+        if (node.nodeType!==1) return '';
+        if (node.hasAttribute('data-docvault-media')) {
+          const key=node.getAttribute('data-docvault-media');
+          if (!Object.prototype.hasOwnProperty.call(media,key)) throw Error('Unrecognized attachment');
+          return node.hasAttribute('data-docvault-continuation') ? '' : media[key];
+        }
+        const tag=node.localName;
+        if (!allowed.has(tag)) throw Error('Unsupported edit');
+        const opening='<'+tag+attributes(node);
+        if (['br','hr','col'].includes(tag)) return opening+'/>';
+        return opening+'>'+Array.from(node.childNodes).map(serialize).join('')+'</'+tag+'>';
+      }
+      window.docvaultSnapshot=()=>({enml:'<en-note'+attributes(root)+'>'+Array.from(root.childNodes).map(serialize).join('')+'</en-note>',text:root.innerText});
+      root.contentEditable='true';root.setAttribute('aria-label','Note text. Click to edit; Command S saves.');
+      root.spellcheck=false;
+      let timer,dirty=false;
+      function publish() { try { window.webkit.messageHandlers.noteEdit.postMessage(window.docvaultSnapshot()); } catch (_) { window.webkit.messageHandlers.noteEdit.postMessage({error:'The edit could not be captured safely. Keep this note open.'}); } }
+      root.addEventListener('input',()=>{dirty=true;clearTimeout(timer);publish();});
+      root.addEventListener('blur',()=>{if (dirty) {clearTimeout(timer);publish();}});
+      root.addEventListener('paste',event=>{event.preventDefault();document.execCommand('insertText',false,event.clipboardData.getData('text/plain'));});
+      root.addEventListener('drop',event=>event.preventDefault());
+    })();
+    """#
     public func renderedPDF() async throws -> Data {
         guard previewReady else { throw LibraryStorageError.pending("Wait for the formatted note to finish loading before exporting.") }
         return try await withCheckedThrowingContinuation { continuation in
@@ -74,4 +131,13 @@ import DocVaultCore
     }
     func webView(_ webView:WKWebView,stop task:WKURLSchemeTask) { jobs.removeValue(forKey:ObjectIdentifier(task as AnyObject))?.cancel() }
 
+}
+
+@MainActor private final class InlineEditorBridge:NSObject,WKScriptMessageHandler {
+    let changed:@MainActor (String,String)->Void
+    init(changed:@escaping @MainActor (String,String)->Void) { self.changed=changed }
+    func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
+        guard message.frameInfo.isMainFrame,let value=message.body as? [String:String],let enml=value["enml"],let text=value["text"],enml.utf8.count <= 5_000_000 else { return }
+        changed(enml,text)
+    }
 }

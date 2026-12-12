@@ -2088,7 +2088,7 @@ private extension LocalLibraryStore {
 
 public extension LocalLibraryStore {
     /// Always the immutable migrated ENML; edited note revisions remain independently selected.
-    func richNotePreview(_ id:UUID,original:Bool=false,inlinePDFs:Bool=false) throws -> RichNotePreview {
+    func richNotePreview(_ id:UUID,original:Bool=false,inlinePDFs:Bool=false,draftENML:String?=nil,editingSupport:Bool=false) throws -> RichNotePreview {
         let record=try document(id),prefix=try base(record)
         var resources=record.migration?.resources ?? [],added:[RichNoteAsset]=[]
         let enml:String
@@ -2119,7 +2119,7 @@ public extension LocalLibraryStore {
             }
         }
         for hash in ambiguous { images[hash]=nil; pdfs[hash]=nil }
-        return try SafeENMLRenderer.render(enml,images:images,resources:resources,pdfs:pdfs)
+        return try SafeENMLRenderer.render(draftENML ?? enml,images:images,resources:resources,pdfs:pdfs,editingSupport:editingSupport)
     }
 }
 
@@ -2825,5 +2825,36 @@ extension LocalLibraryStore {
             if !details.isEmpty { warnings.append((backgroundSources[key]?.first?.name ?? "File")+": "+details.prefix(3).joined(separator:"; ")) }
         }
         return warnings
+    }
+}
+
+public struct InlineNoteDraft:Codable,Sendable {
+    public let revision:UUID
+    public let document:RichNoteDocument
+    public init(revision:UUID,document:RichNoteDocument) { self.revision=revision;self.document=document }
+}
+extension LocalLibraryStore {
+    private func inlineDraftURL(_ id:UUID) throws -> URL {
+        let directory=try localStateRoot?.appendingPathComponent("inline-drafts") ?? safeURL("cache/inline-drafts")
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        return try ProductionLibraryFiles.safe(id.uuidString+".json",under:directory)
+    }
+    public func inlineDraft(_ id:UUID) throws -> InlineNoteDraft? {
+        try checkOpen();_ = try document(id)
+        let url=try inlineDraftURL(id)
+        guard FileManager.default.fileExists(atPath:url.path) else { return nil }
+        return try JSONDecoder().decode(InlineNoteDraft.self,from:Data(contentsOf:url))
+    }
+    public func retainInlineDraft(_ id:UUID,draft:InlineNoteDraft) throws {
+        try checkOpen();_ = try document(id)
+        guard draft.document.enml.utf8.count <= 5_000_000 else { throw LibraryError.invalidState }
+        _ = try SafeENMLRenderer.render(draft.document.enml)
+        let data=try JSONEncoder().encode(draft)
+        guard data.count <= 150_000_000 else { throw LibraryError.invalidState }
+        try data.write(to:inlineDraftURL(id),options:.atomic)
+    }
+    public func removeInlineDraft(_ id:UUID) throws {
+        let url=try inlineDraftURL(id)
+        if FileManager.default.fileExists(atPath:url.path) { try FileManager.default.removeItem(at:url) }
     }
 }

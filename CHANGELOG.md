@@ -1,5 +1,11 @@
 # Changelog
 
+## V2 review candidate — inline editing and visible controls
+
+- Same-renderer click-to-caret editing, isolated app-owned code, atomic local drafts and revision-checked Save; native keyboard focus/save access.
+- Corrected the nested inspector boundary that obscured controls/first content; note-header actions now use a native context menu.
+- Synthetic focused recovery/security/import/backup checks and native save/reopen/search/background pause checks passed. Former Packages 6–7 deferred to V3; production remains untouched.
+
 ## V2 Package 5 — Search and Background OCR
 
 - Local resumable page OCR/recognition/native-text search with checksum-bound reuse, pause/retry/download status and unchanged authoritative documents.

@@ -36,6 +36,7 @@ struct LibraryView: View {
     @State private var extractionControlsExpanded = false
     @State private var workspaceWidth: CGFloat = 1320
     @State private var compactInspector = false
+    @State private var noteControls:AnyView?
     @State private var contentActions:[NoteCommand:()->Void]=[:]
     @State private var notebookPreference:NotebookListPreference?
     @State private var backgroundOCRSheet=false
@@ -153,16 +154,17 @@ struct LibraryView: View {
                 if model.busy { processingBanner }
                 if let record = model.selected {
                     noteHeading(record)
+                    if let noteControls { noteControls.padding(.horizontal,20).padding(.vertical,8).background(Color(nsColor:.windowBackgroundColor)) }
                     Group {
-                        if record.migration != nil || record.note != nil { NoteDocumentWorkspace(record:record,model:model,actionsChanged:{ id,commands in if model.selectedID == id { contentActions=commands } }).equatable() }
+                        if record.migration != nil || record.note != nil { NoteDocumentWorkspace(record:record,model:model,actionsChanged:{ id,commands in if model.selectedID == id { contentActions=commands } },controlsChanged:{ id,controls in if model.selectedID == id { noteControls=controls } }).equatable() }
                         else { PDFWorkspace(url: model.previewURL, suggestedRotations: Dictionary(uniqueKeysWithValues: (model.extraction?.pages ?? []).compactMap { page in page.suggestedPreviewRotation.map { (page.number,$0) } })) }
                     }.frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity)
-                        .inspector(isPresented: Binding(get: { inspectorVisible && workspaceWidth >= 1120 }, set: { if workspaceWidth >= 1120 { inspectorVisible = $0 } })) {
-                            inspector(record).disabled(record.migration != nil).inspectorColumnWidth(min: 280, ideal: 320, max: 420)
-                        }
                 } else {
                     ContentUnavailableView("Select a document", systemImage: "doc.text.viewfinder", description: Text("Import a PDF, analyze it on-device, and review before saving."))
                 }
+            }
+            .inspector(isPresented: Binding(get: { inspectorVisible && workspaceWidth >= 1120 }, set: { if workspaceWidth >= 1120 { inspectorVisible = $0 } })) {
+                if let record=model.selected { inspector(record).disabled(record.migration != nil).inspectorColumnWidth(min:280,ideal:320,max:420) }
             }
             .navigationTitle("DocVault")
         }
@@ -246,7 +248,7 @@ struct LibraryView: View {
             if selectedDocuments.count == 1, let id = selectedDocuments.first, id != model.selectedID { Task { await model.select(id) } }
         }
         .onChange(of: model.selectedID) {
-            contentActions=[:]
+            contentActions=[:];noteControls=nil
             if selectedDocuments.count <= 1 {
                 if let id = model.selectedID { selectedDocuments = Set([id]) } else { selectedDocuments.removeAll() }
             }
@@ -406,12 +408,13 @@ struct LibraryView: View {
                     Button(notebook.name) { destination=notebook.id.uuidString }.buttonStyle(.plain)
                 }
                 Spacer(minLength:8)
-                Menu { NoteActionMenu(actions:noteActions(moveSelection(record))) } label: { Image(systemName:"ellipsis.circle") }
-                    .menuStyle(.borderlessButton).fixedSize().help("Actions for the selected note").accessibilityLabel("Note actions")
             }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
             Text("Edited "+record.contentModifiedAt.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)
             Text(record.displayTitle).font(.title.bold()).textSelection(.enabled).lineLimit(3)
         }.padding(.horizontal,20).padding(.vertical,12).frame(maxWidth:.infinity,alignment:.leading)
+            .contentShape(Rectangle())
+            .contextMenu { NoteActionMenu(actions:noteActions(moveSelection(record))) }
+            .help("Right-click for note actions. The same actions are available in the Note menu.")
     }
     private var trashActionTitle:String {
         switch trashAction { case .moveToTrash:"Move to Trash"; case .restore:"Restore"; case .deletePermanently:"Delete Permanently" }

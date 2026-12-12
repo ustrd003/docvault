@@ -293,3 +293,8 @@ Rich editing appends immutable portable ENML revisions with supported native tex
 ## V2 Package 5 — Search and Background OCR
 
 Reuse local FTS5 for native PDF text, supported preserved Evernote recognition and interruptible background OCR of existing PDF/image attachments without reimport. Keep page checkpoints bound to library/root, checksums and engine/configuration in device-local derived storage, with progress, pause/resume, retry and delayed-download status. Preserve originals, note metadata/revisions and AI checkpoints. Search reflects completed usable pages only; incomplete coverage remains explicit. Support created/edited/imported/document-date/title sorting and library/notebook-specific sort/display preferences. No background daemon or searchable-PDF generation.
+
+
+## V2 candidate — same-appearance inline editing
+
+Bill requires the note to retain its displayed layout when editing begins, and approved isolated DocVault-owned editing code. Edit the existing sanitized WebKit DOM directly at the click/caret; imported scripts remain blocked, as do external resources, navigation and unauthorized file access. Preserve safe styles and verified media references when serializing ENML. Retain local drafts atomically; flush before navigation/library switch/quit and use existing expected-revision saves. No separate Edit Note button; Command-E focuses note text, Command-S saves. Header actions use a native right-click menu and retain native menu access. Unsupported active/unknown content stays read-only. Former V2 Packages 6–7 move to V3. No production deployment or compatibility acceptance is implied.

@@ -58,6 +58,8 @@ final class LibraryViewModel: ObservableObject {
     @Published var rootPath = "Opening isolated local test library…"
     @Published var duplicateMatches: [DuplicateMatch] = []
     @Published var showDuplicateChoice = false
+    var inlineFlush:(@MainActor () async -> Bool)?
+    var inlineOwner:UUID?
     @Published var savingDraft = false
     @Published var importBusy=false
     @Published var requestedNotebook:UUID?
@@ -237,6 +239,7 @@ final class LibraryViewModel: ObservableObject {
         extractionConfiguration = record.extractionConfiguration ?? text?.configuration ?? .init()
     }
     func select(_ id: UUID?) async {
+        if id != selectedID,let flush=inlineFlush,!(await flush()) { return }
         // Capture a final field edit before any asynchronous selection work.
         draftChanged()
         let previousID = selectedID
@@ -563,7 +566,11 @@ extension LibraryViewModel {
         do { try await store.synchronizeSearchIndex(rebuild:true); searchMessage = "Local search index rebuilt."; snapshotVersion += 1 }
         catch { searchMessage = error.localizedDescription }
     }
-    func richNotePreview(_ id:UUID,original:Bool=false) async throws -> RichNotePreview { guard let store else { throw LibraryError.closed }; return try await store.richNotePreview(id,original:original,inlinePDFs:true) }
+    func richNotePreview(_ id:UUID,original:Bool=false) async throws -> RichNotePreview { guard let store else { throw LibraryError.closed }; return try await store.richNotePreview(id,original:original,inlinePDFs:true,editingSupport:!original) }
+    func inlineDraft(_ id:UUID) async throws -> InlineNoteDraft? { try await store?.inlineDraft(id) }
+    func retainInlineDraft(_ id:UUID,_ draft:InlineNoteDraft) async throws { guard let store else { throw LibraryError.closed };try await store.retainInlineDraft(id,draft:draft) }
+    func clearInlineDraft(_ id:UUID) async throws { try await store?.removeInlineDraft(id) }
+    func inlinePreview(_ id:UUID,enml:String) async throws -> RichNotePreview { guard let store else { throw LibraryError.closed };return try await store.richNotePreview(id,inlinePDFs:true,draftENML:enml,editingSupport:true) }
     func editableNote(_ id:UUID) async throws -> RichNoteDocument { guard let store else { throw LibraryError.closed }; return try await store.editableNote(id) }
     func noteAsset(_ id:UUID,assetID:UUID) async throws -> (Data,String,String) { guard let store else { throw LibraryError.closed }; return try await store.richNoteAsset(id,assetID:assetID) }
     func noteContent(_ id:UUID) async throws -> SafeNoteContent { guard let store else { throw LibraryError.closed }; return try await store.noteContent(id) }
@@ -595,6 +602,7 @@ extension LibraryViewModel {
 
 extension LibraryViewModel {
     func useProductionLibrary(_ url:URL,allowTest:Bool = false) async throws {
+        if let flush=inlineFlush,!(await flush()) { throw LibraryStorageError.pending("Retain the current note draft before switching libraries.") }
         #if DEBUG
         if !allowTest { throw LibraryStorageError.invalid("Development builds cannot open production libraries. Use the installed Release application.") }
         guard try LibraryStorageService.descriptor(at:url).kind?.isProduction != true else { throw LibraryError.unsuitableRoot }

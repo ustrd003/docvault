@@ -14,17 +14,18 @@ public struct RichNotePreview: Sendable {
     public let images:[String:Data] // PNG bytes only, indexed by opaque tokens; never paths.
     public let warnings:[String]
     public var pdfPages:[String:InlinePDFPage] = [:]
+    public var editingMedia:[String:String] = [:]
     public let attachments:[String:Int] // Opaque click tokens mapped to preserved resource indexes.
 }
 public enum SafeENMLRenderer {
-    public static func render(_ enml:String,images:[String:Data] = [:],resources:[MigratedResource] = [],pdfs:[String:InlinePDFSource] = [:]) throws -> RichNotePreview {
+    public static func render(_ enml:String,images:[String:Data] = [:],resources:[MigratedResource] = [],pdfs:[String:InlinePDFSource] = [:],editingSupport:Bool=false) throws -> RichNotePreview {
         guard enml.utf8.count <= 10_000_000, !enml.uppercased().contains("<!ENTITY") else { throw LibraryStorageError.invalid("Rich preview rejected oversized ENML or custom XML entities. Use Plain Text; originals remain retained.") }
-        let delegate = HTMLMarkup(images:images,resources:resources,pdfs:pdfs), parser = XMLParser(data:Data(enml.drop(while:{ $0.isWhitespace || $0 == "\u{FEFF}" }).utf8))
+        let delegate = HTMLMarkup(images:images,resources:resources,pdfs:pdfs,editingSupport:editingSupport), parser = XMLParser(data:Data(enml.drop(while:{ $0.isWhitespace || $0 == "\u{FEFF}" }).utf8))
         parser.shouldProcessNamespaces = true; parser.shouldResolveExternalEntities = false; parser.externalEntityResolvingPolicy = .never; parser.delegate = delegate
         guard parser.parse(), delegate.root else { throw LibraryStorageError.invalid("ENML cannot be safely rendered. Plain Text and original attachments remain available.") }
         let csp = "default-src 'none'; script-src 'none'; connect-src 'none'; img-src docvault-note:; style-src 'unsafe-inline'; font-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'"
         let html = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(csp)\"><style>html{color-scheme:light}body{margin:12px;font:15px -apple-system,BlinkMacSystemFont,sans-serif;color:#222;background:white;overflow-wrap:break-word}img{max-width:100%;height:auto}ul,ol{padding-inline-start:1.75em;list-style-position:outside;margin-block:.5em}li{padding-inline-start:.15em}hr{max-width:100%;box-sizing:border-box}table{max-width:100%}p{margin:.45em 0}h1,h2,h3,h4,h5,h6{margin:.6em 0 .25em} .attachment-placeholder{display:inline-block;border:1px solid #888;padding:3px;color:#444}</style></head><body>" + delegate.output + "</body></html>"
-        return .init(html:html,images:delegate.assets,warnings:delegate.warnings.sorted(),pdfPages:delegate.pdfPages,attachments:delegate.attachmentLinks)
+        return .init(html:html,images:delegate.assets,warnings:delegate.warnings.sorted(),pdfPages:delegate.pdfPages,editingMedia:delegate.editingMedia,attachments:delegate.attachmentLinks)
     }
     static func escaped(_ value:String) -> String { value.replacingOccurrences(of:"&",with:"&amp;").replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:">",with:"&gt;").replacingOccurrences(of:"\"",with:"&quot;").replacingOccurrences(of:"'",with:"&#39;") }
     static func safeStyle(_ source:String) -> String {
@@ -58,7 +59,9 @@ private final class HTMLMarkup:NSObject,XMLParserDelegate {
     var attachmentLinks:[String:Int] = [:]
     let pdfs:[String:InlinePDFSource]
     var pdfPages:[String:InlinePDFPage]=[:]
-    init(images:[String:Data],resources:[MigratedResource],pdfs:[String:InlinePDFSource]) { self.images=images; self.resources=resources; self.pdfs=pdfs }
+    var editingMedia:[String:String]=[:]
+    let editingSupport:Bool
+    init(images:[String:Data],resources:[MigratedResource],pdfs:[String:InlinePDFSource],editingSupport:Bool) { self.images=images; self.resources=resources; self.pdfs=pdfs;self.editingSupport=editingSupport }
     private func image(_ hash:String) -> String? {
         if let existing = tokens[hash] { return existing }
         guard assets.count < 128, let data = images[hash], data.count <= 25_000_000,
@@ -94,8 +97,14 @@ private final class HTMLMarkup:NSObject,XMLParserDelegate {
         var emitted = ""
         if tag == "en-media" || tag == "img" {
             let hash = (attributes["hash"] ?? "").lowercased()
+            var editAttributes=""
+            if editingSupport,tag == "en-media" {
+                let key=UUID().uuidString.lowercased()
+                editingMedia[key]="<en-media hash=\""+SafeENMLRenderer.escaped(hash)+"\" type=\""+SafeENMLRenderer.escaped(attributes["type"] ?? "application/octet-stream")+"\""+safeAttributes(attributes.filter { !["hash","type"].contains($0.key) },tag:"img")+"/>"
+                editAttributes=" data-docvault-media=\"\(key)\" contenteditable=\"false\""
+            }
             if tag == "en-media", let token = image(hash) {
-                emitted = "img"; output += "<img src=\"docvault-note://resource/\(token)\" alt=\"Embedded note image\"" + safeAttributes(imageLayout(attributes,token:token),tag:"img") + ">"
+                emitted = "img"; output += "<img"+editAttributes+" src=\"docvault-note://resource/\(token)\" alt=\"Embedded note image\"" + safeAttributes(imageLayout(attributes,token:token),tag:"img") + ">"
             } else if tag == "en-media", !hash.isEmpty, resources.filter({ $0.md5?.lowercased() == hash }).count == 1,
                       let index = resources.firstIndex(where:{ $0.md5?.lowercased() == hash }) {
                 let resource = resources[index], token = UUID().uuidString.lowercased()
@@ -103,7 +112,7 @@ private final class HTMLMarkup:NSObject,XMLParserDelegate {
                 let label = SafeENMLRenderer.escaped(NoteAttachmentPresentation.label(resource,index:index))
                 let action = resource.file == nil ? "Missing archived attachment" : NoteAttachmentPresentation.supportsInline(resource.mime) ? "Preview attachment" : "Attachment · no safe inline preview"
                 let firstPage=pdfPages.count
-                let fallback="<a class=\"attachment-placeholder\" href=\"docvault-attachment://preview/\(token)\">\(label) — \(action)</a>"
+                let fallback="<a"+editAttributes+" class=\"attachment-placeholder\" href=\"docvault-attachment://preview/\(token)\">\(label) — \(action)</a>"
                 if resource.mime.lowercased() == "application/pdf",let source=pdfs[hash],let document=source.document(),!document.isLocked {
                     let count=min(document.pageCount,200),available=max(0,400-pdfPages.count)
                     for page in 0..<min(count,available) {
@@ -111,14 +120,14 @@ private final class HTMLMarkup:NSObject,XMLParserDelegate {
                         pdfPages[pageToken] = .init(source:source,page:page)
                         let bounds=document.page(at:page)?.bounds(for:.cropBox) ?? .init(x:0,y:0,width:612,height:792)
                         let width=max(1,min(1400,bounds.width)),height=max(1,width*bounds.height/max(1,bounds.width))
-                        output += "<div style=\"margin:8px 0\"><img loading=\"lazy\" decoding=\"async\" width=\"\(Int(width))\" height=\"\(Int(height))\" style=\"display:block;width:100%;max-width:\(Int(width))px;height:auto;border:1px solid #ddd\" src=\"docvault-note://resource/\(pageToken)\" alt=\"\(label), page \(page+1)\"></div>"
+                        output += "<div"+editAttributes+(editingSupport && page > 0 ? " data-docvault-continuation=\"true\"" : "")+" style=\"margin:8px 0\"><img loading=\"lazy\" decoding=\"async\" width=\"\(Int(width))\" height=\"\(Int(height))\" style=\"display:block;width:100%;max-width:\(Int(width))px;height:auto;border:1px solid #ddd\" src=\"docvault-note://resource/\(pageToken)\" alt=\"\(label), page \(page+1)\"></div>"
                     }
                     if document.pageCount > min(count,available) { warnings.insert("Inline PDF preview is limited to 200 pages per attachment and 400 per note. Open the attachment for all pages.") }
                 }
                 if pdfPages.count == firstPage { output += fallback }
-            } else { output += "<span class=\"attachment-placeholder\">Unresolved attachment reference (\(SafeENMLRenderer.escaped(attributes["type"] ?? "unknown type"))) — see Original Attachments</span>"; warnings.insert("Unresolved or external media references are not fetched.") }
+            } else { output += "<span"+editAttributes+" class=\"attachment-placeholder\">Unresolved attachment reference (\(SafeENMLRenderer.escaped(attributes["type"] ?? "unknown type"))) — see Original Attachments</span>"; warnings.insert("Unresolved or external media references are not fetched.") }
         } else if tag == "en-todo" { output += attributes["checked"] == "true" ? "☑ " : "☐ " }
-        else if allowed.contains(mapped) { emitted = mapped; output += "<\(mapped)" + safeAttributes(attributes,tag:mapped) + ">" }
+        else if allowed.contains(mapped) { emitted = mapped; output += "<\(mapped)" + (editingSupport && tag == "en-note" ? " data-docvault-root=\"true\"" : "") + safeAttributes(attributes,tag:mapped) + ">" }
         else { warnings.insert("Unsupported ENML elements/attributes were omitted while retaining readable content.") }
         stack.append(["br","hr","col","img"].contains(emitted) ? "" : emitted)
     }

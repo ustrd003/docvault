@@ -1,6 +1,6 @@
 # DocVault V2 roadmap and consolidated backlog
 
-V1 UAT accepted by Bill on December 12, 2026. Baseline `5141d4c`, local tag `v1-uat-complete`; V2 branch `codex/v2-package1`. Preserve V1 production libraries, installed app, preferences and AI configurations. Historical incomplete native UI/accessibility, multi-device/iCloud and NAS verification are retained limitations, not retroactively passed tests. Packages 1 and 2 are provisionally accepted. Package 3 is accepted by Bill at e083aa0 after quick UAT; Bill authorized Package 5 and the note-control visibility fix directly in this thread. Stop before Packages 6–7. Retain real-world iCloud, production compatibility and native performance checks for final release.
+V1 UAT accepted by Bill on December 12, 2026. Baseline `5141d4c`, local tag `v1-uat-complete`; V2 branch `codex/v2-package1`. Preserve V1 production libraries, installed app, preferences and AI configurations. Historical incomplete native UI/accessibility, multi-device/iCloud and NAS verification are retained limitations, not retroactively passed tests. Packages 1 and 2 are provisionally accepted. Package 3 is accepted by Bill at e083aa0 after quick UAT; Bill authorized Package 5 and the note-control visibility fix directly in this thread. Packages 6–7 are deferred to V3; prepare an isolated V2 release candidate for manual review. Retain real-world iCloud, production compatibility and native performance checks for final release.
 
 ## Package 1 — Performance and Reliability (provisionally accepted)
 
@@ -37,11 +37,11 @@ Extract/index existing PDF text; reuse supported hash-matched Evernote recogniti
 
 Sort by original created/modified, imported, document date and title; cards/compact and sort choices persist independently per notebook/library. Explicit solid note-control labels replace the unreadable automatic presentation. OCR remains bounded to 50 MB files, 256 PDF/image frames, existing automatic 200-DPI/2400-pixel settings; larger native PDF text is bounded to 8 MB. Failed/partial files require Retry; unsupported recognition falls back to OCR, never external services. No scheduling/daemon, searchable-PDF creation, OCR engine or AI prompt change.
 
-## Package 6 — Interactive AI Document Analysis (not started)
+## V3 — Former Package 6: Interactive AI Document Analysis (deferred)
 
 Ask AI panel for attachment/note questions, conversational follow-ups, summaries/tables/checklists, verifiable passages and clickable page references. Explicit not-found responses; copy answers/save as notes. Reuse on-device Apple Foundation Models, OCR/page-aware retrieval; no external AI submission or original attachment changes.
 
-## Package 7 — Backup, Shared Access and Release Validation (not started)
+## V3 — Former Package 7: Backup and Expanded Shared Access (deferred)
 
 Automated Synology backups with scheduling/retention/history; detailed backup/verify/restore progress. Validate authorized multi-user/device access, synchronization/conflicts/recovery and complete V2 release acceptance.
 
@@ -110,3 +110,13 @@ Native UAT through the existing launcher confirmed mixed text/PDF order and scro
 Limits: edited complex CSS/layout may simplify; imported images are attachment icons in the native editor while original viewing retains formatting. Paste inserts text; insert files explicitly. Rich editing is bounded to 2 MB source input, 5 MB serialized ENML/text, 128 assets, 25 MB per addition/64 MB total added bytes. Added bytes repeat in retained rich revisions. Inline PDFs are raster previews, at most 200 pages each/400 per note, with explicit coverage warnings; open the original native PDF for all pages, selectable text and full controls. Image decoding and PDF caches are bounded; pending or corrupt files never substitute arbitrary bytes. Mixed-PDF whole-note Print/Export as PDF remains disabled to avoid incomplete output; export individual originals or portable note JSON (100 MB limit). Portable note import is not implemented. Updated rich records require V2; older clients reject schema 3 rather than overwriting it. Production/multi-device cloud compatibility remains unverified.
 
 Manual UAT: launch `.local/launch-v2-uat.sh`; review samples 02/04/05/06 and long notes without reimport; compare original formatting, image proportions, inline PDF placement and native attachment controls. Search `p4nativeuat` to edit/reopen the retained new note; add a synthetic image/file and verify save/restart, font/table/list fidelity, cancellation and print/export where enabled. Approval remains explicit. Stop before Package 5.
+
+
+## V2 release candidate — final viewer follow-up
+
+Bill requires identical displayed formatting when editing begins. Approved a small DocVault-owned isolated-world editor; imported scripts remain disabled by CSP/preferences, external resources/navigation remain blocked, and existing immutable revision/conflict saves remain authoritative. Normal clicks edit the same DOM; media previews remain protected. Text paste only; no image clipboard feature. Device-local atomic drafts retain uncommitted content without modifying originals; Save publishes a checked revision. Native Note/File commands provide keyboard focus/save access. Header ellipsis actions move to the header right-click menu, reusing the same enabled actions and native Note menu. Controls are hoisted above the inspector/hosted-scroller boundary to avoid the obscured row. Complex/unsupported active content stays read-only; no exact reconstruction of formatting already unsupported by the safe viewer is promised.
+
+Candidate is the isolated Debug app launched by `.local/launch-v2-uat.sh`; do not install it over V1 or select production. Review checklist/evidence: DevelopmentCheckpoint.md. V3 AI/backups/sharing work is not authorized in this candidate.
+
+
+Candidate limitations: the new inline path covers text editing and browser-supported keyboard formatting; existing-note file insertion is not yet wired into this path (new-note creation still has the native attachment editor). No image clipboard work. Local unsaved inline drafts are device-private and are not claimed as portable backup contents. Closing/crashing a window at the exact moment of a keystroke, exhaustive CSS round-trip, native print/export and real multi-device/iCloud/NAS behavior remain unverified. V2 candidate is for synthetic/staging review only; do not open its rich-edited records in V1 (older schema readers fail closed).
