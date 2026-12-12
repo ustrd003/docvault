@@ -1,5 +1,11 @@
 # Changelog
 
+## V2 local Release staging
+
+- Refined the Document Vault icon for Dock readability and regenerated all macOS sizes.
+- Staged a signed local Release candidate, isolated Release UAT launcher and explicit-source installer option; installed V1/production untouched.
+- Targeted Release import/edit/search/integrity/backup checks passed; fresh-search latency remains a manual acceptance item.
+
 ## V2 direct-PDF commentary
 
 - Add editable text above and below directly imported PDFs while retaining native PDF controls and immutable original files.

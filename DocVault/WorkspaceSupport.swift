@@ -116,9 +116,8 @@ struct InspectorSection<Content: View>: View {
 /// UI tests get their own preferences as well as their own library; normal settings stay untouched.
 @MainActor enum WorkspacePreferences {
     static var layoutSuffix: String {
-        #if DEBUG
+        // Release-candidate smoke checks need the same AppKit preference isolation.
         if let id = ProcessInfo.processInfo.environment["DOCVAULT_UI_TEST_LIBRARY"], UUID(uuidString: id) != nil { return ".UITest." + id }
-        #endif
         return ""
     }
     static let store: UserDefaults = {

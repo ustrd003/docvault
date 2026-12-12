@@ -1,5 +1,6 @@
 #!/bin/zsh
-# --install-only reuses the validated Release. --cleanup-backups archives verified legacy copies only.
+# --install-only reuses the V1 build; --install-from APP selects an explicitly approved bundle.
+# --cleanup-backups archives verified legacy copies only.
 set -euo pipefail
 repo_dir=${0:A:h:h}
 cd "$repo_dir"
@@ -93,10 +94,16 @@ if [[ ${1:-} == --cleanup-backups ]]; then
   exit 0
 fi
 build_dir="$repo_dir/.local/V1Release"
-if [[ ${1:-} != --install-only ]]; then
-  xcodebuild -project DocVault.xcodeproj -scheme DocVault -configuration Release -derivedDataPath "$build_dir" build
+if [[ ${1:-} == --install-from ]]; then
+  [[ $# == 2 ]] || { print -u2 'Usage: release-install.sh --install-from /absolute/path/DocVault.app'; exit 1; }
+  source_app=${2:A}
+  [[ "$source_app" != "$installed_app" ]] || { print -u2 'Source must be a separate verified build.'; exit 1; }
+else
+  if [[ ${1:-} != --install-only ]]; then
+    xcodebuild -project DocVault.xcodeproj -scheme DocVault -configuration Release -derivedDataPath "$build_dir" build
+  fi
+  source_app="$build_dir/Build/Products/Release/DocVault.app"
 fi
-source_app="$build_dir/Build/Products/Release/DocVault.app"
 verify_app "$source_app"
 check_not_running
 if [[ -d "$installed_app" ]] && /usr/bin/diff -qr "$source_app" "$installed_app" >/dev/null; then
