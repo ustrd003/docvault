@@ -18,30 +18,31 @@ struct NotebookHierarchySidebar: View {
     @ObservedObject var model: LibraryViewModel
     @Binding var destination: String
     @State private var collapsed: Set<UUID> = []
+    @State private var topLevelTargeted=false
     @State private var action: OrganizationEditorAction?
     @State private var deleting: NotebookCatalogEntry?
     private var preferenceKey: String { "workspace.collapsedNotebookGroups." + (model.libraryID?.uuidString ?? "pending") }
     var body: some View {
         Section {
             ForEach(model.notebookCatalog.children(of: nil)) { entry in node(entry) }
-            Label("Root · drop here", systemImage: "tray")
-                .font(.caption).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                .help("Drop a notebook or Notebook Group here to move it to the root.")
-                .dropDestination(for: String.self) { items, _ in drop(items, parent: nil) }
-            Button { action = .group(nil) } label: { Label("New Notebook Group…", systemImage: "folder.badge.plus") }
-                .buttonStyle(.plain).disabled(model.busy || !model.isOpen).accessibilityIdentifier("newNotebookGroup")
-            Button { action = .notebook(nil) } label: { Label("New Notebook…", systemImage: "plus") }
-                .buttonStyle(.plain).disabled(!model.isOpen || model.busy).accessibilityIdentifier("newNotebookSidebar")
         } header: {
             HStack {
-                Text("Notebook Groups").foregroundStyle(Color(nsColor: .labelColor))
+                Text("Notebooks").foregroundStyle(Color(nsColor: .labelColor))
                 Spacer()
+                Menu {
+                    Button("New Notebook…") { action = .notebook(nil) }
+                    Button("New Notebook Group…") { action = .group(nil) }
+                } label: { Image(systemName:"plus") }.menuStyle(.borderlessButton).fixedSize()
+                    .help("Create a notebook or Notebook Group").accessibilityLabel("New notebook or group").disabled(model.busy || !model.isOpen)
                 Menu {
                     Button(model.notebookCatalog.ordering == .alphabetical ? "✓ Alphabetical" : "Alphabetical") { Task { _ = await model.organizeNotebooks(.ordering(.alphabetical)) } }
                     Button(model.notebookCatalog.ordering == .manual ? "✓ Manual" : "Manual") { Task { _ = await model.organizeNotebooks(.ordering(.manual)) } }
                 } label: { Image(systemName: "arrow.up.arrow.down") }.menuStyle(.borderlessButton).fixedSize().help("Notebook Group and notebook ordering")
                     .disabled(model.busy)
-            }
+            }.padding(.vertical,5).contentShape(Rectangle())
+                .background(topLevelTargeted ? Color.accentColor.opacity(0.2) : Color.clear)
+                .help("Drop a notebook or Notebook Group on this heading to move it to the top level.")
+                .dropDestination(for:String.self) { items,_ in drop(items,parent:nil) } isTargeted: { topLevelTargeted=$0 }
         }
         .onAppear { restoreExpansion() }
         .onChange(of: model.libraryID) { restoreExpansion() }
@@ -93,16 +94,20 @@ struct NotebookHierarchySidebar: View {
         }
         Button("Rename…") { action = .rename(entry) }.disabled(model.busy)
         Button("Move…") { action = .move(entry) }.disabled(model.busy)
-        Button("Move to Root") { Task { _ = await model.organizeNotebooks(.move(entry.id, isGroup: entry.isGroup, parent: nil, before: nil)) } }.disabled(model.busy || entry.parentGroupID == nil)
+        Button("Move to Top Level") { Task { _ = await model.organizeNotebooks(.move(entry.id, isGroup: entry.isGroup, parent: nil, before: nil)) } }.disabled(model.busy || entry.parentGroupID == nil)
         Divider()
         Button("Move Up · Manual Order") { Task { _ = await model.organizeNotebooks(.reorder(entry.id, offset: -1)) } }.disabled(model.busy)
         Button("Move Down · Manual Order") { Task { _ = await model.organizeNotebooks(.reorder(entry.id, offset: 1)) } }.disabled(model.busy)
         if !entry.isGroup {
             Divider()
+            if model.documents.contains(where:{ ($0.approved ?? $0.reviewDraft ?? $0.suggested)?.notebookID == entry.id }) {
+                Text("Contains assigned documents, including Trash; move them before deleting.").font(.caption)
+            }
             Button("Delete Empty Notebook…",role:.destructive) { deleting=entry }.disabled(model.busy || model.documents.contains(where:{ ($0.approved ?? $0.reviewDraft ?? $0.suggested)?.notebookID == entry.id }))
         }
         if entry.isGroup {
             Divider()
+            if !model.notebookCatalog.children(of:entry.id).isEmpty { Text("Contains notebooks or groups; move them before deleting.").font(.caption) }
             Button("Delete Empty Group…", role: .destructive) { deleting = entry }
                 .disabled(model.busy || !model.notebookCatalog.children(of: entry.id).isEmpty)
         }
@@ -137,7 +142,7 @@ private struct OrganizationEditor: View {
             if moving == nil { TextField("Name", text: $name).textFieldStyle(.roundedBorder).focused($focused).accessibilityIdentifier("organizationName") }
             if !renaming {
                 Picker("Parent Notebook Group", selection: $parent) {
-                    Text("Root").tag(nil as UUID?)
+                    Text("Top Level").tag(nil as UUID?)
                     ForEach(model.notebookCatalog.groups.filter { group in
                         guard let moving, moving.isGroup else { return true }
                         return !model.notebookCatalog.path(to: group.id).contains { $0.id == moving.id }

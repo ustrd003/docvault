@@ -23,12 +23,17 @@ final class LibraryViewModel: ObservableObject {
     private var backupOperation = UUID()
     private var loadedRecordRevision: UUID?
     private var loadedDraftBase: ReviewDraftBaseline?
+    private var lastContentVersion:Int?
+    private var lastSyncProgress=Date.distantPast
+    private var lastSyncPhase=""
     private var refreshGeneration = UUID()
     private var draftSaveGeneration = UUID()
     @Published var libraryID: UUID?
     @Published private(set) var notebookLabels: [UUID: String] = [:]
     @Published private(set) var notebookCounts: [UUID: Int] = [:]
-    @Published var documents: [DocumentMetadata] = []
+    @Published var documents: [DocumentMetadata] = [] { didSet { documentsByID=Dictionary(uniqueKeysWithValues:documents.map { ($0.id,$0) }) } }
+    private var documentsByID:[UUID:DocumentMetadata]=[:]
+    func document(_ id:UUID) -> DocumentMetadata? { documentsByID[id] }
     @Published var libraryWarnings: [String] = []
     @Published var selectedID: UUID?
     @Published var draft = FilingMetadata(filename: "")
@@ -106,7 +111,7 @@ final class LibraryViewModel: ObservableObject {
     }
     var libraryLabel: String { demonstration ? LibraryStorageKind.demonstration.label : libraryKind.label }
     var isOpen: Bool { store != nil }
-    var selected: DocumentMetadata? { documents.first { $0.id == selectedID } }
+    var selected: DocumentMetadata? { selectedID.flatMap { documentsByID[$0] } }
     var isSaved: Bool { selected?.status == .approved || selected?.status == .trashed }
     var canReview: Bool { !tagRecoveryRequired && selected != nil && !isSaved && selected?.status != .cancelled && selected?.status != .processing && selectedID != processingID }
     var sanitizedFilename: String { FilenamePolicy.sanitize(draft.filename, fileExtension: selected?.sourceFormat ?? "pdf") }
@@ -116,6 +121,7 @@ final class LibraryViewModel: ObservableObject {
 
     func open() async {
         guard store == nil, !busy else { return }
+        lastContentVersion=nil
         busy = true
         defer { busy = false }
         do {
@@ -154,18 +160,24 @@ final class LibraryViewModel: ObservableObject {
         let generation = UUID(); refreshGeneration = generation
         let snapshot = try await store.snapshot()
         guard refreshGeneration == generation else { return }
-        trashRevisions=snapshot.trashRevisions; pendingPermanentDeletions=snapshot.pendingPermanentDeletions
-        tagCatalog = snapshot.tagCatalog; tagCounts = snapshot.tagCounts; tagRecoveryRequired = snapshot.tagRecoveryRequired
-        notebookCatalog = snapshot.notebookCatalog
-        groupCounts = snapshot.groupCounts
-        libraryKind = snapshot.kind; libraryID = snapshot.libraryID; documents = snapshot.documents; notebookCounts = snapshot.notebookCounts; libraryWarnings = snapshot.warnings; notebooks = snapshot.notebooks
-        notebookLabels = Dictionary(uniqueKeysWithValues: notebooks.map { ($0.id, $0.classificationName) })
-        storageMessage=snapshot.synchronization.message
-        do { try await store.checkpointLocalIndex() } catch { searchMessage="Local index unavailable; originals are retained. Rebuild from Library Tools." }
+        let changed=libraryID != snapshot.libraryID || lastContentVersion != snapshot.contentVersion
+        if trashRevisions != snapshot.trashRevisions { trashRevisions=snapshot.trashRevisions }
+        if pendingPermanentDeletions != snapshot.pendingPermanentDeletions { pendingPermanentDeletions=snapshot.pendingPermanentDeletions }
+        if tagRecoveryRequired != snapshot.tagRecoveryRequired { tagRecoveryRequired=snapshot.tagRecoveryRequired }
+        if libraryWarnings != snapshot.warnings { libraryWarnings=snapshot.warnings }
+        if storageMessage != snapshot.synchronization.message { storageMessage=snapshot.synchronization.message }
+        if changed {
+            tagCatalog=snapshot.tagCatalog; tagCounts=snapshot.tagCounts; notebookCatalog=snapshot.notebookCatalog
+            groupCounts=snapshot.groupCounts; libraryKind=snapshot.kind; libraryID=snapshot.libraryID
+            documents=snapshot.documents; notebookCounts=snapshot.notebookCounts; notebooks=snapshot.notebooks
+            notebookLabels=Dictionary(uniqueKeysWithValues:notebooks.map { ($0.id,$0.classificationName) })
+            lastContentVersion=snapshot.contentVersion
+        }
+        do { try await store.checkpointLocalIndex() } catch { searchMessage="Local index unavailable; originals are retained. Rebuild from the Tools menu." }
         guard refreshGeneration == generation else { return }
         await reconcileReviewEditor(snapshot.documents,generation:generation)
         guard refreshGeneration == generation else { return }
-        snapshotVersion += 1
+        if changed { snapshotVersion += 1 }
     }
     private func reconcileReviewEditor(_ latest:[DocumentMetadata],generation:UUID) async {
         guard let id = selectedID, loadedID == id, !savingDraft, let baseline = loadedDraftBase,
@@ -432,6 +444,12 @@ private struct UnavailableUITestProvider: LocalAIProvider {
 
 
 extension LibraryViewModel {
+    private func publishSynchronization(_ status:LibrarySynchronizationStatus) {
+        guard status.phase != lastSyncPhase || Date().timeIntervalSince(lastSyncProgress) >= 1 else { return }
+        lastSyncPhase=status.phase; lastSyncProgress=Date()
+        let message=status.message+(status.total > 0 ? " (\(status.processed)/\(status.total))" : "")
+        if storageMessage != message { storageMessage=message }
+    }
     private func startCaptureMonitoring() {
         guard captureTask == nil else { return }
         captureTask = Task { [weak self] in
@@ -439,7 +457,7 @@ extension LibraryViewModel {
                 guard let self else { return }
                 do {
                     if let store=self.store {
-                        _ = await store.reconcileIndexed(progress:{ [weak self] status in Task { @MainActor in if self?.store === store { self?.storageMessage=status.message+(status.total > 0 ? " (\(status.processed)/\(status.total))" : "") } } })
+                        _ = await store.reconcileIndexed(progress:{ [weak self] status in Task { @MainActor in if self?.store === store { self?.publishSynchronization(status) } } })
                         try await self.refresh()
                         if self.captureService == nil, try await store.snapshot().synchronization.writable {
                             self.captureService=try await FolderCaptureService.open(store:store,changed:{ [weak self] in Task { @MainActor in try? await self?.refresh() } })
@@ -448,7 +466,8 @@ extension LibraryViewModel {
                 } catch { self.storageMessage=error.localizedDescription }
                 if let service=self.captureService {
                     do { _ = try await service.scan() } catch { self.captureMessage=error.localizedDescription }
-                    self.captureSnapshot=await service.snapshot()
+                    let next=await service.snapshot()
+                    if self.captureSnapshot?.state.revision != next.state.revision || self.captureSnapshot?.statuses.mapValues(\.message) != next.statuses.mapValues(\.message) { self.captureSnapshot=next }
                 }
                 do { try await Task.sleep(for:.seconds(3)) } catch { return }
             }
@@ -554,7 +573,7 @@ extension LibraryViewModel {
         guard let store, !savingDraft, draft == selected?.editableFields || selected == nil else { storageMessage = "Save or preserve your review draft before reloading. It was not discarded."; return }
         storageMessage="Reloading synchronized changes in background; indexed notes and drafts are retained."
         do {
-            _ = await store.reconcileIndexed(adoptForWriting:true,progress:{ [weak self] status in Task { @MainActor in if self?.store === store { self?.storageMessage=status.message+(status.total > 0 ? " (\(status.processed)/\(status.total))" : "") } } })
+            _ = await store.reconcileIndexed(adoptForWriting:true,progress:{ [weak self] status in Task { @MainActor in if self?.store === store { self?.publishSynchronization(status) } } })
             try await refresh()
         }
         catch { storageMessage = error.localizedDescription }
@@ -640,7 +659,7 @@ extension LibraryViewModel {
 extension LibraryViewModel {
     func notebookMove(_ ids:Set<UUID>) -> NotebookDocumentMove? {
         guard let libraryID, !busy, !storageBusy else { return nil }
-        let selected = documents.filter { ids.contains($0.id) }
+        let selected = ids.compactMap { documentsByID[$0] }
         guard selected.count == ids.count, !selected.isEmpty, selected.allSatisfy({ $0.status == .approved }) else { return nil }
         return .init(libraryID:libraryID,items:selected.map { .init(id:$0.id,revision:$0.revision.id) })
     }
@@ -685,5 +704,16 @@ extension LibraryViewModel {
     func deleteEmptyNotebook(_ id:UUID) async {
         guard let store,!busy else { return }; busy=true; defer { busy=false }
         do { try await store.deleteEmptyNotebook(id); try await refresh() } catch { show(error) }
+    }
+}
+
+extension LibraryViewModel {
+    func rowPreview(_ record:DocumentMetadata) async -> DocumentPreview? {
+        guard let store, let libraryID else { return nil }
+        let key=DocumentPreviewSource.identity(libraryID:libraryID,root:store.root,record:record)
+        let directory=(await store.localDeviceStateURL() ?? store.root).appendingPathComponent("cache/previews")
+        if let cached=await DocumentPreviewCache.shared.cached(key:key,directory:directory) { return cached }
+        guard let source=try? await store.previewSource(record.id) else { return nil }
+        return await DocumentPreviewCache.shared.preview(source)
     }
 }

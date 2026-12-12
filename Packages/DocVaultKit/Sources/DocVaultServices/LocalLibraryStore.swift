@@ -15,6 +15,7 @@ public struct DuplicateMatch: Identifiable, Equatable, Sendable {
 }
 
 public struct LibrarySnapshot: Sendable {
+    public let contentVersion:Int
     public let kind: LibraryStorageKind
     public let documents: [DocumentMetadata]
     public let warnings: [String]
@@ -71,7 +72,8 @@ public actor LocalLibraryStore {
     private var trashCatalogChanged=false
     private var closed = false
     private var searchIndex: LocalSearchIndex?
-    private var records: [UUID: DocumentMetadata] = [:] { didSet { projection=nil } }
+    private var contentVersion=0
+    private var records: [UUID: DocumentMetadata] = [:] { didSet { projection=nil; contentVersion &+= 1 } }
     private var projection:([DocumentMetadata],[UUID:Int],[UUID:Int],[UUID:Int])?
     private var indexedMode=false, indexedReady=false, reconciliationRunning=false, initialRecovery=false
     private var recordStamps:[UUID:String]=[:]
@@ -82,8 +84,8 @@ public actor LocalLibraryStore {
     private var incompletePublishedRecords: Set<UUID> = []
     private var warnings: [String] = []
     private var notebooks: [NotebookChoice] = []
-    private var notebookCatalog = NotebookCatalog() { didSet { if oldValue != notebookCatalog { projection=nil } } }
-    private var tagCatalog = TagCatalog() { didSet { if oldValue != tagCatalog { projection=nil } } }
+    private var notebookCatalog = NotebookCatalog() { didSet { if oldValue != notebookCatalog { projection=nil; contentVersion &+= 1 } } }
+    private var tagCatalog = TagCatalog() { didSet { if oldValue != tagCatalog { projection=nil; contentVersion &+= 1 } } }
     private var tagRecoveryRequired = false
     private var verifiedMigrationArchives: Set<String> = []
     private var persistedCaptureRevision = 0
@@ -237,7 +239,7 @@ public actor LocalLibraryStore {
             projection=(documents,counts,tagCatalog.counts(documents),notebookCatalog.groupCounts(notebookCounts:counts))
         }
         let value=projection!
-        return .init(kind:storageKind,documents:value.0, warnings:warnings, notebooks:notebookCatalog.choices, libraryID:libraryID, notebookCatalog:notebookCatalog, tagCatalog:tagCatalog, tagRecoveryRequired:tagRecoveryRequired, trashRevisions:trashEntries.mapValues(\.revision.id), pendingPermanentDeletions:trashEntries.values.filter { $0.state == .purged && purgeNeedsRetry($0) }.count, notebookCatalogRevision:notebookCatalog.revision.id,notebookCounts:value.1,tagCounts:value.2,groupCounts:value.3,synchronization:synchronization)
+        return .init(contentVersion:contentVersion,kind:storageKind,documents:value.0, warnings:warnings, notebooks:notebookCatalog.choices, libraryID:libraryID, notebookCatalog:notebookCatalog, tagCatalog:tagCatalog, tagRecoveryRequired:tagRecoveryRequired, trashRevisions:trashEntries.mapValues(\.revision.id), pendingPermanentDeletions:trashEntries.values.filter { $0.state == .purged && purgeNeedsRetry($0) }.count, notebookCatalogRevision:notebookCatalog.revision.id,notebookCounts:value.1,tagCounts:value.2,groupCounts:value.3,synchronization:synchronization)
     }
     private func loadNotebookCatalog() throws {
         let url = try safeURL("notebooks.json")
@@ -2342,7 +2344,7 @@ public extension LocalLibraryStore {
                 for (offset,item) in items.enumerated() {
                     if closed || Task.isCancelled { throw CancellationError() }
                     let (directory,name)=item, id=UUID(uuidString:name)!
-                    if trashEntry(id)?.state == .purged { records[id]=nil; recordStamps[id]=nil; continue }
+                    if trashEntry(id)?.state == .purged { if records[id] != nil { records[id]=nil }; recordStamps[id]=nil; continue }
                     if directory == "staging", records[id]?.status == .approved { continue }
                     seen.insert(id)
                     let prefix="\(directory)/\(name)"
@@ -2477,5 +2479,24 @@ private extension LocalLibraryStore {
     func pendingSearchRecords() throws -> Int {
         try openLocalIndex()
         return records.values.filter { $0.status != .trashed && (searchRetryAfter[$0.id] ?? .distantPast) <= Date() && searchIndex?.revisions[$0.id.uuidString] != "package1-v1:"+$0.revision.id.uuidString+notebookCatalog.revision.id.uuidString }.count
+    }
+}
+
+
+public extension LocalLibraryStore {
+    /// Only a visible row calls this; inspect one representative asset, never all attachments.
+    func previewSource(_ id:UUID) throws -> DocumentPreviewSource {
+        let record=try document(id), fields=record.approved ?? record.editableFields
+        let cache=(localStateRoot ?? root).appendingPathComponent("cache/previews")
+        var excerpt=fields.summary?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+        if excerpt.isEmpty, record.note != nil || record.migration != nil { excerpt=(try? noteContent(id).text) ?? "" }
+        excerpt=String(excerpt.split(whereSeparator: { $0.isWhitespace }).joined(separator:" ").prefix(320))
+        var url:URL?, mime:String?
+        if let resources=record.migration?.resources, let index=resources.firstIndex(where:{ resource in
+            guard let file=resource.file, file.bytes <= 25_000_000 else { return false }
+            return resource.mime == "application/pdf" || ["image/png","image/jpeg","image/tiff","image/gif","image/bmp","image/heic","image/heif","image/webp"].contains(resource.mime.lowercased())
+        }) { url=try? attachmentURL(id,index:index); mime=resources[index].mime }
+        else if record.sourceFormat == "pdf", record.migration == nil, record.fileSize <= 50_000_000 { url=try? documentURL(id); mime="application/pdf" }
+        return .init(key:DocumentPreviewSource.identity(libraryID:libraryID,root:root,record:record),excerpt:excerpt,url:url,mime:mime,cacheDirectory:cache)
     }
 }

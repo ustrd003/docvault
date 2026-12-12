@@ -7,7 +7,7 @@ struct LibraryView: View {
     @ObservedObject var model: LibraryViewModel
     @Environment(\.openWindow) private var openWindow
     @Environment(\.locale) private var locale
-    @AppStorage("workspace.listDisplay", store: WorkspacePreferences.store) private var listDisplay = "detailed"
+    @AppStorage("workspace.listDisplay", store: WorkspacePreferences.store) private var listDisplay = "cards"
     @AppStorage("workspace.hidePDFExtension", store: WorkspacePreferences.store) private var hideExtension = false
     @State private var destination = "all"
     @State private var notebookAction: NotebookAction?
@@ -16,6 +16,7 @@ struct LibraryView: View {
     @State private var selectedDocuments: Set<UUID> = []
     @State private var managingTags = false
     @State private var visibility: NavigationSplitViewVisibility = .all
+    @AppStorage("workspace.panes",store:WorkspacePreferences.store) private var panes="all"
     @State private var query = ""
     @State private var records: [DocumentMetadata] = []
     @State private var displayedDestination = "all"
@@ -76,10 +77,6 @@ struct LibraryView: View {
                 TagSidebar(model: model, selected: $selectedTags, match: $tagMatch, manage: { managingTags = true })
             }
             .listStyle(.sidebar).navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
-            .safeAreaInset(edge: .bottom) {
-                if !model.libraryKind.isProduction { Label(model.libraryLabel, systemImage: "externaldrive")
-                    .font(.caption).foregroundStyle(.primary).padding(12).frame(maxWidth: .infinity, alignment: .leading) }
-            }
         } content: {
             VStack(spacing: 0) {
                 HStack {
@@ -89,7 +86,7 @@ struct LibraryView: View {
                         Button("Empty Trash…",role:.destructive) { requestTrash(.deletePermanently,ids:[],empty:true) }.disabled(model.busy || (!model.documents.contains(where:{ $0.status == .trashed }) && model.pendingPermanentDeletions == 0))
                     }
                     Menu {
-                        Picker("List display", selection: $listDisplay) { Text("Detailed").tag("detailed"); Text("Compact").tag("compact") }
+                        Picker("List display", selection: $listDisplay) { Text("Preview Cards").tag("cards"); Text("Compact").tag("compact") }
                         Toggle("Hide PDF extensions", isOn: $hideExtension)
                     } label: { Image(systemName: "list.bullet") }
                         .menuStyle(.borderlessButton).fixedSize().help("Document list display options").accessibilityLabel("List display options").accessibilityIdentifier("listDisplayMenu")
@@ -109,8 +106,7 @@ struct LibraryView: View {
                 }.padding(.horizontal, 12)
                 List(selection: $selectedDocuments) {
                     ForEach(records) { record in
-                        DocumentRow(record: record, notebook: model.notebooks.first { $0.id == fields(record).notebookID }.map { model.notebookLabel($0) } ?? (fields(record).notebookID == nil ? nil : "Unresolved notebook"),
-                                    processing: model.processingID == record.id, model: model).tag(record.id)
+                        DocumentRow(record:record,processing:model.processingID == record.id,model:model,previewVersion:0).tag(record.id)
                             .contextMenu { documentContextMenu(record) }
 
                     }
@@ -119,17 +115,19 @@ struct LibraryView: View {
                 if let message = model.searchMessage { Text(message).font(.caption).padding(8) }
                 Text("\(records.count) documents").font(.caption).foregroundStyle(.primary).padding(8)
             }.navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 420)
+                .background(DocumentPaneCollapse(hidden:panes == "note"))
         } detail: {
             VStack(spacing: 0) {
-                if model.libraryKind.isProduction, let status = model.storageMessage { Text(status).font(.caption).textSelection(.enabled).padding(8) }
+                if model.libraryKind.isProduction, let status = model.storageMessage { Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled).padding(8) }
                 if let error = model.errorMessage { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.callout).padding(10).textSelection(.enabled) }
                 if !model.libraryWarnings.isEmpty {
                     DisclosureGroup("Library warnings (\(model.libraryWarnings.count))") { ScrollView { ForEach(Array(model.libraryWarnings.enumerated()), id: \.offset) { _, warning in Text(warning).font(.caption).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true) } }.frame(maxHeight:100) }.frame(maxWidth:480,alignment:.leading).padding(10)
                 }
                 if model.busy { processingBanner }
                 if let record = model.selected {
+                    noteHeading(record)
                     Group {
-                        if record.migration != nil || record.note != nil { NoteDocumentWorkspace(record:record,model:model) }
+                        if record.migration != nil || record.note != nil { NoteDocumentWorkspace(record:record,model:model).equatable() }
                         else { PDFWorkspace(url: model.previewURL, suggestedRotations: Dictionary(uniqueKeysWithValues: (model.extraction?.pages ?? []).compactMap { page in page.suggestedPreviewRotation.map { (page.number,$0) } })) }
                     }.frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity)
                         .inspector(isPresented: Binding(get: { inspectorVisible && workspaceWidth >= 1120 }, set: { if workspaceWidth >= 1120 { inspectorVisible = $0 } })) {
@@ -144,12 +142,16 @@ struct LibraryView: View {
     }
     private var configuredWorkspace: some View {
         workspace
+        .navigationSplitViewStyle(.balanced)
+        .toolbar(removing:.sidebarToggle)
+        .focusedSceneValue(\.noteActions,noteActions(model.selected.map(moveSelection) ?? selectedDocuments))
+        .focusedSceneValue(\.libraryActions,libraryActions)
         .focusedSceneValue(\.trashDocumentAction, moveToTrashCommand)
-        .focusedSceneValue(\.newNote, { newNote = true })
+        .focusedSceneValue(\.newNote, model.isOpen && !model.busy ? { newNote = true } : nil)
         .focusedSceneValue(\.phoneCapture, { phoneCapture = true })
         .focusedSceneValue(\.nativeScan, { nativeScanning = true })
         .focusedSceneValue(\.preparePDF, { preparingPDF = true })
-        .focusedSceneValue(\.newNotebook, { notebookAction = .create(assign: false) })
+        .focusedSceneValue(\.newNotebook, model.isOpen && !model.busy ? { notebookAction = .create(assign: false) } : nil)
         .focusedSceneValue(\.toggleMetadataInspector, { toggleInspector() })
         .navigationTitle("DocVault")
         .navigationSubtitle(model.libraryKind.isProduction ? "" : model.libraryLabel)
@@ -191,24 +193,19 @@ struct LibraryView: View {
                     .help("Show or hide metadata inspector (⌥⌘I)")
                     .accessibilityLabel("Metadata Inspector").accessibilityIdentifier("toggleInspector").disabled(model.selected == nil)
             }
-            ToolbarItem(placement: .secondaryAction) {
-                Menu {
-                    Button("New Note…") { newNote = true }.disabled(!model.isOpen)
-                    Button("Rebuild Search Index") { Task { await model.rebuildSearch() } }.disabled(!model.isOpen || model.busy)
-                    Button("iPhone / iPad Capture…") { phoneCapture = true }.disabled(!model.isOpen)
-                    Button("Scan from Scanner…") { nativeScanning = true }.disabled(!model.isOpen)
-                    Button("Prepare / Merge PDFs…") { preparingPDF = true }.disabled(model.busy || !model.isOpen || model.selected?.migration != nil)
-                    Button("New Notebook…") { notebookAction = .create(assign: false) }.disabled(model.busy || !model.isOpen)
-                    Button("PDF Diagnostic…") { openWindow(id: "diagnostics") }
-                    Button("Cleanup Preview…") { Task { await model.previewCleanup(); showingCleanup = true } }.disabled(model.busy)
-                    Button("Show Library in Finder") { model.revealLibrary() }.disabled(!model.isOpen)
-                } label: { Label("Library Tools", systemImage: "ellipsis.circle") }.help("Library tools and diagnostics")
+            ToolbarItem(placement:.navigation) {
+                Button { setPanes(panes == "all" ? "notes" : "all") } label: { Label("Navigation",systemImage:"sidebar.left") }
+                    .help("Show or hide navigation sidebar")
+            }
+            ToolbarItem(placement:.navigation) {
+                Button { setPanes(panes == "note" ? "all" : "note") } label: { Label("Expand Note",systemImage:panes == "note" ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") }
+                    .help("Expand the note or restore workspace panes")
             }
         }
     }
     var body: some View {
         configuredWorkspace
-        .task { await model.open() }
+        .task { setPanes(panes); if listDisplay == "detailed" { listDisplay="cards" }; await model.open() }
         .onChange(of: model.draft) { model.draftChanged() }
         .onChange(of: model.libraryID) { restoreDestination() }
         .onChange(of:model.notebookNavigationVersion) { if let id=model.requestedNotebook { destination=id.uuidString } }
@@ -300,18 +297,89 @@ struct LibraryView: View {
         guard !model.busy, !selectedDocuments.isEmpty, destination != "trash" else { return nil }
         return { requestTrash(.moveToTrash,ids:selectedDocuments) }
     }
-    @ViewBuilder private func documentContextMenu(_ record:DocumentMetadata) -> some View {
-                                if record.status == .trashed {
-                                    Button("Restore…") { requestTrash(.restore,ids:moveSelection(record)) }
-                                    Button("Delete Permanently…",role:.destructive) { requestTrash(.deletePermanently,ids:moveSelection(record)) }
-                                } else {
-                                Menu("Move to Notebook") {
-                                    Button("No Notebook") { moveDocumentsFromRow(record,to:nil) }
-                                    ForEach(model.notebooks) { notebook in Button(model.notebookLabel(notebook)) { moveDocumentsFromRow(record,to:notebook.id) } }
-                                }.disabled(model.notebookMove(moveSelection(record)) == nil)
-                                Divider()
-                                Button("Move to Trash…",role:.destructive) { requestTrash(.moveToTrash,ids:moveSelection(record)) }.disabled(model.busy || record.status == .processing)
-                                }
+    private func documentContextMenu(_ record:DocumentMetadata) -> some View { NoteActionMenu(actions:noteActions(moveSelection(record))) }
+    private func setPanes(_ value:String) {
+        panes=value
+        visibility=value == "all" ? .all : .doubleColumn
+    }
+    private var libraryActions:[String:()->Void] {
+        var result:[String:()->Void]=[
+            "PDF Diagnostic…":{ openWindow(id:"diagnostics") },
+            "Inspect ENEX Files…":{ openWindow(id:"enex-inspection") },
+            "Toggle Navigation Sidebar":{ setPanes(panes == "all" ? "notes" : "all") },
+            "Expand / Restore Note":{ setPanes(panes == "note" ? "all" : "note") }
+        ]
+        if model.isOpen {
+            result["Show Library in Finder"]={ model.revealLibrary() }
+            result["iPhone / iPad Capture…"]={ phoneCapture=true }
+            result["Scan from Scanner…"]={ nativeScanning=true }
+            if !model.busy {
+                result["Import PDF…"]={ pickingPDF=true }
+                result["Import from Evernote…"]={ openWindow(id:"evernote-migration") }
+                result["Rebuild Search Index"]={ Task { await model.rebuildSearch() } }
+                result["Cleanup Preview…"]={ Task { await model.previewCleanup(); showingCleanup=true } }
+                if model.selected?.migration == nil { result["Prepare / Merge PDFs…"]={ preparingPDF=true } }
+            }
+        }
+        return result
+    }
+    private func noteActions(_ ids:Set<UUID>) -> NoteActions {
+        var actions=NoteActions(notebooks:model.notebooks)
+        let selection=ids.compactMap { model.document($0) }
+        if model.isOpen && !model.busy { actions.commands[.newNote]={ newNote=true } }
+        guard !selection.isEmpty else { return actions }
+        actions.inTrash=selection.allSatisfy { $0.status == .trashed }
+        if !model.busy && !selection.contains(where:{ $0.status == .processing }) {
+            if actions.inTrash {
+                actions.commands[.restore]={ requestTrash(.restore,ids:ids) }
+                actions.commands[.permanent]={ requestTrash(.deletePermanently,ids:ids) }
+            } else if selection.allSatisfy({ $0.status != .trashed }) {
+                actions.commands[.trash]={ requestTrash(.moveToTrash,ids:ids) }
+                actions.commands[.tags]={ selectedDocuments=ids; managingTags=true }
+            }
+            if let request=model.notebookMove(ids) { actions.move={ notebook in Task { await model.moveDocuments(request,to:notebook) } } }
+        }
+        if selection.count == 1,let record=selection.first,record.id == model.selectedID {
+            actions.commands[.info]={ toggleInspector() }
+            if !model.busy, record.status != .approved,record.status != .cancelled,record.status != .trashed,record.migration == nil,record.sourceFormat == "pdf" {
+                actions.commands[.analyze]={ analyze() }
+            }
+            // Reuse the verified native PDF URL. Other export formats await the unified viewer.
+            if record.sourceFormat == "pdf",record.migration == nil,let url=model.previewURL {
+                actions.commands[.export]={ exportPDF(url) }
+                actions.commands[.pdf]={ exportPDF(url) }
+                actions.commands[.printNote]={
+                    guard let document=PDFDocument(url:url),let operation=document.printOperation(for:NSPrintInfo.shared,scalingMode:.pageScaleDownToFit,autoRotate:true) else { return }
+                    operation.run()
+                }
+            }
+        }
+        return actions
+    }
+    private func exportPDF(_ url:URL) {
+        let panel=NSSavePanel(); panel.allowedContentTypes=[.pdf]; panel.nameFieldStringValue=url.lastPathComponent
+        guard panel.runModal() == .OK,let target=panel.url else { return }
+        do { try Data(contentsOf:url).write(to:target,options:.atomic) } catch { model.errorMessage="The PDF copy could not be exported. The library original is unchanged." }
+    }
+    private func noteHeading(_ record:DocumentMetadata) -> some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack(spacing:5) {
+                Button("All Notes") { destination="all" }.buttonStyle(.plain)
+                if let notebook=model.notebooks.first(where:{ $0.id == fields(record).notebookID }) {
+                    ForEach(model.notebookCatalog.path(to:model.notebookCatalog.notebooks.first(where:{ $0.id == notebook.id })?.parentGroupID)) { group in
+                        Image(systemName:"chevron.right").font(.caption2)
+                        Button(group.name) { destination="group:"+group.id.uuidString }.buttonStyle(.plain)
+                    }
+                    Image(systemName:"chevron.right").font(.caption2)
+                    Button(notebook.name) { destination=notebook.id.uuidString }.buttonStyle(.plain)
+                }
+                Spacer(minLength:8)
+                Menu { NoteActionMenu(actions:noteActions(moveSelection(record))) } label: { Image(systemName:"ellipsis.circle") }
+                    .menuStyle(.borderlessButton).fixedSize().help("Actions for the selected note").accessibilityLabel("Note actions")
+            }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text("Edited "+record.contentModifiedAt.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)
+            Text(record.displayTitle).font(.title.bold()).textSelection(.enabled).lineLimit(3)
+        }.padding(.horizontal,20).padding(.vertical,12).frame(maxWidth:.infinity,alignment:.leading)
     }
     private var trashActionTitle:String {
         switch trashAction { case .moveToTrash:"Move to Trash"; case .restore:"Restore"; case .deletePermanently:"Delete Permanently" }
@@ -338,8 +406,8 @@ struct LibraryView: View {
     }
     private var processingBanner: some View {
         HStack(spacing: 10) {
-            ProgressView().controlSize(.small)
             VStack(alignment: .leading, spacing: 3) {
+                OperationProgressView(stage:model.cancellationRequested ? "Cancelling safely…" : "Processing on this Mac")
                 if model.cancellationRequested { Text("Cancelling… completed work is being retained.") }
                 else if let progress = model.analysisProgress {
                     Text(progress.isRefiningFilename ? "Refining descriptive filename…" : progress.plannedChunks == 0 ? "Preparing bounded analysis…" : "\(progress.mode.label) · \(progress.completedChunks)/\(progress.plannedChunks) chunks · \(progress.analyzedPages)/\(progress.totalPages) pages")
@@ -361,7 +429,7 @@ struct LibraryView: View {
             }.padding(16)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 16) {
                     if model.isSaved { savedPrimary(record.approved ?? record.editableFields) }
                     else { primaryReview.disabled(!model.canReview).id(record.id) }
                     if model.savingDraft { Text("Saving draft…").font(.caption) }

@@ -35,9 +35,10 @@ struct NoteEditorWorkspace: View {
         .confirmationDialog("Discard unsaved note changes?",isPresented:$discard) { Button("Discard Changes",role:.destructive) { dismiss() }; Button("Keep Editing",role:.cancel) {} }
     }
 }
-struct NoteDocumentWorkspace: View {
+struct NoteDocumentWorkspace: View, Equatable {
+    nonisolated static func == (lhs:Self,rhs:Self) -> Bool { lhs.record == rhs.record && lhs.model === rhs.model }
     let record: DocumentMetadata
-    @ObservedObject var model: LibraryViewModel
+    let model: LibraryViewModel
     @State private var content: SafeNoteContent?
     @State private var rich: RichNotePreview?
     @State private var mode = "plain"
@@ -50,7 +51,7 @@ struct NoteDocumentWorkspace: View {
     @State private var attachmentError = ""
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
-            HStack { Text(record.displayTitle).font(.title2.bold()).textSelection(.enabled); Spacer(); Button("Edit Note…") { editing = true }.disabled(content == nil || (record.status == .cancelled || record.status == .trashed)) }
+            HStack { Spacer(); Button("Edit Note…") { editing = true }.disabled(content == nil || (record.status == .cancelled || record.status == .trashed)) }
             if record.migration != nil {
                 Picker("Note view",selection:$mode) {
                     Text("Original Formatting").tag("rich")
@@ -140,11 +141,14 @@ struct NoteDocumentWorkspace: View {
 }
 private struct SafeNoteTextView: NSViewRepresentable {
     let content: SafeNoteContent
+    final class Coordinator { var runs:[NoteTextRun]? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context:Context) -> NSScrollView {
         let view = NSTextView.scrollableTextView(); if let text = view.documentView as? NSTextView { text.isEditable = false; text.isSelectable = true; text.isAutomaticLinkDetectionEnabled = false; text.textContainerInset = NSSize(width:12,height:12) }; return view
     }
     func updateNSView(_ view:NSScrollView,context:Context) {
-        guard let text = view.documentView as? NSTextView else { return }
+        guard context.coordinator.runs != content.runs, let text = view.documentView as? NSTextView else { return }
+        context.coordinator.runs=content.runs
         let result = NSMutableAttributedString(string:"")
         for run in content.runs {
             var font = NSFont.systemFont(ofSize:14)

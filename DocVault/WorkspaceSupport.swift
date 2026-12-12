@@ -1,80 +1,86 @@
 import SwiftUI
 import PDFKit
 import DocVaultCore
+import DocVaultServices
 
 struct DocumentRow: View {
-    let record: DocumentMetadata
-    let notebook: String?
-    let processing: Bool
-    @ObservedObject var model: LibraryViewModel
-    @State private var thumbnail: NSImage?
+    let record:DocumentMetadata
+    let processing:Bool
+    let model:LibraryViewModel
+    let previewVersion:Int
+    @State private var thumbnail:NSImage?
+    @State private var excerpt=""
     @Environment(\.locale) private var locale
-    @AppStorage("workspace.listDisplay", store: WorkspacePreferences.store) private var display = "detailed"
-    @AppStorage("workspace.hidePDFExtension", store: WorkspacePreferences.store) private var hideExtension = false
-    private var fields: FilingMetadata { record.approved ?? record.editableFields }
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Group {
-                if let thumbnail { Image(nsImage: thumbnail).resizable().scaledToFit() }
-                else { Image(systemName: "doc.richtext").font(.title).foregroundStyle(.tertiary) }
-            }.frame(width: display == "compact" ? 24 : 42, height: display == "compact" ? 32 : 56).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: display == "compact" ? 3 : 5) {
-                Text(record.migration != nil ? record.displayTitle : WorkspacePresentation.filename(fields.filename, hidePDFExtension: hideExtension)).font(.system(.body, weight: .medium))
-                    .lineLimit(display == "compact" ? 2 : 3).help(fields.filename)
-                if record.migration == nil, display != "compact", let title = WorkspacePresentation.secondaryTitle(fields.title, filename: fields.filename) {
-                    Text(title).font(.caption).lineLimit(1)
+    @AppStorage("workspace.listDisplay",store:WorkspacePreferences.store) private var display="cards"
+    @AppStorage("workspace.hidePDFExtension",store:WorkspacePreferences.store) private var hideExtension=false
+    private var compact:Bool { display == "compact" }
+    var body:some View {
+        HStack(alignment:.top,spacing:12) {
+            VStack(alignment:.leading,spacing:6) {
+                Text(hideExtension && record.displayTitle.lowercased().hasSuffix(".pdf") ? String(record.displayTitle.dropLast(4)) : record.displayTitle).font(.system(compact ? .body : .headline,weight:.semibold)).lineLimit(compact ? 2 : 3)
+                if !compact, !excerpt.isEmpty { Text(excerpt).font(.callout).foregroundStyle(.secondary).lineLimit(3) }
+                Text(record.contentModifiedAt.formatted(.dateTime.month(.abbreviated).day().year().locale(locale))).font(.caption).foregroundStyle(.secondary)
+                if processing || record.status != .approved {
+                    Label(processing ? "Processing…" : record.status.label,systemImage:processing ? "hourglass" : "circle.dotted").font(.caption)
                 }
-                if let date = WorkspacePresentation.date(for: fields, locale: locale) { Text(date).font(.caption) }
-                if display != "compact", let notebook { Label(notebook, systemImage: "book.closed").font(.caption).lineLimit(1) }
-                if processing || (display != "compact" && record.status != .approved) {
-                    Label(processing ? "Processing…" : record.status.label, systemImage: processing ? "hourglass" : "circle.dotted")
-                        .font(.caption)
-                }
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            if let thumbnail {
+                Image(nsImage:thumbnail).resizable().scaledToFit().frame(width:compact ? 28 : 76,height:compact ? 32 : 90).accessibilityHidden(true)
+            } else if !compact, record.sourceFormat == "pdf" || record.migration?.resources.isEmpty == false {
+                Image(systemName:"doc.richtext").font(.title2).foregroundStyle(.secondary).frame(width:44,height:60).accessibilityHidden(true)
             }
-        }.padding(.vertical, display == "compact" ? 3 : 8)
-
-        .task(id: "\(record.id)-\(record.storedFilePath)") {
-            guard record.sourceFormat == "pdf", record.migration == nil, thumbnail == nil, !Task.isCancelled else { return }
-            if let cached = await PDFThumbnailCache.shared.cached(key: record.sha256) { thumbnail = NSImage(data: cached); return }
-            guard let url = await model.thumbnailURL(record.id) else { return }
-            let data = await PDFThumbnailCache.shared.image(url: url, key: record.sha256)
+        }.padding(.vertical,compact ? 4 : 10).frame(maxWidth:.infinity,alignment:.leading)
+        .accessibilityElement(children:.combine)
+        .task(id:"\(record.id)-\(record.revision.id)-\(previewVersion)") {
             guard !Task.isCancelled else { return }
-            thumbnail = data.flatMap(NSImage.init(data:))
-        }
-    }
-}
-
-/// Serial rendering keeps concurrent PDF work bounded. Only visible List rows request a first page.
-/// Cache is disposable and bounded; URLs are obtained through the store's integrity checks.
-actor PDFThumbnailCache {
-    static let shared = PDFThumbnailCache()
-    private let cache = NSCache<NSString, NSData>()
-    init() { cache.totalCostLimit = 12 * 1024 * 1024; cache.countLimit = 200 }
-    func cached(key: String) -> Data? { cache.object(forKey: key as NSString).map { $0 as Data } }
-    func image(url: URL, key: String) -> Data? {
-        if let data = cache.object(forKey: key as NSString) { return data as Data }
-        guard !Task.isCancelled else { return nil }
-        return autoreleasepool {
-            guard let page = PDFDocument(url: url)?.page(at: 0),
-                  let data = page.thumbnail(of: NSSize(width: 96, height: 128), for: .cropBox).tiffRepresentation else { return nil }
-            cache.setObject(data as NSData, forKey: key as NSString, cost: data.count)
-            return data
+            let value=await model.rowPreview(record)
+            guard !Task.isCancelled else { return }
+            excerpt=value?.excerpt ?? ""
+            thumbnail=value?.image.flatMap(NSImage.init(data:))
         }
     }
 }
 
 /// SwiftUI split views use NSSplitView on macOS. Let AppKit restore user divider positions.
 struct SplitPersistence: NSViewRepresentable {
-    let name: String
-    func makeNSView(context: Context) -> NSView { NSView() }
-    func updateNSView(_ view: NSView, context: Context) {
-        let name = name + WorkspacePreferences.layoutSuffix
+    let name:String
+    func makeNSView(context:Context) -> NSView { NSView() }
+    func updateNSView(_ view:NSView,context:Context) {
+        let name=name+WorkspacePreferences.layoutSuffix
         DispatchQueue.main.async {
-            var ancestor: NSView? = view.superview
-            while let node = ancestor {
-                if let split = node as? NSSplitView { if split.autosaveName != name { split.autosaveName = name }; return }
-                if let split = node.subviews.first(where: { $0 is NSSplitView }) as? NSSplitView { if split.autosaveName != name { split.autosaveName = name }; return }
-                ancestor = node.superview
+            var ancestor:NSView?=view.superview
+            while let node=ancestor {
+                if let split=node as? NSSplitView { if split.autosaveName != name { split.autosaveName=name }; return }
+                if let split=node.subviews.first(where:{ $0 is NSSplitView }) as? NSSplitView { if split.autosaveName != name { split.autosaveName=name }; return }
+                ancestor=node.superview
+            }
+        }
+    }
+}
+
+/// The macOS middle column ignores SwiftUI detail-only visibility. Keep its
+/// native view alive (and its selection) while collapsing the containing split pane.
+struct DocumentPaneCollapse:NSViewRepresentable {
+    let hidden:Bool
+    final class Coordinator { var width:CGFloat=280 }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context:Context) -> NSView { NSView() }
+    func updateNSView(_ view:NSView,context:Context) {
+        let coordinator=context.coordinator
+        DispatchQueue.main.async {
+            var child=view
+            while let parent=child.superview {
+                if let split=parent as? NSSplitView,split.isVertical {
+                    guard child.isHidden != hidden else { return }
+                    if hidden { coordinator.width=child.frame.width }
+                    child.isHidden=hidden
+                    split.adjustSubviews()
+                    if !hidden,let index=split.subviews.firstIndex(of:child),index < split.subviews.count-1 {
+                        split.setPosition(child.frame.minX+coordinator.width,ofDividerAt:index)
+                    }
+                    return
+                }
+                child=parent
             }
         }
     }
@@ -265,5 +271,73 @@ extension FocusedValues {
     var trashDocumentAction: (@MainActor ()->Void)? {
         get { self[TrashDocumentActionKey.self] }
         set { self[TrashDocumentActionKey.self]=newValue }
+    }
+}
+
+// One action set drives the native Note menu, row menu and note toolbar.
+enum NoteCommand:String,CaseIterable {
+    case newNote="New Note…",tab="Open in New Tab",window="Open in New Window",share="Share…",rename="Rename…",copy="Copy to…",duplicate="Duplicate",tags="Edit Tags…",shortcut="Add to Shortcuts",pin="Pin to Notebook",template="Save as Template…",link="Copy Note Link",ask="Ask AI…",analyze="Analyze Document",ocr="Make Searchable (OCR)",info="Note Info",export="Export…",pdf="Export as PDF…",printNote="Print…",trash="Move to Trash…",restore="Restore…",permanent="Delete Permanently…"
+}
+struct NoteActions {
+    var commands:[NoteCommand:()->Void]=[:]
+    var notebooks:[NotebookChoice]=[]
+    var move:((UUID?)->Void)?
+    var inTrash=false
+}
+private struct NoteActionsKey:FocusedValueKey { typealias Value=NoteActions }
+private struct LibraryActionsKey:FocusedValueKey { typealias Value=[String:()->Void] }
+extension FocusedValues {
+    var noteActions:NoteActions? { get { self[NoteActionsKey.self] } set { self[NoteActionsKey.self]=newValue } }
+    var libraryActions:[String:()->Void]? { get { self[LibraryActionsKey.self] } set { self[LibraryActionsKey.self]=newValue } }
+}
+struct NoteActionMenu:View {
+    let actions:NoteActions
+    @ViewBuilder private func item(_ command:NoteCommand) -> some View {
+        Button(command.rawValue,role:command == .trash || command == .permanent ? .destructive : nil) { actions.commands[command]?() }
+            .disabled(actions.commands[command] == nil)
+            .help(actions.commands[command] == nil ? "Not available for this selection or deferred to a later package." : command.rawValue)
+    }
+    var body:some View {
+        item(.newNote)
+        item(.tab); item(.window); item(.share)
+        Divider()
+        item(.rename)
+        Menu("Move to") {
+            Button("No Notebook") { actions.move?(nil) }
+            ForEach(actions.notebooks) { notebook in Button(notebook.classificationName) { actions.move?(notebook.id) } }
+        }.disabled(actions.move == nil)
+        item(.copy); item(.duplicate); item(.tags)
+        Divider()
+        item(.shortcut); item(.pin); item(.template); item(.link)
+        Divider()
+        item(.ask); item(.analyze); item(.ocr); item(.info)
+        Divider()
+        item(.export); item(.pdf); item(.printNote)
+        Divider()
+        if actions.inTrash { item(.restore); item(.permanent) }
+        else { item(.trash) }
+    }
+}
+
+/// Active operations never announce overall completion before their final verification.
+struct OperationProgressView:View {
+    let stage:String
+    var completed:Int?=nil
+    var total:Int?=nil
+    var started:Date?=nil
+    var cancel:(()->Void)?=nil
+    var body:some View {
+        HStack(spacing:12) {
+            VStack(alignment:.leading,spacing:5) {
+                Text(stage).font(.callout)
+                if let completed,let total,total > 0 {
+                    ProgressView(value:min(0.99,max(0,Double(completed)/Double(total))))
+                    Text("\(completed) of \(total)").font(.caption).monospacedDigit()
+                } else { ProgressView().controlSize(.small) }
+                if let started { TimelineView(.periodic(from:started,by:1)) { context in Text("Elapsed \(Int(max(0,context.date.timeIntervalSince(started)))) s").font(.caption).monospacedDigit() } }
+            }
+            Spacer(minLength:8)
+            if let cancel { Button("Cancel",action:cancel) }
+        }.accessibilityElement(children:.contain)
     }
 }

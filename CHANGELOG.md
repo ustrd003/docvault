@@ -1,5 +1,11 @@
 # Changelog
 
+## V2 Package 3 — Workspace Redesign
+
+- Approved lighter icon; notebook plus/top-level organization, lazy cached preview cards, breadcrumbs, pane controls, native menus and context-sensitive note actions.
+- Avoid republishing unchanged library snapshots and rebuilding unchanged note text; throttle synchronization progress and retain PDF documents during thumbnail rendering.
+- Existing viewers, import copies, metadata, originals and installed V1 preserved. Future context actions remain disabled; Package 4 not begun.
+
 ## V2 Package 2 — Simplified Library and Import
 
 - Present one active DocVault library with location/sync/backup controls and Keep Downloaded guidance, preserving existing storage markers, sharing and identity. Replace the visible ENEX wizard with file/notebook/Import and a concise completion summary.

@@ -172,9 +172,7 @@ struct ENEXMigrationWizard:View {
             }
             if model.busy {
                 VStack(alignment:.leading,spacing:8) {
-                    Text(model.update.stage).font(.headline)
-                    if let fraction=model.fraction { ProgressView(value:fraction); Text("\(Int(fraction*100))% · \(model.update.completed) of \(model.update.total) notes processed") }
-                    else { ProgressView().controlSize(.small); Text("Processing — remaining work cannot yet be measured reliably.").font(.caption) }
+                    OperationProgressView(stage:model.update.stage,completed:model.fraction == nil ? nil : model.update.completed,total:model.update.total)
                     if let title=model.update.noteTitle { Text(title).lineLimit(2) }
                     Text("Imported \(model.update.imported) · Skipped \(model.update.skipped) · Failed \(model.update.failed)").font(.caption)
                     TimelineView(.periodic(from:.now,by:1)) { context in

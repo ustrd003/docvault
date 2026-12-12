@@ -34,6 +34,9 @@ struct DocVaultApp: App {
 }
 
 struct WorkspaceCommands: Commands {
+    @FocusedValue(\.noteActions) private var noteActions
+    @FocusedValue(\.libraryActions) private var libraryActions
+    @ViewBuilder private func action(_ title:String) -> some View { Button(title) { libraryActions?[title]?() }.disabled(libraryActions?[title] == nil) }
     @FocusedValue(\.newNotebook) private var newNotebook
     @FocusedValue(\.newNote) private var newNote
     @FocusedValue(\.trashDocumentAction) private var trashDocumentAction
@@ -44,20 +47,34 @@ struct WorkspaceCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     var body: some Commands {
         CommandGroup(after: .newItem) {
-            Button("New Note…") { newNote?() }.disabled(newNote == nil)
-            Button("iPhone / iPad Capture…") { phoneCapture?() }.disabled(phoneCapture == nil)
-            Button("Scan from Scanner…") { nativeScan?() }.disabled(nativeScan == nil)
-            Button("Prepare / Merge PDFs…") { preparePDF?() }.disabled(preparePDF == nil)
-            Button("Import from Evernote…") { openWindow(id: "evernote-migration") }
-            Button("Inspect ENEX Files…") { openWindow(id: "enex-inspection") }
-            Button("New Notebook…") { newNotebook?() }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(newNotebook == nil)
+            Button("New Note…") { newNote?() }.keyboardShortcut("n",modifiers:.command).disabled(newNote == nil)
+            Button("New Notebook…") { newNotebook?() }.keyboardShortcut("n",modifiers:[.command,.shift]).disabled(newNotebook == nil)
+            Divider()
+            action("Import PDF…")
+            action("Import from Evernote…")
         }
-        CommandMenu("Document") {
-            Button("Move to Trash…",role:.destructive) { trashDocumentAction?() }.keyboardShortcut(.delete,modifiers:[.command]).disabled(trashDocumentAction == nil)
+        CommandMenu("Note") { NoteActionMenu(actions:noteActions ?? NoteActions()) }
+        CommandGroup(after:.textEditing) {
+            Button("Edit Note Tags…") { noteActions?.commands[.tags]?() }.disabled(noteActions?.commands[.tags] == nil)
+            Button("Move to Trash…",role:.destructive) { trashDocumentAction?() }.keyboardShortcut(.delete,modifiers:.command).disabled(trashDocumentAction == nil)
         }
         CommandGroup(after: .sidebar) {
+            action("Toggle Navigation Sidebar")
+            action("Expand / Restore Note")
             Button("Toggle Metadata Inspector") { toggleInspector?() }
                 .keyboardShortcut("i", modifiers: [.command, .option]).disabled(toggleInspector == nil)
+        }
+        CommandMenu("Capture") {
+            action("iPhone / iPad Capture…")
+            action("Scan from Scanner…")
+            action("Prepare / Merge PDFs…")
+        }
+        CommandMenu("Tools") {
+            action("Rebuild Search Index")
+            action("PDF Diagnostic…")
+            action("Inspect ENEX Files…")
+            action("Cleanup Preview…")
+            action("Show Library in Finder")
         }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--ui-window-validation"),
@@ -71,7 +88,6 @@ struct WorkspaceCommands: Commands {
         }
         #endif
         CommandMenu("Developer Tools") {
-            Button("PDF Diagnostic…") { openWindow(id: "diagnostics") }
             Button("Fictional Demonstration Library…") { openWindow(id: "demonstration") }
         }
     }
