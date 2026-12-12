@@ -178,9 +178,6 @@ struct NoteDocumentWorkspace:View,Equatable {
                     } label: { NoteControlLabel(title:"Attachments (\(resources.count))",symbol:"paperclip") }
                         .menuStyle(.borderlessButton).fixedSize().accessibilityIdentifier("noteAttachmentsMenu")
                 }
-                if mode == "attachment",resources.indices.contains(attachmentIndex),resources[attachmentIndex].mime.lowercased() == "application/pdf",![.trashed,.cancelled].contains(record.status) {
-                    Button("Add Note Text") { mode="unified" }
-                }
                 Spacer()
                 if inlineDirty {
                     Text("Unsaved note edits").font(.caption)
@@ -230,7 +227,6 @@ struct NoteDocumentWorkspace:View,Equatable {
             do { if let draft=try await model.inlineDraft(record.id) { inlineDocument=draft.document;inlineRevision=draft.revision;inlineDirty=true } }
             catch { message=error.localizedDescription }
             added=(try? await model.editableNote(record.id).assets.filter { $0.data != nil }) ?? []
-            if !inlineDirty,let migration=record.migration,let index=NoteAttachmentPresentation.defaultAttachment(kind:migration.kind,resources:migration.resources,hasEditedNote:record.note != nil) { attachmentIndex=index;mode="attachment" }
             do { let plain=try await model.noteContent(record.id);guard !Task.isCancelled else { return };content=plain
                 if mode != "attachment" { if inlineDirty,let inlineDocument { rich=try await model.inlinePreview(record.id,enml:inlineDocument.enml) } else { await loadRich(original:false) } }
                 publishActions()

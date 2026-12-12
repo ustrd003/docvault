@@ -81,7 +81,7 @@ import DocVaultCore
       // Ordinary formatted notes are left structurally unchanged.
       const prose=root.cloneNode(true);prose.querySelectorAll('[data-docvault-media]').forEach(node=>node.remove());
       if (!prose.textContent.trim() && root.querySelector('[data-docvault-media]')) {
-        const slot=()=>{const p=document.createElement('p');p.appendChild(document.createElement('br'));return p;};
+        const slot=()=>{const p=document.createElement('p');p.style.minHeight='1.4em';p.appendChild(document.createElement('br'));return p;};
         root.prepend(slot());root.append(slot());
       }
       root.contentEditable='true';root.setAttribute('aria-label','Note text. Click to edit; Command S saves.');

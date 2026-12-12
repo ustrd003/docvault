@@ -1,5 +1,10 @@
 # Changelog
 
+## V2 attachment-note writing space
+
+- Open image/PDF attachment notes in the editable note view with space above and below; remove the mode-switch/Add Note Text step.
+- Keep full attachment previews available through Attachments. Focused image/PDF test, Debug build and native image text/save/reopen checks passed.
+
 ## V2 editor isolation follow-up
 
 - Scope editor state to document identity and bind local drafts to library/document UUIDs; preserve unverified older drafts for recovery.

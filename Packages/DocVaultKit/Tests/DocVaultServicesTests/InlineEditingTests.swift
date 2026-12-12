@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import AppKit
 import WebKit
 import Testing
@@ -60,6 +61,19 @@ import DocVaultCore
     let pdfEdit=try await only.flushInlineEditor()
     #expect(pdfEdit.0.contains("New PDF note text") && pdfEdit.0.contains(hash))
     only.stopLoading()
+    let bitmap=try #require(NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:20,pixelsHigh:10,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0))
+    bitmap.bitmapData?.initialize(repeating:0,count:bitmap.bytesPerRow*bitmap.pixelsHigh)
+    let png=try #require(bitmap.representation(using:.png,properties:[:])),imageHash=Insecure.MD5.hash(data:png).map { String(format:"%02x",$0) }.joined()
+    let imagePreview=try SafeENMLRenderer.render("<en-note><en-media hash='\(imageHash)' type='image/png' width='20'/></en-note>",images:[imageHash:png],editingSupport:true)
+    let imageView=OfflineRichNoteWebView(preview:imagePreview,failed:{ _ in },edited:{ _,_ in })
+    for _ in 0..<100 { if imageView.previewReady || imageView.previewError != nil { break };try await Task.sleep(for:.milliseconds(50)) }
+    let imagePlaces=try await imageView.evaluateJavaScript("document.querySelector('[data-docvault-root]').querySelectorAll(':scope > p').length",in:nil,contentWorld:.defaultClient) as? Int
+    #expect(imagePlaces == 2)
+    _ = try await imageView.evaluateJavaScript("const lines=document.querySelector('[data-docvault-root]').querySelectorAll(':scope > p');lines[0].textContent='Above image';lines[1].textContent='Below image';true",in:nil,contentWorld:.defaultClient)
+    let imageEdit=try await imageView.flushInlineEditor()
+    #expect(imageEdit.0.contains("Above image") && imageEdit.0.contains("Below image") && imageEdit.0.contains(imageHash))
+    #expect(!imageEdit.0.contains("docvault-note:"))
+    imageView.stopLoading()
 }
 
 @Test func inlineEditingRejectsForeignDraftsAndPreservesLegacyRecoveryBytes() async throws {
