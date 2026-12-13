@@ -1,3 +1,7 @@
+# Quiet background refresh — V2 build5
+
+Bill reports routine synchronization status changes interfere with context and sort menus. Automatic monitoring was publishing checking/indexing/current progress into the workspace ObservableObject every three seconds, even when content was unchanged. Remove only that automatic progress callback; final snapshot changes, warnings/errors and explicit Reload progress remain. Storage reconciliation, conflict checks and polling frequency are unchanged. The one existing focused synthetic test v2WorkspaceUnchangedReconciliationRetainsContentVersion passed: unchanged reconciliation does not replace document/catalog projections. No AI/OCR or production-library test. Native menu acceptance remains manual; verify a sort/context menu stays open across several polling intervals. One Release build passed; 2.0.0/build5 installed with signature/executable/version verification after Bill quit normally. No production files or preferences modified.
+
 # Import checkpoint correction — V2 build4
 
 The simplified import UI invokes execute(retryFailed:true) even on its first attempt. Recovery previously called rebuildWizardUnpublishedNotes with an empty failed-note set, attempting to read a checkpoint before executeWizardExport could create it. Skip rebuild only when there are no failed/unresolved entries; verified preparation, checkpoint creation, actual failed-note recovery and conflict protections remain unchanged.

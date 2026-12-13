@@ -501,7 +501,12 @@ extension LibraryViewModel {
                 guard let self else { return }
                 do {
                     if let store=self.store {
-                        _ = await store.reconcileIndexed(progress:{ [weak self] status in Task { @MainActor in if self?.store === store { self?.publishSynchronization(status) } } })
+                        // Routine polling must not publish transient checking/indexing
+                        // phases to the entire workspace: that redraws native menus
+                        // while the user is tracking a context or sort choice. Refresh
+                        // below publishes final changes/warnings only. Explicit Reload
+                        // retains its progress callback.
+                        _ = await store.reconcileIndexed()
                         try await self.refresh()
                         if self.captureService == nil, try await store.snapshot().synchronization.writable {
                             self.captureService=try await FolderCaptureService.open(store:store,changed:{ [weak self] in Task { @MainActor in try? await self?.refresh() } })
