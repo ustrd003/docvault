@@ -1,3 +1,9 @@
+# Library-wide search — build21 installed
+
+Nonblank search now uses All Documents scope regardless of selected notebook, group, status destination or tag filters. Existing search index and filename/title fallback reused; Trash and Cancelled remain excluded by existing All Documents rules. Clearing search restores selected destination/filters. Search field and result heading communicate library-wide scope. No index/schema/data changes.
+
+One Release build21 passed; installed after Bill confirmed Quit, with signature/version/executable match verified. Diff check passed. No broad regressions or AI/OCR runs; cross-notebook native search acceptance remains manual. Production data unchanged; local commit only.
+
 # Note View moved to menu bar — build20 installed
 
 Removed the inline View menu; its original-formatting, plain-text, original-import and Formatting & Coverage actions now live in macOS View → Note View through existing focused note commands. Unavailable actions are disabled. Attachments remains inline. No content/storage/security changes.

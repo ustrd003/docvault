@@ -103,7 +103,7 @@ struct LibraryView: View {
         } content: {
             VStack(spacing: 0) {
                 HStack {
-                    Text(destinationTitle).font(.headline)
+                    Text(query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? destinationTitle : "Search · All Documents").font(.headline)
                     Spacer()
                     if destination == "trash" {
                         Button("Empty Trash…",role:.destructive) { requestTrash(.deletePermanently,ids:[],empty:true) }.disabled(model.busy || (!model.documents.contains(where:{ $0.status == .trashed }) && model.pendingPermanentDeletions == 0))
@@ -118,8 +118,8 @@ struct LibraryView: View {
                     } } label: { Image(systemName: "arrow.up.arrow.down") }
                         .menuStyle(.borderlessButton).fixedSize().help("Sort documents").accessibilityLabel("Sort documents")
                 }.padding(.horizontal, 14).padding(.vertical, 12)
-                TextField("Search documents", text: $query).textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Search document text and metadata").accessibilityIdentifier("metadataFilter").padding(.horizontal, 12).padding(.bottom, 10)
+                TextField("Search entire library", text: $query).textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Search text and metadata across the entire library").accessibilityIdentifier("metadataFilter").padding(.horizontal, 12).padding(.bottom, 10)
                 HStack {
                     Text("\(selectedDocuments.count) selected").font(.caption)
                     Spacer()
@@ -267,11 +267,12 @@ struct LibraryView: View {
             }
         }
         .task(id: DocumentListQuery(version: model.snapshotVersion+(query.isEmpty ? 0:model.backgroundIndexVersion), destination: destination, filter: query, sort: effectiveSort, tagIDs: selectedTags, tagMatch: tagMatch)) {
-            let matching = self.destination == "trash" ? nil : await model.fullTextMatches(query)
+            let searching = !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+            let matching = await model.fullTextMatches(query)
             let snapshot = model.documents.filter { matching?.contains($0.id) ?? true }
-            let destination = self.destination, query = self.query, sort = self.effectiveSort
+            let destination = searching ? "all" : self.destination, query = self.query, sort = self.effectiveSort
             let groupIDs = model.groupNotebookIDs(destination)
-            let tags = model.tagCatalog, selectedTags = self.selectedTags, tagMatch = self.tagMatch
+            let tags = model.tagCatalog, selectedTags: Set<UUID> = searching ? [] : self.selectedTags, tagMatch = self.tagMatch
             let worker = Task.detached(priority: .userInitiated) {
                 DocumentListProjection.records(snapshot, destination: destination, query: matching == nil ? query : "", sort: sort, groupNotebookIDs: groupIDs, tags: tags, selectedTags: selectedTags, tagMatch: tagMatch)
             }
