@@ -66,3 +66,28 @@ import DocVaultCore
     #expect(try sources.map { try Data(contentsOf:$0) } == originals)
     await resumed.close()
 }
+
+@Test func inspectionBatchBoundariesPreserveWhitespacePaddingAndDiagnostics() throws {
+    let base=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at:base,withIntermediateDirectories:true)
+    defer { try? FileManager.default.removeItem(at:base) }
+    for size in [1,2,3,49151,49152,49153] {
+        let bytes=Data(repeating:123,count:size)
+        let md5=Insecure.MD5.hash(data:bytes).map { String(format:"%02x",$0) }.joined()
+        let encoded=bytes.base64EncodedString(options:.lineLength64Characters).replacingOccurrences(of:"\r\n",with:"\n\u{2003}")
+        let url=base.appendingPathComponent("synthetic.enex")
+        func inspect(_ data:String) throws -> ENEXResource {
+            try Data("<en-export><note><title>Synthetic</title><content><![CDATA[<en-note>Test</en-note>]]></content><resource><data encoding='base64'>\(data)</data><mime>application/octet-stream</mime></resource></note></en-export>".utf8).write(to:url)
+            let report=try ENEXInspector.inspect(url); defer { report.removeTemporaryResults() }
+            return try report.note(0).resources[0]
+        }
+        let valid=try inspect(encoded)
+        #expect(valid.decodedBytes == size && valid.decodedMD5 == md5)
+        #expect(valid.warnings.isEmpty)
+        if size == 1 {
+            let bad=try inspect(encoded+"AAAA")
+            #expect(bad.warnings.contains("Malformed base64 resource."))
+            #expect(bad.decodedMD5 == nil)
+        }
+    }
+}

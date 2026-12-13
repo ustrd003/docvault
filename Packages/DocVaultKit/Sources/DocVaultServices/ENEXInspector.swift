@@ -85,7 +85,7 @@ private final class ENEXDelegate: NSObject, XMLParserDelegate {
     var failure: Error?, path: [String] = [], text = "", textBytes = 0, textTruncated = false
     var noteTextBytes = 0, noteElements = 0
     var resourceMD5 = Insecure.MD5()
-    var note: ENEXNote?, resource: ENEXResource?, encoded = "", paddingSeen = false
+    var note: ENEXNote?, resource: ENEXResource?, encoded = Data(), paddingSeen = false, quartetHasPadding = false
     let textLimit = 2_097_152
     init(directory: URL, cancelled: @escaping @Sendable () -> Bool) { self.directory = directory; self.cancelled = cancelled }
     func stop(_ parser: XMLParser, _ message: String) { failure = ENEXInspectionError.invalid(message); parser.abortParsing() }
@@ -101,7 +101,7 @@ private final class ENEXDelegate: NSObject, XMLParserDelegate {
             resource = ENEXResource()
         }
         if name == "data", resource != nil {
-            encoded = ""; paddingSeen = false; resourceMD5 = Insecure.MD5()
+            encoded.removeAll(keepingCapacity:true); paddingSeen = false; quartetHasPadding=false; resourceMD5 = Insecure.MD5()
             if attributes["encoding"] != "base64" { resource?.warnings.append("Unsupported resource encoding; decoded size unavailable.") }
             for (key,value) in attributes { resource?.attributes["data.\(key)"] = value }
             resource?.attributes["data.encoding"] = attributes["encoding"] ?? "missing"
@@ -118,25 +118,49 @@ private final class ENEXDelegate: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) { self.parser(parser, foundCharacters: String(decoding: CDATABlock, as: UTF8.self)) }
     func decode(_ string: String, parser: XMLParser) {
         guard resource?.attributes["data.encoding"] == "base64" else { return }
-        var decoded=Data()
-        defer { if !decoded.isEmpty { resourceMD5.update(data:decoded) } }
-        for c in string {
-            if c.isWhitespace { continue }
-            if paddingSeen { if resource?.warnings.contains("Malformed base64 resource.") == false { resource?.warnings.append("Malformed base64 resource.") }; continue }
+        // Base64 is ASCII; preserve accepted Unicode whitespace without
+        // allocating a String/Data object for every character or quartet.
+        let normalized=string.utf8.contains(where: { $0 >= 128 }) ? String(string.filter { !$0.isWhitespace }) : string
+        for c in normalized.utf8 {
+            if c == 32 || (9...13).contains(c) { continue }
+            if paddingSeen { malformedBase64(); continue }
             encoded.append(c)
-            if encoded.count == 4 {
-                if let bytes = Data(base64Encoded: encoded) { resource?.decodedBytes += bytes.count; decoded.append(bytes)
-                    if decoded.count >= 65536 { resourceMD5.update(data:decoded); decoded.removeAll(keepingCapacity:true) } }
-                else if resource?.warnings.contains("Malformed base64 resource.") == false { resource?.warnings.append("Malformed base64 resource.") }
-                if encoded.contains("=") { paddingSeen = true }; encoded = ""
+            if c == 61 { quartetHasPadding=true }
+            if encoded.count % 4 == 0, quartetHasPadding {
+                flushBase64(); paddingSeen=true
+            } else if encoded.count >= 65536, encoded.count % 4 == 0 {
+                if cancelled() { stop(parser,"Inspection cancelled."); return }
+                flushBase64()
             }
         }
+    }
+    private func malformedBase64() {
+        if resource?.warnings.contains("Malformed base64 resource.") == false { resource?.warnings.append("Malformed base64 resource.") }
+    }
+    private func flushBase64() {
+        guard !encoded.isEmpty else { return }
+        if let bytes=Data(base64Encoded:encoded) {
+            resource?.decodedBytes += bytes.count; resourceMD5.update(data:bytes)
+        } else {
+            // Retain previous diagnostic decoded-size behavior for malformed data.
+            malformedBase64()
+            for start in stride(from:0,to:encoded.count,by:4) where start+4 <= encoded.count {
+                if let bytes=Data(base64Encoded:encoded.subdata(in:start..<start+4)) {
+                    resource?.decodedBytes += bytes.count; resourceMD5.update(data:bytes)
+                }
+            }
+        }
+        encoded.removeAll(keepingCapacity:true); quartetHasPadding=false
     }
     func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
         defer { if !path.isEmpty { path.removeLast() }; text = ""; textBytes = 0; textTruncated = false }
         if textTruncated { note?.warnings.append("\(name) exceeds 2 MiB; inspection text is truncated. Source remains authoritative.") }
         if path == ["en-export", "note", "resource", "data"] {
-            if !encoded.isEmpty { resource?.warnings.append("Incomplete base64 resource.") }
+            let complete=encoded.count - encoded.count % 4
+            let remainder=Data(encoded.suffix(encoded.count % 4))
+            if complete > 0 { encoded=Data(encoded.prefix(complete)); flushBase64() }
+            if !remainder.isEmpty { resource?.warnings.append("Incomplete base64 resource.") }
+            encoded.removeAll(keepingCapacity:true)
             if resource?.attributes["data.encoding"] == "base64", resource?.warnings.isEmpty == true {
                 resource?.decodedMD5 = resourceMD5.finalize().map { String(format: "%02x", $0) }.joined()
             }
