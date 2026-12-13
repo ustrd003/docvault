@@ -68,7 +68,13 @@ import DocVaultServices
                 let hash=try await Task.detached(priority:.utility) { try LocalLibraryStore.checksum(of:url) }.value
                 let pending=try await store.savedProductionMigrationPlans().filter { $0.simpleImport == true && $0.confirmed && $0.status != "complete" && $0.exports.first?.sha256 == hash }.sorted { $0.updatedAt > $1.updatedAt }.first
                 service=try await .activeImport(store:store,resume:pending?.id)
-                if pending == nil { try await service?.addSources([url],cancelled:{ [cancellation] in cancellation.isCancelled }) }
+                if pending == nil {
+                    // Each independent export starts with its own editable notebook
+                    // proposal, never the destination retained by the previous import.
+                    notebook="new"
+                    newNotebook=url.deletingPathExtension().lastPathComponent
+                    try await service?.addSources([url],cancelled:{ [cancellation] in cancellation.isCancelled })
+                }
                 try await load()
             } catch { message=error.localizedDescription; prepared=false }
         }
