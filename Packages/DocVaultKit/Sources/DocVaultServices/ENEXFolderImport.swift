@@ -94,6 +94,7 @@ public enum ENEXFolderImport {
                 }
                 progress("Verifying/importing export \(i+1)/\(sources.count)")
                 var report=try await service.report()
+                if report.continuation == .indexing { report=try await service.finalizeCompletedSearch() }
                 if report.continuation != .complete {
                     report=try await service.execute(retryFailed:true,cancelled:cancelled,progress:{ p in
                         progress("Export \(i+1)/\(sources.count): \(p.stage), notes \(p.completed)/\(p.total), imported \(p.imported), failed \(p.failed)")

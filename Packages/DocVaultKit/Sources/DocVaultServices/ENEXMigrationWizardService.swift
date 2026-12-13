@@ -238,6 +238,23 @@ public actor ENEXMigrationWizardService {
         plan.status = cancelled() ? "cancelled" : preliminary.exports.allSatisfy({ $0.status == "complete" && $0.counts?.indexPending != true }) ? "complete" : "needsAttention"
         plan.step = 4; try await save(); return try await report()
     }
+    /// Finish derived search only after every published package has reconciled.
+    /// Never rerun migration or rewrite note checkpoints for an indexing-only status.
+    public func finalizeCompletedSearch() async throws -> ENEXWizardReport {
+        guard !executing,plan.confirmed else { throw LibraryError.invalidState }
+        executing=true;defer { executing=false }
+        let verified=try await report()
+        guard verified.continuation == .indexing else { return verified }
+        try await store.synchronizeSearchIndex()
+        for result in verified.exports {
+            guard let index=plan.exports.firstIndex(where:{$0.id == result.id}),var counts=result.counts else { throw LibraryError.invalidState }
+            counts.indexPending = !(try await store.searchIndexContainsCurrentRevisions(result.notes.filter{$0.status == "imported"}.map(\.documentID)))
+            if counts.indexPending == false { counts.diagnostics.removeAll { $0.hasPrefix("Imported content is retained; its search indexing") || $0.hasPrefix("Search index refresh pending;") } }
+            plan.exports[index].latestRun=counts
+        }
+        let final=try await report();plan.status=final.continuation == .complete ? "complete" : "needsAttention"
+        try await save();return try await report()
+    }
     private var totalNoteCount:Int { plan.exports.reduce(0) { $0+($1.preview?.notes.count ?? 0) } }
     public func report() async throws -> ENEXWizardReport {
         var exports: [WizardExportReconciliation] = []

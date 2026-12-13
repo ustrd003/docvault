@@ -1311,7 +1311,7 @@ extension LocalLibraryStore {
         if cancelled() { report.cancelled=true; report.indexPending=true }
         if checkpoint.entries.contains(where:{ entry in
             guard entry.state == "imported", let record=records[entry.id] else { return false }
-            return searchIndex?.revisions[entry.id.uuidString] != "package1-v1:"+record.revision.id.uuidString+notebookCatalog.revision.id.uuidString
+            return searchIndex?.revisions[entry.id.uuidString] != backgroundSearchRevision(record)
         }) { report.indexPending=true; report.diagnostics.append("Imported content is retained; its search indexing is not complete.") }
         return report
     }
@@ -1615,6 +1615,13 @@ public extension LocalLibraryStore {
         try FileManager.default.copyItem(at:source,to:target)
         guard try Self.checksum(of:target) == resource.file!.sha256 else { throw LibraryError.integrityFailure }
         return target
+    }
+    func searchIndexContainsCurrentRevisions(_ ids:[UUID]) throws -> Bool {
+        try checkOpen();try openLocalIndex();try refreshBackgroundCatalog()
+        return ids.allSatisfy { id in
+            guard let record=records[id],record.status != .trashed else { return false }
+            return searchIndex?.revisions[id.uuidString] == backgroundSearchRevision(record)
+        }
     }
     func synchronizeSearchIndex(rebuild:Bool = false,limit:Int = .max,cancelled:@Sendable ()->Bool = { false }) throws {
         try checkOpen()

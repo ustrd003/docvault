@@ -1,3 +1,15 @@
+# Managed folder import blocked safely by disk capacity
+
+Bill confirmed GUI import finished and DocVault quit. Final focused utility test passed. Build13 installed and verified; source fixes include the obsolete search revision key and indexing-only finalization without replaying note checkpoints. The authorized utility was launched once but exited in its free-space preflight BEFORE opening the production store, fingerprinting exports or starting bulk migration. No bulk notes, catalog groups, checkpoints or plans were written by this run. Private progress log records the stop; the run remains unstarted, not completed.
+
+Read-only volume diagnostics confirmed genuine local space pressure, not an unavailable capacity API. Owner must free sufficient local disk space before rerunning; do not lower the reserve, delete exports/revisions/recovery data, move sources or choose a different library without authorization. Source inventory and pinned launch script remain ready in ignored .local/run-evernote-folder-import.sh. After Bill addresses capacity, confirm DocVault quit, rerun the same script, and track actual results. Do not claim the managed import has completed. Keep live reports/progress and all personal paths/data outside Git. Nothing pushed.
+
+# Index-status correction and managed folder import — starting gate
+
+Bill confirmed the current GUI import finished and DocVault is quit, authorizing the prepared one-time utility run. Its screenshot reported all notes imported/attachments verified but pending search. Source investigation confirmed migration compared the obsolete package1-v1 revision token against the current background-search token; fix uses the same revision function as the writer. Added indexing-only finalization after verified reconciliation, updating only the saved plan's derived status rather than replaying completed migration checkpoints. Final focused test adds stale pending-state adoption and byte-identical checkpoint assertions.
+
+One app Release build13 passed and was installed with version/signature verified after Bill quit. Final utility test passed, including indexing-only finalization with byte-identical checkpoints. Launch only after that passes using ignored .local/run-evernote-folder-import.sh, which pins the current V2 library UUID and the app's existing device-state/writer lock. Operator paths/ledger/reports/progress remain outside Git. No GUI launch while the utility owns the library. No AI/OCR, external services, export deletion, V1 access, source replacement or push. Report actual counts/errors; do not infer completion from process start.
+
 # One-time folder ENEX importer — prepared, not started
 
 Bill authorized importing the backup folder into the current V2 library after the current GUI import finishes, preserving source directory organization. Await his explicit “Finished and quit” response before running or installing; no bulk imports or production catalog changes have started. Source inventory only was read; personal paths/launch arguments live in ignored .local/run-evernote-folder-import.sh. Do not run against V1 or any other library.

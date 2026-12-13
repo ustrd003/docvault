@@ -20,10 +20,16 @@ import DocVaultCore
     try await seed.addSources([files[0]])
     var plan=await seed.currentPlan();plan.exports[0].tagPolicy = .preserveDistinctSpellings
     try await seed.updateDraft(plan);_ = try await seed.review();try await seed.confirm(destinationLibraryID:plan.libraryID)
-    let seeded=try await seed.execute(retryFailed:true); #expect(seeded.exports[0].error == nil); #expect(seeded.exports[0].counts?.imported == 1);await seed.close()
+    let seeded=try await seed.execute(retryFailed:true); #expect(seeded.exports[0].error == nil); #expect(seeded.exports[0].counts?.imported == 1); #expect(seeded.exports[0].counts?.indexPending != true); #expect(seeded.continuation == .complete)
+    var stale=await seed.currentPlan();stale.status="needsAttention";stale.exports[0].latestRun?.indexPending=true
+    try await store.saveWizardPlan(stale)
+    await seed.close()
+    let checkpoint=root.appendingPathComponent("migrations/\(stale.exports[0].sha256)/sessions/\(stale.id)/checkpoint.json")
+    let checkpointBefore=try Data(contentsOf:checkpoint)
     let existingID=try #require(await store.snapshot().documents.first?.id)
     let ledger=base.appendingPathComponent("run/ledger.json")
     try await ENEXFolderImport.run(sourceRoot:source,store:store,ledgerURL:ledger)
+    #expect(try Data(contentsOf:checkpoint) == checkpointBefore)
     let snapshot=try await store.snapshot()
     #expect(snapshot.documents.count == 2 && snapshot.documents.contains { $0.id == existingID })
     #expect(snapshot.notebookCatalog.groups.count == 2)
