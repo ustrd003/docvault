@@ -214,7 +214,12 @@ public actor ENEXMigrationWizardService {
                     if retryFailed {
                         let results = try await store.wizardNoteResults(hash:entry.sha256,sessionID:sessionID)
                         let ordinals = Set(results.filter { $0.status == "failed" || $0.status == "unresolved" }.map(\.id))
-                        try await store.rebuildWizardUnpublishedNotes(hash:entry.sha256,ordinals:ordinals,sessionID:sessionID,cancelled:cancelled)
+                        // A new (or prepared-but-interrupted) import has no checkpoint yet.
+                        // Only rebuild actual failed entries; executeWizardExport creates
+                        // the first checkpoint from the verified prepared source below.
+                        if !ordinals.isEmpty {
+                            try await store.rebuildWizardUnpublishedNotes(hash:entry.sha256,ordinals:ordinals,sessionID:sessionID,cancelled:cancelled)
+                        }
                     }
                     let result = try await store.executeWizardExport(hash:entry.sha256,mapping:.init(notebookID:notebookID,parentGroupID:notebook.parentGroupID,tagPolicy:entry.tagPolicy,tags:entry.tagMappings),decisions:entry.decisions,sessionID:sessionID,cancelled:cancelled,progress:{ value in
                         var update=MigrationExecutionProgress(completed:offset+value.completed,total:total,stage:value.stage)

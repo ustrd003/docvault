@@ -226,3 +226,31 @@ private func selection(_ store:LocalLibraryStore,_ id:UUID) async throws -> Docu
     #expect(try Data(contentsOf:source) == before)
     await service.close(); await store.close()
 }
+
+@Test func simpleImportRetryStartsWithoutCheckpointAndResumesWithoutDuplicates() async throws {
+    let base=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:base) }
+    let root=base.appendingPathComponent("library"), state=base.appendingPathComponent("device")
+    try LibraryStorageService.create(at:root,kind:.sharedProduction)
+    let store=try await LocalLibraryStore.open(at:root,fault:nil,localState:state)
+    let notebook=try await store.createNotebook(name:"Synthetic import")
+    let sourceBefore=try Data(contentsOf:simpleFixture)
+    let service=try await ENEXMigrationWizardService.activeImport(store:store)
+    let plan=try await configure(service,source:simpleFixture,notebook:notebook.id)
+    let checkpoint=root.appendingPathComponent("migrations/\(plan.exports[0].sha256)/sessions/\(plan.id)/checkpoint.json")
+    #expect(!FileManager.default.fileExists(atPath:checkpoint.path))
+    // The real simplified UI always requests retry, including its first execution.
+    let first=try await service.execute(retryFailed:true)
+    #expect(first.exports[0].error == nil)
+    #expect(first.exports[0].counts?.imported == 1)
+    #expect(first.exports[0].notes.first?.verifiedAttachments == 1)
+    let id=try #require(first.exports[0].notes.first?.documentID)
+    await service.close()
+    let resumed=try await ENEXMigrationWizardService.activeImport(store:store,resume:plan.id)
+    let again=try await resumed.execute(retryFailed:true)
+    #expect(again.exports[0].error == nil)
+    #expect(again.exports[0].notes.first?.documentID == id)
+    #expect(try await store.snapshot().documents.count == 1)
+    #expect(try Data(contentsOf:simpleFixture) == sourceBefore)
+    await resumed.close()
+}

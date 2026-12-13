@@ -1,3 +1,9 @@
+# Import checkpoint correction — V2 build4
+
+The simplified import UI invokes execute(retryFailed:true) even on its first attempt. Recovery previously called rebuildWizardUnpublishedNotes with an empty failed-note set, attempting to read a checkpoint before executeWizardExport could create it. Skip rebuild only when there are no failed/unresolved entries; verified preparation, checkpoint creation, actual failed-note recovery and conflict protections remain unchanged.
+
+Focused synthetic shared-production-format test passed: first execution with retry enabled and no checkpoint, attachment verification, reopening the saved plan without duplicate identities, and unchanged source bytes. No personal export/library inspected, repaired or retried. One Release build succeeded; 2.0.0/build4 installed through the safeguarded installer with signature/version/executable verification. Existing independent V1 rollback remains retained; settings/library files were not changed by installation. Bill should reopen Import from Evernote, select the same ENEX, retain the interrupted import destination and continue; do not create an independent copy or remove migration files. Real iCloud import remains manual acceptance.
+
 # Completed cutover — V2 build3; brand-new empty iCloud library
 
 V2 2.0.0/build3 is installed at /Applications/DocVault.app. Startup is isolated from V1 by the separate Release preferences suite and layout keys. After native folder authorization completed, Settings created and selected iCloud Drive / DocVault V2 Library. Its UUID differs from the fresh local setup library; document/staging folders are empty. Normal quit/relaunch (without test environment) remembered that exact iCloud path and showed 0 notes/0 indexed records. App is left open on empty All Documents, ready for Bill’s own Evernote import. No import, migration, old-library access, sharing change or V3 work occurred.
