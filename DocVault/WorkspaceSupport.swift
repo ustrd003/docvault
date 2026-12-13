@@ -118,7 +118,11 @@ struct InspectorSection<Content: View>: View {
     static var layoutSuffix: String {
         // Release-candidate smoke checks need the same AppKit preference isolation.
         if let id = ProcessInfo.processInfo.environment["DOCVAULT_UI_TEST_LIBRARY"], UUID(uuidString: id) != nil { return ".UITest." + id }
-        return ""
+        #if DEBUG
+        return ".Development.V2"
+        #else
+        return ".V2"
+        #endif
     }
     static let store: UserDefaults = {
         if let id = ProcessInfo.processInfo.environment["DOCVAULT_UI_TEST_LIBRARY"], UUID(uuidString: id) != nil {
@@ -133,7 +137,8 @@ struct InspectorSection<Content: View>: View {
         #if DEBUG
         return UserDefaults(suiteName:"local.docvault.workspace.development.v2")!
         #else
-        return .standard
+        // Never inherit V1's production bookmark on a normal V2 launch.
+        return UserDefaults(suiteName:"local.docvault.workspace.release.v2")!
         #endif
     }()
 }

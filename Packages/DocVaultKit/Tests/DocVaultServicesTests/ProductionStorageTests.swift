@@ -151,3 +151,20 @@ private enum ProductionRecoveryInterruption: Error { case approved }
     #expect(try await recovered.document(imported.id).sha256 == imported.sha256)
     await recovered.close()
 }
+
+@Test func separateBlankLibraryHasNewIdentityAndLeavesExistingAuthorityUntouched() async throws {
+    let base=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:base) }
+    let old=try await productionFixture(base)
+    _ = try await old.createNote(title:"Existing synthetic record",text:"Retained unchanged")
+    let original=try LibraryBackupService.inventory(base.appendingPathComponent("library"))
+    let oldID=try await old.snapshot().libraryID
+    let root=base.appendingPathComponent("Brand New Library")
+    try LibraryStorageService.create(at:root,kind:.sharedProduction)
+    let fresh=try await LocalLibraryStore.openProduction(at:root,localState:base.appendingPathComponent("new-device"))
+    let snapshot=try await fresh.snapshot()
+    #expect(snapshot.libraryID != oldID && snapshot.documents.isEmpty)
+    #expect(snapshot.notebooks.isEmpty && snapshot.tagCatalog.active.isEmpty)
+    #expect(try LibraryBackupService.inventory(base.appendingPathComponent("library")) == original)
+    await fresh.close();await old.close()
+}

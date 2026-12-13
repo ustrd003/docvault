@@ -139,7 +139,7 @@ final class LibraryViewModel: ObservableObject {
         #if DEBUG
         return "DevelopmentTestLibrary-v2"
         #else
-        return "LocalTestLibrary"
+        return "V2SetupLibrary"
         #endif
     }
     func migrationDidChange(_ destination:LocalLibraryStore,notebookID:UUID? = nil) async {

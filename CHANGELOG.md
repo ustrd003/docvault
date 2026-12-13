@@ -1,5 +1,10 @@
 # Changelog
 
+## V2 isolated blank-library installation
+
+- Separate normal V2 startup preferences/library fallback and AppKit layout keys from V1; never inherit V1’s production bookmark.
+- Release build3 installed and normal zero-note launch verified. New empty iCloud library created/selected; normal restart and zero notes verified. No existing library was accessed or imported.
+
 ## V2 local Release staging
 
 - Refined the Document Vault icon for Dock readability and regenerated all macOS sizes.
