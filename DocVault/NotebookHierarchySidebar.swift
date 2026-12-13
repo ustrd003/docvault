@@ -63,10 +63,12 @@ struct NotebookHierarchySidebar: View {
             return AnyView(DisclosureGroup(isExpanded: Binding(get: { !collapsed.contains(entry.id) }, set: { if $0 { collapsed.remove(entry.id) } else { collapsed.insert(entry.id) } })) {
                 ForEach(model.notebookCatalog.children(of: entry.id)) { child in node(child) }
             } label: {
+                // Keep the group's interactions on its label, not its subtree:
+                // otherwise descendant notebooks inherit the parent context menu.
                 row(entry).onTapGesture { destination = "group:" + entry.id.uuidString }
-            }.tag("group:" + entry.id.uuidString)
-                .contextMenu { menu(entry) }.draggable(payload(entry))
-                .dropDestination(for: String.self) { items, _ in drop(items, parent: entry.id) })
+                    .contextMenu { menu(entry) }.draggable(payload(entry))
+                    .dropDestination(for:String.self) { items,_ in drop(items,parent:entry.id) }
+            }.tag("group:" + entry.id.uuidString))
         }
         return AnyView(row(entry).tag(entry.id.uuidString).accessibilityIdentifier("notebook-" + entry.id.uuidString)
             .contextMenu { menu(entry) }.draggable(payload(entry))
@@ -138,7 +140,8 @@ private struct OrganizationEditor: View {
     private var renaming: Bool { if case .rename = action { true } else { false } }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(action.title).font(.title2.bold())
+            Text(moving.map { $0.isGroup ? "Move Notebook Group" : "Move Notebook" } ?? action.title).font(.title2.bold())
+            if let moving { Text(moving.name).font(.headline).textSelection(.enabled) }
             if moving == nil { TextField("Name", text: $name).textFieldStyle(.roundedBorder).focused($focused).accessibilityIdentifier("organizationName") }
             if !renaming {
                 Picker("Parent Notebook Group", selection: $parent) {
