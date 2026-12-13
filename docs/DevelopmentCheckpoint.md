@@ -1,3 +1,9 @@
+# Search field in toolbar — build22 installed
+
+Moved the existing library-wide search field out of the document-list pane into the principal top toolbar area before the import/analysis controls. Preserves query binding, library-wide scope and accessibility identifier; bounded flexible width. No search, storage or content behavior changes.
+
+One Release build22 passed; installed after Bill confirmed Quit and verified installed signature/version/executable. Diff check passed. Native toolbar/narrow-window appearance remains manual acceptance; no regressions/AI/OCR or production data operations. Local commit, no push.
+
 # Library-wide search — build21 installed
 
 Nonblank search now uses All Documents scope regardless of selected notebook, group, status destination or tag filters. Existing search index and filename/title fallback reused; Trash and Cancelled remain excluded by existing All Documents rules. Clearing search restores selected destination/filters. Search field and result heading communicate library-wide scope. No index/schema/data changes.

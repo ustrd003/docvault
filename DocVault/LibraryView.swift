@@ -118,8 +118,6 @@ struct LibraryView: View {
                     } } label: { Image(systemName: "arrow.up.arrow.down") }
                         .menuStyle(.borderlessButton).fixedSize().help("Sort documents").accessibilityLabel("Sort documents")
                 }.padding(.horizontal, 14).padding(.vertical, 12)
-                TextField("Search entire library", text: $query).textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Search text and metadata across the entire library").accessibilityIdentifier("metadataFilter").padding(.horizontal, 12).padding(.bottom, 10)
                 HStack {
                     Text("\(selectedDocuments.count) selected").font(.caption)
                     Spacer()
@@ -200,6 +198,12 @@ struct LibraryView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                TextField("Search entire library", text: $query).textFieldStyle(.roundedBorder)
+                    .frame(minWidth:180,idealWidth:280,maxWidth:360)
+                    .accessibilityLabel("Search text and metadata across the entire library")
+                    .accessibilityIdentifier("metadataFilter")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { pickingPDF = true } label: { Label("Import PDF", systemImage: "square.and.arrow.down").labelStyle(.titleAndIcon) }
                     .help("Import a PDF into the selected library").accessibilityIdentifier("importInboxPDF").disabled(model.busy || !model.isOpen)
