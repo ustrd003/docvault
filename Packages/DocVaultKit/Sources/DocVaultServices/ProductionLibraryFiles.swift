@@ -90,6 +90,9 @@ final class ProductionLibraryFiles {
         if let coordination { throw coordination }; guard let result else { throw LibraryError.invalidState }; return try result.get()
     }
     func read(_ url:URL) throws -> Data {
+        if url.lastPathComponent == "checkpoint.json" {
+            try CheckpointConflictRecovery.recoverIfNeeded(root:root,checkpoint:url,recoveryDirectory:localState.appendingPathComponent("checkpoint-recovery"))
+        }
         let data = try Self.coordinatedRead(url), path = try relative(url)
         if known[path] == nil { known[path] = Self.hash(data) }; observed[path]=try Self.signature(url); return data
     }
@@ -187,6 +190,9 @@ final class ProductionLibraryFiles {
         if let coordination { throw coordination }; if let failure { throw failure }
     }
     func write(_ data:Data,to url:URL,logicalPath:String? = nil) throws {
+        if url.lastPathComponent == "checkpoint.json" {
+            try CheckpointConflictRecovery.recoverIfNeeded(root:root,checkpoint:url,recoveryDirectory:localState.appendingPathComponent("checkpoint-recovery"))
+        }
         try checkConflicts()
         let path = try relative(url), expected = known[path] ?? "missing", hash = Self.hash(data)
         var coordination:NSError?, failure:Error?
