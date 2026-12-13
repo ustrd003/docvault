@@ -139,7 +139,7 @@ struct NoteDocumentWorkspace:View,Equatable {
     let record:DocumentMetadata
     let model:LibraryViewModel
     var actionsChanged:(UUID,[NoteCommand:()->Void])->Void = { _,_ in }
-    var controlsChanged:(UUID,AnyView)->Void = { _,_ in }
+    var controlsChanged:(UUID,AnyView?)->Void = { _,_ in }
     @State private var inlineDocument:RichNoteDocument?
     @State private var inlineRevision:UUID?
     @State private var inlineBaseline=""
@@ -198,7 +198,7 @@ struct NoteDocumentWorkspace:View,Equatable {
             } else if let content { SafeNoteTextView(content:content) }
             else { ProgressView("Loading verified note…").frame(maxWidth:.infinity,maxHeight:.infinity) }
             if !message.isEmpty { Text(message).font(.caption).textSelection(.enabled) }
-        }.padding(16)
+        }.padding(.horizontal,16).padding(.bottom,16).padding(.top,4)
         .clipped()
         .task(id:record.revision.id) {
             guard !inlineDirty else { message="The note changed. Your local draft remains open; saving must pass revision validation.";return }
@@ -361,7 +361,7 @@ struct NoteDocumentWorkspace:View,Equatable {
             commands[.editNote]={ if mode != "unified" { mode="unified" } else { webView?.focusInlineEditor() } }
             if inlineDirty { commands[.saveNote]={ Task { await saveInline() } } }
         }
-        controlsChanged(record.id,AnyView(noteControls))
+        controlsChanged(record.id,resources.isEmpty && !inlineDirty ? nil : AnyView(noteControls))
         actionsChanged(record.id,commands)
     }
     private func exportNote() async {

@@ -1,3 +1,9 @@
+# Note body spacing — build23 installed
+
+Do not publish an empty note-controls row when there are no attachments or unsaved edits, removing its reserved height and outer padding. Reduce workspace body top padding from 16 to 4 points; preserve note formatting and functional attachment/save controls. No content/storage changes.
+
+One Release build23 passed; installed after confirmed Quit, signature/build/executable verified, diff check passed. Visual spacing remains manual acceptance. No regression/AI/OCR runs or production data operations. Local commit only.
+
 # Search field in toolbar — build22 installed
 
 Moved the existing library-wide search field out of the document-list pane into the principal top toolbar area before the import/analysis controls. Preserves query binding, library-wide scope and accessibility identifier; bounded flexible width. No search, storage or content behavior changes.
