@@ -53,3 +53,17 @@ public struct ENEXWizardReport: Codable, Sendable {
     public var exports: [WizardExportReconciliation]
     public init(planID: UUID, libraryID: UUID, status: String, exports: [WizardExportReconciliation]) { self.planID = planID; self.libraryID = libraryID; self.status = status; self.exports = exports }
 }
+
+/// Presentation derived from verified reconciliation, not a saved plan's stale status.
+public enum ENEXImportContinuation: Sendable, Equatable {
+    case complete, indexing, needsAttention, interrupted
+}
+extension ENEXWizardReport {
+    public var continuation: ENEXImportContinuation {
+        guard !exports.isEmpty else { return .needsAttention }
+        if exports.contains(where: { $0.error != nil || $0.counts == nil || ($0.counts?.failed ?? 0) > 0 || $0.notes.contains(where: { $0.status == "unresolved" }) }) { return .needsAttention }
+        if exports.contains(where: { ($0.counts?.unresolved ?? 0) > 0 }) { return .interrupted }
+        if exports.contains(where: { $0.counts?.indexPending == true }) { return .indexing }
+        return .complete
+    }
+}

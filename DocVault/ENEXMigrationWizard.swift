@@ -50,7 +50,7 @@ import DocVaultServices
             notebooks=try await active.snapshot().notebooks
             notebook=notebooks.first?.id.uuidString ?? "new"
             let pending=try await active.savedProductionMigrationPlans().filter { $0.confirmed && $0.status != "complete" }.sorted { $0.updatedAt > $1.updatedAt }.first
-            if let pending { service=try await .activeImport(store:active,resume:pending.id); try await load(); message="An interrupted import is ready to continue safely. Its destination is retained." }
+            if let pending { service=try await .activeImport(store:active,resume:pending.id); try await load() }
         } catch { message=error.localizedDescription }
     }
     func chooseFile() {
@@ -85,6 +85,19 @@ import DocVaultServices
         else if notebook == "new" { newNotebook=(sourceName as NSString).deletingPathExtension }
         update = .init(completed:0,total:preview.notes.count,stage:"Ready to import")
         prepared=true
+        if current.confirmed {
+            let verified=try await service.report(); report=verified
+            switch verified.continuation {
+            case .complete:
+                finished=true; message="Import complete. All notes are accounted for; no resume is needed."
+            case .indexing:
+                message="Notes are imported. Search indexing or finalization remains pending; continuing will not create duplicate notes."
+            case .needsAttention:
+                message="This saved import needs attention. Review Details before retrying; completed notes are retained."
+            case .interrupted:
+                message="An unfinished import has notes remaining. Continue safely using its retained destination."
+            }
+        }
     }
     func run() {
         guard canImport, let service, var draft=plan, let entry=draft.exports.first else { return }
