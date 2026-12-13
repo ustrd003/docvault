@@ -57,6 +57,9 @@ public enum CheckpointConflictRecovery {
         let path=String(target.path.dropFirst(base.count))
         guard path.range(of:"^migrations/[a-f0-9]{64}(/sessions/[A-Fa-f0-9-]{36})?/checkpoint\\.json$",options:.regularExpression) != nil,
               !recoveryDirectory.resolvingSymlinksInPath().path.hasPrefix(root.resolvingSymlinksInPath().path+"/") else { throw RecoveryError.unsafePath }
+        // First publication has no OS version to recover. Do not require the
+        // checkpoint to exist before the coordinated writer creates it.
+        guard FileManager.default.fileExists(atPath:target.path) else { return 0 }
         var component=root
         for part in path.split(separator:"/") {
             component.appendPathComponent(String(part))
