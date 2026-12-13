@@ -8,7 +8,9 @@ import DocVaultServices
 @MainActor final class ENEXImportModel:ObservableObject {
     @Published var notebooks:[NotebookChoice]=[]
     @Published var notebook=""
-    @Published var newNotebook=""
+    @Published var exports:[WizardExportPlan]=[]
+    @Published var targets:[UUID:String]=[:]
+    @Published var names:[UUID:String]=[:]
     @Published var sourceName="No file selected"
     @Published var policy="copy"
     @Published var duplicateCount=0
@@ -27,7 +29,7 @@ import DocVaultServices
     private var cancellation=ExtractionCancellation()
     private var task:Task<Void,Never>?
     private var closeTask:Task<Void,Never>?
-    private var deleted:[MigrationDeletedNote]=[]
+    private var deleted:[UUID:[MigrationDeletedNote]]=[:]
     var planIsConfirmed:Bool { plan?.confirmed == true }
     var destination:String { library?.rootPath ?? "" }
     var total:Int { plan.map { $0.exports.reduce(0) { $0+($1.preview?.notes.count ?? 0) } } ?? update.total }
@@ -41,7 +43,10 @@ import DocVaultServices
         guard update.stage == "Importing notes" || update.stage == "Verifying attachments", update.total > 0 else { return nil }
         return min(0.94,Double(update.completed)/Double(update.total)*0.94)
     }
-    var canImport:Bool { prepared && !busy && (notebook != "new" || !newNotebook.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) }
+    var canImport:Bool { prepared && !busy && !exports.isEmpty && exports.allSatisfy { entry in
+        guard let target=targets[entry.id] else { return false }
+        return target != "new" || !(names[entry.id] ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+    } }
     func attach(_ model:LibraryViewModel) async {
         await closeTask?.value; closeTask=nil
         guard library == nil else { return }; library=model
@@ -55,26 +60,20 @@ import DocVaultServices
     }
     func chooseFile() {
         guard !busy, let store else { return }
-        let panel=NSOpenPanel(); panel.allowedContentTypes=[UTType(filenameExtension:"enex") ?? .xml]; panel.allowsMultipleSelection=false
-        guard panel.runModal() == .OK, let url=panel.url else { return }
+        let panel=NSOpenPanel(); panel.allowedContentTypes=[UTType(filenameExtension:"enex") ?? .xml]; panel.allowsMultipleSelection=true
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }; let urls=panel.urls
         busy=true; library?.importBusy=true; message=""; finished=false; prepared=false; report=nil; policy="copy"; started=Date(); cancellation=ExtractionCancellation()
-        sourceName=url.lastPathComponent
+        sourceName=urls.map(\.lastPathComponent).joined(separator:", ")
         update = .init(completed:0,total:0,stage:"Reading export and verifying source archive")
         task=Task {
             defer { busy=false; library?.importBusy=false }
-            let access=url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let access=urls.filter { $0.startAccessingSecurityScopedResource() }; defer { access.forEach { $0.stopAccessingSecurityScopedResource() } }
             do {
                 await service?.close(); service=nil
-                let hash=try await Task.detached(priority:.utility) { try LocalLibraryStore.checksum(of:url) }.value
-                let pending=try await store.savedProductionMigrationPlans().filter { $0.simpleImport == true && $0.confirmed && $0.status != "complete" && $0.exports.first?.sha256 == hash }.sorted { $0.updatedAt > $1.updatedAt }.first
+                let hashes=try await Task.detached(priority:.utility) { try urls.map { try LocalLibraryStore.checksum(of:$0) } }.value
+                let pending=try await store.savedProductionMigrationPlans().filter { $0.simpleImport == true && $0.confirmed && $0.status != "complete" && Set($0.exports.map(\.sha256)) == Set(hashes) }.sorted { $0.updatedAt > $1.updatedAt }.first
                 service=try await .activeImport(store:store,resume:pending?.id)
-                if pending == nil {
-                    // Each independent export starts with its own editable notebook
-                    // proposal, never the destination retained by the previous import.
-                    notebook="new"
-                    newNotebook=url.deletingPathExtension().lastPathComponent
-                    try await service?.addSources([url],cancelled:{ [cancellation] in cancellation.isCancelled })
-                }
+                if pending == nil { try await service?.addSources(urls,cancelled:{ [cancellation] in cancellation.isCancelled }) }
                 try await load()
             } catch { message=error.localizedDescription; prepared=false }
         }
@@ -82,14 +81,20 @@ import DocVaultServices
     private func load() async throws {
         guard let service else { return }
         let current=await service.currentPlan(); plan=current
-        guard let entry=current.exports.first, let preview=entry.preview else { throw LibraryStorageError.invalid(current.exports.first?.error ?? "Export preparation did not finish. Select the source file again to retry.") }
-        sourceName=current.exports.count > 1 ? "Interrupted import — \(current.exports.count) retained files" : entry.sourceName
-        deleted=try await service.deletedNoteOptions()[entry.id] ?? []
-        duplicateCount=Set(preview.notes.filter { !$0.potentialDuplicates.isEmpty }.map(\.id)).union(deleted.map(\.id)).count
-        trashCount=deleted.filter { $0.state == .trashed }.count
-        if current.confirmed { notebook=entry.targetNotebookID?.uuidString ?? notebook }
-        else if notebook == "new" { newNotebook=(sourceName as NSString).deletingPathExtension }
-        update = .init(completed:0,total:preview.notes.count,stage:"Ready to import")
+        guard let entry=current.exports.first, entry.preview != nil else { throw LibraryStorageError.invalid(current.exports.first?.error ?? "Export preparation did not finish. Select the source file again to retry.") }
+        guard current.exports.allSatisfy({ $0.preview != nil }) else { throw LibraryStorageError.invalid("One or more exports could not be prepared. Reselect readable exports; retained archives are preserved.") }
+        exports=current.exports
+        sourceName=current.exports.map(\.sourceName).joined(separator:", ")
+        deleted=try await service.deletedNoteOptions()
+        duplicateCount=current.exports.reduce(0) { count,item in count+Set((item.preview?.notes ?? []).filter { !$0.potentialDuplicates.isEmpty }.map(\.id)).union((deleted[item.id] ?? []).map(\.id)).count }
+        trashCount=deleted.values.flatMap { $0 }.filter { $0.state == .trashed }.count
+        for item in current.exports {
+            let proposal=current.notebooks.first { $0.id == item.targetNotebookID }
+            targets[item.id]=current.confirmed ? item.targetNotebookID?.uuidString : (proposal == nil ? item.targetNotebookID?.uuidString : "new")
+            names[item.id]=proposal?.name ?? (item.sourceName as NSString).deletingPathExtension
+        }
+        notebook=entry.targetNotebookID?.uuidString ?? ""
+        update = .init(completed:0,total:total,stage:"Ready to import")
         prepared=true
         if current.confirmed {
             let verified=try await service.report(); report=verified
@@ -113,16 +118,27 @@ import DocVaultServices
             defer { busy=false; library?.importBusy=false }
             do {
                 if !draft.confirmed {
-                    if notebook == "new" {
-                        let proposal=WizardNotebookProposal(name:try NotebookCatalog.validatedName(newNotebook)); draft.notebooks=[proposal]; selected=proposal.id
-                    } else { selected=UUID(uuidString:notebook); draft.notebooks=[] }
-                    guard let selected else { throw LibraryStorageError.invalid("Select a destination notebook.") }
-                    draft.groups=[]; draft.exports[0].targetNotebookID=selected; draft.exports[0].tagPolicy = .preserveDistinctSpellings
-                    draft.exports[0].decisions.skipOrdinals=[]; draft.exports[0].decisions.deletedNotes=nil
-                    let duplicates=Set((entry.preview?.notes ?? []).filter { !$0.potentialDuplicates.isEmpty }.map(\.id)).union(deleted.map(\.id))
-                    if policy == "skip" { draft.exports[0].decisions.skipOrdinals=duplicates }
-                    if policy == "restore" {
-                        draft.exports[0].decisions.deletedNotes=Dictionary(uniqueKeysWithValues:deleted.filter { $0.state == .trashed }.map { ($0.id,MigrationDeletedDecision($0)) })
+                    draft.groups=[]; draft.notebooks=[]
+                    for index in draft.exports.indices {
+                        let item=draft.exports[index]
+                        let target:UUID
+                        if targets[item.id] == "new" {
+                            let proposal=WizardNotebookProposal(name:try NotebookCatalog.validatedName(names[item.id] ?? ""))
+                            draft.notebooks.append(proposal); target=proposal.id
+                        } else {
+                            guard let id=UUID(uuidString:targets[item.id] ?? "") else { throw LibraryStorageError.invalid("Select a destination for every export.") }
+                            target=id
+                        }
+                        if index == 0 { selected=target }
+                        draft.exports[index].targetNotebookID=target
+                        draft.exports[index].tagPolicy = .preserveDistinctSpellings
+                        draft.exports[index].decisions.skipOrdinals=[]; draft.exports[index].decisions.deletedNotes=nil
+                        let choices=deleted[item.id] ?? []
+                        let duplicates=Set((item.preview?.notes ?? []).filter { !$0.potentialDuplicates.isEmpty }.map(\.id)).union(choices.map(\.id))
+                        if policy == "skip" { draft.exports[index].decisions.skipOrdinals=duplicates }
+                        if policy == "restore" {
+                            draft.exports[index].decisions.deletedNotes=Dictionary(uniqueKeysWithValues:choices.filter { $0.state == .trashed }.map { ($0.id,MigrationDeletedDecision($0)) })
+                        }
                     }
                     try await service.updateDraft(draft); _ = try await service.review(); try await service.confirm(destinationLibraryID:draft.libraryID)
                 } else { selected=entry.targetNotebookID }
@@ -171,12 +187,23 @@ struct ENEXMigrationWizard:View {
                 Text("\(model.attachments) attachments verified")
                 if model.pending > 0 { Text("\(model.pending) notes remain unprocessed; completed notes are retained.").font(.caption) }
             } else {
-                HStack { Text(model.sourceName).lineLimit(2); Spacer(); Button("Select ENEX File…") { model.chooseFile() }.disabled(model.busy) }
-                Picker("Destination notebook",selection:$model.notebook) {
-                    ForEach(model.notebooks) { Text($0.classificationName).tag($0.id.uuidString) }
-                    Text("Create New Notebook…").tag("new")
-                }.disabled(model.busy || model.planIsConfirmed)
-                if model.notebook == "new" { TextField("Notebook name",text:$model.newNotebook).disabled(model.busy) }
+                HStack { Text(model.sourceName).lineLimit(2); Spacer(); Button("Select ENEX Files…") { model.chooseFile() }.disabled(model.busy) }
+                ScrollView {
+                    VStack(alignment:.leading,spacing:12) {
+                        ForEach(model.exports) { entry in
+                            VStack(alignment:.leading,spacing:6) {
+                                Text(entry.sourceName).font(.headline)
+                                Picker("Destination notebook",selection:Binding(get:{ model.targets[entry.id] ?? "new" },set:{ model.targets[entry.id]=$0 })) {
+                                    ForEach(model.notebooks) { Text($0.classificationName).tag($0.id.uuidString) }
+                                    Text("Create New Notebook…").tag("new")
+                                }.disabled(model.busy || model.planIsConfirmed)
+                                if model.targets[entry.id] == "new" {
+                                    TextField("Notebook name",text:Binding(get:{ model.names[entry.id] ?? "" },set:{ model.names[entry.id]=$0 })).disabled(model.busy)
+                                }
+                            }
+                        }
+                    }
+                }.frame(maxHeight:240)
                 if model.duplicateCount > 0 {
                     Text("\(model.duplicateCount) possible duplicates or previously deleted notes. Copies are allowed.").font(.callout)
                     Picker("Apply to all duplicates in this file",selection:$model.policy) {
@@ -214,7 +241,7 @@ struct ENEXMigrationWizard:View {
             Spacer(minLength:4)
             HStack {
                 if model.busy { Button("Cancel") { model.cancel() } }
-                else if model.finished { Button("Done") { dismiss() }.keyboardShortcut(.defaultAction); Button("Import Another File") { model.another() } }
+                else if model.finished { Button("Done") { dismiss() }.keyboardShortcut(.defaultAction); Button("Import More Files") { model.another() } }
                 else { Button("Cancel") { dismiss() }; Spacer(); Button("Import") { model.run() }.keyboardShortcut(.defaultAction).disabled(!model.canImport) }
             }
         }.padding(22).frame(minWidth:620,minHeight:400)

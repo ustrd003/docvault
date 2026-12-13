@@ -1048,8 +1048,11 @@ extension LocalLibraryStore {
                 payload = try JSONSerialization.data(withJSONObject:object,options:.sortedKeys)
             }
             try productionFiles.write(payload,to:url)
-        } else { try data.write(to:url,options:.atomic) }
-        let file = try FileHandle(forWritingTo: url); defer { try? file.close() }; try file.synchronize()
+        } else {
+            try data.write(to:url,options:.atomic)
+            let file=try FileHandle(forWritingTo:url); defer { try? file.close() }; try file.synchronize()
+        }
+        // The coordinated production writer already synchronizes the file itself.
         try syncMigrationDirectory(url.deletingLastPathComponent())
     }
     private func syncMigrationDirectory(_ url: URL) throws {

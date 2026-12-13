@@ -18,6 +18,14 @@ final class ENEXMigrationParser: NSObject, XMLParserDelegate {
     private var xml: FileHandle?, enml: FileHandle?, attachment: FileHandle?
     private var text = "", quantum = "", md5 = Insecure.MD5(), padded = false
     private var ordinal = 0, resourceIndex = 0, seenData = false
+    private var decodedBuffer=Data()
+    private(set) var attachmentWriteCount=0
+    private func flushDecodedAttachment() throws {
+        guard !decodedBuffer.isEmpty else { return }
+        try attachment?.write(contentsOf:decodedBuffer)
+        md5.update(data:decodedBuffer); attachmentWriteCount += 1
+        decodedBuffer.removeAll(keepingCapacity:true)
+    }
     init(directory: URL, cancelled: @escaping @Sendable () -> Bool) { self.directory = directory; self.cancelled = cancelled }
     deinit { try? xml?.close(); try? enml?.close(); try? attachment?.close() }
     static func parse(_ source: URL, into directory: URL, cancelled: @escaping @Sendable () -> Bool) throws -> ENEXMigrationParser {
@@ -86,7 +94,7 @@ final class ENEXMigrationParser: NSObject, XMLParserDelegate {
                 for c in string where !c.isWhitespace {
                     if padded { note?.invalid = true; continue }; quantum.append(c)
                     if quantum.count == 4 {
-                        if let bytes = Data(base64Encoded: quantum) { try attachment?.write(contentsOf: bytes); md5.update(data: bytes) }
+                        if let bytes = Data(base64Encoded: quantum) { decodedBuffer.append(bytes); if decodedBuffer.count >= 65536 { try flushDecodedAttachment() } }
                         else { note?.invalid = true }
                         if quantum.contains("=") { padded = true }; quantum = ""
                     }
@@ -107,6 +115,7 @@ final class ENEXMigrationParser: NSObject, XMLParserDelegate {
             if path == ["en-export","note","resource","data"] {
                 if !quantum.isEmpty { note?.invalid = true }
                 if let attachment {
+                    try flushDecodedAttachment()
                     try attachment.synchronize(); try attachment.close(); self.attachment = nil
                     let file = noteDirectory.appendingPathComponent("resources/\(resourceIndex).bin")
                     resource?.file = try Self.file(file, relative: "resources/\(resourceIndex).bin")

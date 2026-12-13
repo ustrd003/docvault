@@ -118,12 +118,15 @@ private final class ENEXDelegate: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) { self.parser(parser, foundCharacters: String(decoding: CDATABlock, as: UTF8.self)) }
     func decode(_ string: String, parser: XMLParser) {
         guard resource?.attributes["data.encoding"] == "base64" else { return }
+        var decoded=Data()
+        defer { if !decoded.isEmpty { resourceMD5.update(data:decoded) } }
         for c in string {
             if c.isWhitespace { continue }
             if paddingSeen { if resource?.warnings.contains("Malformed base64 resource.") == false { resource?.warnings.append("Malformed base64 resource.") }; continue }
             encoded.append(c)
             if encoded.count == 4 {
-                if let bytes = Data(base64Encoded: encoded) { resource?.decodedBytes += bytes.count; resourceMD5.update(data: bytes) }
+                if let bytes = Data(base64Encoded: encoded) { resource?.decodedBytes += bytes.count; decoded.append(bytes)
+                    if decoded.count >= 65536 { resourceMD5.update(data:decoded); decoded.removeAll(keepingCapacity:true) } }
                 else if resource?.warnings.contains("Malformed base64 resource.") == false { resource?.warnings.append("Malformed base64 resource.") }
                 if encoded.contains("=") { paddingSeen = true }; encoded = ""
             }
