@@ -154,6 +154,8 @@ struct NoteDocumentWorkspace:View,Equatable {
     @State private var message=""
     @State private var editing=false
     @State private var attachmentSheet=false
+    @State private var formattingDetails=false
+    @State private var attachmentDetails=false
     @State private var attachmentLoading=false
     @State private var preview:AttachmentChoice?
     @State private var external:Int?
@@ -170,11 +172,17 @@ struct NoteDocumentWorkspace:View,Equatable {
                     Button("Note · Original Formatting") { Task { if await flushInline() { mode="unified" } } }
                     Button("Plain Text") { Task { if await flushInline() { mode="plain" } } }
                     if record.note != nil,record.migration != nil { Button("Original Imported Formatting") { Task { if await flushInline() { mode="original" } } } }
+                    if let rich,!rich.warnings.isEmpty {
+                        Divider()
+                        Button("Formatting & Coverage (\(rich.warnings.count))…") { formattingDetails=true }
+                    }
                 } label: { NoteControlLabel(title:"View",symbol:"text.alignleft") }
                     .menuStyle(.borderlessButton).fixedSize().accessibilityIdentifier("noteViewMenu")
                 if !resources.isEmpty {
                     Menu {
                         ForEach(Array(resources.enumerated()),id:\.offset) { index,resource in Button(NoteAttachmentPresentation.label(resource,index:index)) { showAttachment(index) } }
+                        Divider()
+                        Button("Original Attachments & Added Files…") { attachmentDetails=true }
                     } label: { NoteControlLabel(title:"Attachments (\(resources.count))",symbol:"paperclip") }
                         .menuStyle(.borderlessButton).fixedSize().accessibilityIdentifier("noteAttachmentsMenu")
                 }
@@ -197,26 +205,8 @@ struct NoteDocumentWorkspace:View,Equatable {
             } else if mode != "plain",let rich {
                 RichENMLWebView(preview:rich,failed:{ error in message=error;mode="plain" },attachmentSelected:showAttachment,created:{ view in webView=view;registerInlineFlush();publishActions() },ready:{ Task { await inlineReady() } },edited:inlineEditHandler)
                     .id(rich.id).frame(maxWidth:.infinity,maxHeight:.infinity)
-                if !rich.warnings.isEmpty { DisclosureGroup("Formatting & Coverage (\(rich.warnings.count))") { ForEach(rich.warnings,id:\.self) { Text($0).font(.caption).textSelection(.enabled) } } }
             } else if let content { SafeNoteTextView(content:content) }
             else { ProgressView("Loading verified note…").frame(maxWidth:.infinity,maxHeight:.infinity) }
-            if !resources.isEmpty {
-                DisclosureGroup("Original Attachments & Added Files (\(resources.count))") {
-                    ScrollView {
-                        ForEach(Array(resources.enumerated()),id:\.offset) { index,resource in
-                            HStack {
-                                Text(NoteAttachmentPresentation.label(resource,index:index)).lineLimit(2)
-                                Text(resource.mime).font(.caption)
-                                Spacer()
-                                Button("View") { showAttachment(index) }
-                                Button("Export…") { exportAttachment(index) }.disabled(resource.file == nil)
-                                Button("Open…") { external=index }.disabled(resource.file == nil)
-                            }
-                            if resource.file == nil { Text("Missing archived attachment; no substitute file is used.").font(.caption) }
-                        }
-                    }.frame(maxHeight:140)
-                }
-            }
             if !message.isEmpty { Text(message).font(.caption).textSelection(.enabled) }
         }.padding(16)
         .clipped()
@@ -243,6 +233,30 @@ struct NoteDocumentWorkspace:View,Equatable {
             Button("Discard Edits",role:.destructive) { Task { do { try await model.clearInlineDraft(record.id);inlineDirty=false;inlineDocument=try await model.editableNote(record.id);inlineRevision=record.revision.id;await loadRich(original:false);publishActions() } catch { message=error.localizedDescription } } }
         }
         .task(id:"\(record.id)-\(record.revision.id)-\(mode)-\(attachmentIndex)") { if mode == "attachment" { await loadAttachment() } }
+        .sheet(isPresented:$formattingDetails) {
+            VStack(alignment:.leading,spacing:16) {
+                HStack { Text("Formatting & Coverage").font(.headline);Spacer();Button("Done") { formattingDetails=false } }
+                ScrollView { VStack(alignment:.leading,spacing:12) { ForEach(rich?.warnings ?? [],id:\.self) { Text($0).textSelection(.enabled) } } }
+            }.padding(20).frame(width:560,height:300)
+        }
+        .sheet(isPresented:$attachmentDetails) {
+            VStack(alignment:.leading,spacing:16) {
+                HStack { Text("Original Attachments & Added Files").font(.headline);Spacer();Button("Done") { attachmentDetails=false } }
+                    ScrollView {
+                        ForEach(Array(resources.enumerated()),id:\.offset) { index,resource in
+                            HStack {
+                                Text(NoteAttachmentPresentation.label(resource,index:index)).lineLimit(2)
+                                Text(resource.mime).font(.caption)
+                                Spacer()
+                                Button("View") { attachmentDetails=false;showAttachment(index) }
+                                Button("Export…") { exportAttachment(index) }.disabled(resource.file == nil)
+                                Button("Open…") { external=index }.disabled(resource.file == nil)
+                            }
+                            if resource.file == nil { Text("Missing archived attachment; no substitute file is used.").font(.caption) }
+                        }
+                    }.frame(minHeight:180)
+            }.padding(20).frame(minWidth:640,minHeight:260)
+        }
         .sheet(isPresented:$editing) { NoteEditorWorkspace(model:model,record:record) }
         .sheet(isPresented:$attachmentSheet) {
             VStack {
@@ -390,7 +404,7 @@ private struct AttachmentPreview: View {
         else if NoteAttachmentPresentation.supportsInline(choice.mime), let image = NSImage(contentsOf:choice.url) {
             Image(nsImage:image).resizable().scaledToFit().padding().accessibilityLabel(choice.url.lastPathComponent)
         } else {
-            ContentUnavailableView("No Safe Inline Preview",systemImage:"doc",description:Text("\(choice.url.lastPathComponent) · \(choice.mime). The verified attachment is available; use Open Original in Original Attachments."))
+            ContentUnavailableView("No Safe Inline Preview",systemImage:"doc",description:Text("\(choice.url.lastPathComponent) · \(choice.mime). The verified attachment is available; use Open in the Attachments menu’s Original Attachments & Added Files window."))
         }
     }
 }

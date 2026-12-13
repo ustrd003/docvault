@@ -1,3 +1,9 @@
+# Note preview details relocated — build19 installed
+
+Removed the bottom Formatting & Coverage and Original Attachments & Added Files disclosure sections. Their contents remain available in detail windows from the existing View and Attachments menus; attachment view/export/open actions and missing-file notices remain. Updated the unsupported-preview guidance. No content, storage, schema or rendering security changes.
+
+One Release build19 succeeded; installed with the rollback-safe installer after Bill confirmed Quit. Installed signature, version and executable match verified. Diff whitespace check passed. Native menu/sheet interaction remains Bill’s manual acceptance; no regression/AI/OCR tests or production data operations. Local commit only.
+
 # Default document sort — build18 installed
 
 Unset workspace sort and invalid-sort fallbacks now use Edited · Newest first (modified) rather than import date. Existing persisted global/per-notebook choices remain; no preference migration or document metadata changes. Underlying existing edit-date comparator unchanged. One Release build18 passed and installed after process check confirmed DocVault closed, with version/signature/executable verified. No additional regression tests for this default-only change; current UI ordering remains manual acceptance where saved overrides exist. One local source/docs commit, no push.
