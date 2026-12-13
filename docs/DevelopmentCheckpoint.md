@@ -1,3 +1,9 @@
+# Generic library-work banner — build17 installed
+
+Bill requested replacing misleading Opening local library wording. The no-document busy banner also covers notebook deletion, so use Updating library / Checking library information and synchronization. Actual document processing and cancellation text remain. Wording only; no storage behavior or production operations changed. Final Release build17 passed and installed after normal Quit, with version/signature/executable verified. No regression tests for this small string edit. One local source/docs commit; no push.
+
+Bill also asked why empty-notebook deletion is slow. Relevant source confirms deleteEmptyNotebook calls reloadSynchronizedChanges, which checks the global journal and library fingerprint and can reverify records or reload production records before catalog publication. No timings or optimization of that path were performed in this wording-only update. Do not claim the deletion latency was fixed, automatically retry deletion, or weaken its integrity guard.
+
 # Transient catalog-check error lifecycle — build16 installed
 
 The temporary requireIndexedWrites catalog-check error was retained in LibraryViewModel.errorMessage after synchronization recovered. Track only that exact typed pending error with its library UUID. Refresh clears it only when the same library is current/writable, without warnings/tag recovery, and only if no other error replaced it. Genuine conflicts, draft failures and unrelated errors remain. Clearing status does not retry failed deletion or other mutations.

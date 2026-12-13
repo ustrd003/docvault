@@ -443,13 +443,13 @@ struct LibraryView: View {
     private var processingBanner: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                OperationProgressView(stage:model.cancellationRequested ? "Cancelling safely…" : "Processing on this Mac")
+                OperationProgressView(stage:model.cancellationRequested ? "Cancelling safely…" : (model.processingID == nil ? "Updating library" : "Processing on this Mac"))
                 if model.cancellationRequested { Text("Cancelling… completed work is being retained.") }
                 else if let progress = model.analysisProgress {
                     Text(progress.isRefiningFilename ? "Refining descriptive filename…" : progress.plannedChunks == 0 ? "Preparing bounded analysis…" : "\(progress.mode.label) · \(progress.completedChunks)/\(progress.plannedChunks) chunks · \(progress.analyzedPages)/\(progress.totalPages) pages")
                 } else if let progress = model.extractionProgress {
                     Text("\(progress.stage) · \(progress.completedPages)/\(progress.totalPages) pages").accessibilityIdentifier("ocrProgress")
-                } else { Text(model.processingID == nil ? "Opening local library…" : "Preparing document processing…") }
+                } else { Text(model.processingID == nil ? "Checking library information and synchronization…" : "Preparing document processing…") }
                 if let id = model.processingID, let record = model.documents.first(where: { $0.id == id }) { Text(fields(record).filename).font(.caption).foregroundStyle(.primary).lineLimit(1) }
             }.font(.callout)
             Spacer()
