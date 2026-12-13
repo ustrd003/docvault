@@ -28,6 +28,7 @@ final class LibraryViewModel: ObservableObject {
     private var lastContentVersion:Int?
     private var lastSyncProgress=Date.distantPast
     private var lastSyncPhase=""
+    private var transientCatalogError:(library:UUID?,message:String)?
     private var refreshGeneration = UUID()
     private var draftSaveGeneration = UUID()
     @Published var libraryID: UUID?
@@ -208,6 +209,12 @@ final class LibraryViewModel: ObservableObject {
         if tagRecoveryRequired != snapshot.tagRecoveryRequired { tagRecoveryRequired=snapshot.tagRecoveryRequired }
         if libraryWarnings != snapshot.warnings { libraryWarnings=snapshot.warnings }
         if storageMessage != snapshot.synchronization.message { storageMessage=snapshot.synchronization.message }
+        if let pending=transientCatalogError,pending.library == snapshot.libraryID,
+           snapshot.synchronization.phase == "current",snapshot.synchronization.writable,
+           snapshot.warnings.isEmpty,!snapshot.tagRecoveryRequired {
+            if errorMessage == pending.message { errorMessage=nil }
+            transientCatalogError=nil
+        }
         if changed {
             tagCatalog=snapshot.tagCatalog; tagCounts=snapshot.tagCounts; notebookCatalog=snapshot.notebookCatalog
             groupCounts=snapshot.groupCounts; libraryKind=snapshot.kind; libraryID=snapshot.libraryID
@@ -465,6 +472,11 @@ final class LibraryViewModel: ObservableObject {
     }
 
     private func show(_ error: Error) {
+        transientCatalogError=nil
+        if case .pending(let detail) = error as? LibraryStorageError,
+           detail == "Checking the library’s catalogs and deletion/conflict state. Cached documents remain readable; retry editing after synchronization." {
+            transientCatalogError=(libraryID,error.localizedDescription)
+        }
         if let error = error as? TagManagementError { errorMessage = error.localizedDescription }
         else if let error = error as? AIConfigurationError { errorMessage = error.localizedDescription }
         else if let error = error as? NotebookError { errorMessage = error.localizedDescription }

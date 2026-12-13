@@ -1,3 +1,9 @@
+# Transient catalog-check error lifecycle — build16 installed
+
+The temporary requireIndexedWrites catalog-check error was retained in LibraryViewModel.errorMessage after synchronization recovered. Track only that exact typed pending error with its library UUID. Refresh clears it only when the same library is current/writable, without warnings/tag recovery, and only if no other error replaced it. Genuine conflicts, draft failures and unrelated errors remain. Clearing status does not retry failed deletion or other mutations.
+
+One Release build16 passed; installed after Bill quit normally and verified version/signature/executable. UI-only lifecycle change; no storage/integrity policy changes or production operations. No broad regressions, AI/OCR or screenshots. Native pending-to-ready acceptance remains manual: wait for ready state, confirm stale transient error clears, then explicitly retry an intended action. Notebook deletion was not retried. One local source/docs commit; no push.
+
 # Nested notebook context-menu correction — build15 installed
 
 Reviewed Bill's supplied recording locally: a nested notebook's right-click received the parent DisclosureGroup context menu and Move Notebook Group dialog. Scoped group menu/drag/drop interactions to the group label, leaving descendants their own targets. Move dialogs display the specific target name and distinguish notebook/group. Storage, cycle/duplicate validation, original files and production hierarchy unchanged.
