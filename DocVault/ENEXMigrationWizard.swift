@@ -8,6 +8,7 @@ import DocVaultServices
 @MainActor final class ENEXImportModel:ObservableObject {
     @Published var notebooks:[NotebookChoice]=[]
     @Published var notebook=""
+    @Published var resumablePlans:[ENEXWizardPlan]=[]
     @Published var exports:[WizardExportPlan]=[]
     @Published var targets:[UUID:String]=[:]
     @Published var names:[UUID:String]=[:]
@@ -53,16 +54,37 @@ import DocVaultServices
         do {
             let active=try model.migrationDestination(); store=active
             notebooks=try await active.snapshot().notebooks
-            notebook=notebooks.first?.id.uuidString ?? "new"
-            let pending=try await active.savedProductionMigrationPlans().filter { $0.confirmed && $0.status != "complete" }.sorted { $0.updatedAt > $1.updatedAt }.first
-            if let pending { service=try await .activeImport(store:active,resume:pending.id); try await load() }
+            resetPresentation()
+            resumablePlans=try await active.savedProductionMigrationPlans().filter { $0.confirmed && $0.status != "complete" }.sorted { $0.updatedAt > $1.updatedAt }
+            // Opening the window means a new import. Retained work is never
+            // discarded or loaded implicitly; the user chooses Resume explicitly.
         } catch { message=error.localizedDescription }
+    }
+    private func resetPresentation() {
+        plan=nil; exports=[]; targets=[:]; names=[:]; deleted=[:]
+        prepared=false; finished=false; report=nil; message=""
+        sourceName="No files selected"; notebook=""; policy="copy"
+        duplicateCount=0; trashCount=0; started=nil
+        update = .init(completed:0,total:0,stage:"Choose ENEX files")
+    }
+    func resume(_ saved:ENEXWizardPlan) {
+        guard !busy,let store else { return }
+        busy=true; resetPresentation()
+        task=Task {
+            defer { busy=false }
+            do {
+                await service?.close()
+                service=try await .activeImport(store:store,resume:saved.id)
+                try await load()
+            } catch { message=error.localizedDescription }
+        }
     }
     func chooseFile() {
         guard !busy, let store else { return }
         let panel=NSOpenPanel(); panel.allowedContentTypes=[UTType(filenameExtension:"enex") ?? .xml]; panel.allowsMultipleSelection=true
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }; let urls=panel.urls
-        busy=true; library?.importBusy=true; message=""; finished=false; prepared=false; report=nil; policy="copy"; started=Date(); cancellation=ExtractionCancellation()
+        resetPresentation()
+        busy=true; library?.importBusy=true; started=Date(); cancellation=ExtractionCancellation()
         sourceName=urls.map(\.lastPathComponent).joined(separator:", ")
         update = .init(completed:0,total:0,stage:"Reading export and verifying source archive")
         task=Task {
@@ -181,6 +203,13 @@ struct ENEXMigrationWizard:View {
         VStack(alignment:.leading,spacing:16) {
             Text("Import from Evernote").font(.title2.bold())
             Text("Active library: \(library.rootPath)").font(.caption).textSelection(.enabled)
+            if !model.resumablePlans.isEmpty {
+                Menu("Resume Saved Import…") {
+                    ForEach(model.resumablePlans) { saved in
+                        Button(saved.exports.map(\.sourceName).joined(separator:", ")) { model.resume(saved) }
+                    }
+                }.disabled(model.busy)
+            }
             if model.finished {
                 Text(model.message).font(.headline)
                 Text("\(model.imported) notes imported · \(model.skipped) skipped · \(model.failed) failed")
