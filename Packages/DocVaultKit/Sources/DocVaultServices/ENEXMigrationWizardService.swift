@@ -184,7 +184,7 @@ public actor ENEXMigrationWizardService {
         guard !executing, let index = plan.exports.firstIndex(where: { $0.id == exportID }) else { throw LibraryError.invalidState }
         plan.exports[index].decisions = decisions; try await save()
     }
-    public func execute(retryFailed: Bool = false, cancelled: @escaping @Sendable () -> Bool = { false }, progress: @escaping @Sendable (MigrationExecutionProgress) -> Void = { _ in }) async throws -> ENEXWizardReport {
+    public func execute(retryFailed: Bool = false, selectedExportHashes:Set<String>? = nil, cancelled: @escaping @Sendable () -> Bool = { false }, progress: @escaping @Sendable (MigrationExecutionProgress) -> Void = { _ in }) async throws -> ENEXWizardReport {
         guard plan.confirmed, !executing else { throw LibraryError.invalidState }
         executing = true; defer { executing = false }
         plan.status = "running"; plan.step = 3; try await save()
@@ -198,7 +198,7 @@ public actor ENEXMigrationWizardService {
                 guard !candidates.isEmpty else { throw NotebookError.circularGroup }
                 for group in candidates { try await store.createWizardGroup(id:group.id,name:group.name,parentID:group.parentID); pending.removeAll { $0.id == group.id } }
             }
-            let selected = Set(plan.exports.compactMap(\.targetNotebookID))
+            let selected = Set(plan.exports.filter { selectedExportHashes?.contains($0.sha256) ?? true }.compactMap(\.targetNotebookID))
             for notebook in plan.notebooks where selected.contains(notebook.id) {
                 let snapshot = try await store.snapshot()
                 if !snapshot.notebooks.contains(where: { $0.id == notebook.id }) { _ = try await store.createNotebook(name:notebook.name,id:notebook.id,parentGroupID:notebook.parentID) }
@@ -207,6 +207,7 @@ public actor ENEXMigrationWizardService {
             for index in plan.exports.indices {
                 if cancelled() { break }
                 let entry = plan.exports[index]
+                guard selectedExportHashes?.contains(entry.sha256) ?? true else { continue }
                 guard entry.preview != nil, let notebookID = entry.targetNotebookID, let notebook = validated.notebooks.first(where: { $0.id == notebookID }) else { continue }
                 let offset = completed
                 progress(.init(completed:offset,total:total,stage:"Migrating export \(index+1) of \(plan.exports.count)"))

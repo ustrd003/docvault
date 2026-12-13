@@ -124,21 +124,41 @@ final class ProductionLibraryFiles {
         }
         return Self.hash(Data(parts.joined(separator:"\n").utf8))
     }
+    private static let receiptKeys:Set<URLResourceKey> = [.contentModificationDateKey,.fileSizeKey,.fileResourceIdentifierKey,.generationIdentifierKey,.isRegularFileKey,.isSymbolicLinkKey,.isUbiquitousItemKey,.ubiquitousItemDownloadingStatusKey,.ubiquitousItemIsDownloadingKey,.ubiquitousItemHasUnresolvedConflictsKey]
+    private var receiptStamps:[String:String]=[:]
+    private(set) var receiptValidations=0
+    private func receiptStamp(_ url:URL) throws -> String {
+        // These URLs are freshly enumerated with prefetched resource values on
+        // every scan. Never reuse a directory listing across publications.
+        let v=try url.resourceValues(forKeys:Self.receiptKeys)
+        guard v.isSymbolicLink != true,v.isRegularFile == true else { throw LibraryError.unsafePath }
+        if v.ubiquitousItemHasUnresolvedConflicts == true { throw LibraryStorageError.conflict(url.lastPathComponent) }
+        if v.isUbiquitousItem == true {
+            guard v.ubiquitousItemIsDownloading != true,v.ubiquitousItemDownloadingStatus == .current || v.ubiquitousItemDownloadingStatus == .downloaded else { throw LibraryStorageError.pending("Revision receipt is not downloaded; nothing overwritten.") }
+        }
+        guard let date=v.contentModificationDate,let size=v.fileSize,let identity=v.fileResourceIdentifier else { throw LibraryError.integrityFailure }
+        return "\(date.timeIntervalSince1970):\(size):\(identity):\(String(describing:v.generationIdentifier)):\(String(describing:v.ubiquitousItemDownloadingStatus))"
+    }
     private func journalFiles() throws -> [URL] {
         let folder = root.appendingPathComponent("revisions")
         guard FileManager.default.fileExists(atPath:folder.path) else { return [] }
-        return try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil).filter { $0.pathExtension == "json" }
+        return try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:Array(Self.receiptKeys)).filter { $0.pathExtension == "json" }
     }
     func checkConflicts() throws {
         var heads:[String:String] = [:]
         for url in try journalFiles() {
-            try Self.available(url,current:false)
+            let stamp=try receiptStamp(url)
             let entry:LibraryRevisionCopy
-            if let cached = journalCache[url.lastPathComponent] { entry = cached }
+            if receiptStamps[url.lastPathComponent] == stamp,let cached=journalCache[url.lastPathComponent] { entry=cached }
             else {
+                // Immutable receipts are fully revalidated on first sight or any
+                // metadata/generation/download change, including OS conflict checks.
                 entry = try JSONDecoder().decode(LibraryRevisionCopy.self,from:Self.coordinatedRead(url))
-                guard entry.schemaVersion == 1, Self.hash(entry.data) == entry.sha256 else { throw LibraryError.integrityFailure }
+                receiptValidations += 1
+                guard entry.schemaVersion == 1,Self.hash(entry.data) == entry.sha256,UUID(uuidString:url.deletingPathExtension().lastPathComponent) == entry.id else { throw LibraryError.integrityFailure }
+                if let previous=journalCache[url.lastPathComponent],previous.sha256 != entry.sha256 { throw LibraryStorageError.conflict("An immutable revision receipt changed; both states require review.") }
                 _ = try Self.safe(entry.path,under:root); journalCache[url.lastPathComponent] = entry
+                receiptStamps[url.lastPathComponent]=stamp
             }
             // Operational plan lifecycles may legitimately delete/recreate this one path.
             // Its snapshots stay retained; authoritative document/catalog branches are checked normally.

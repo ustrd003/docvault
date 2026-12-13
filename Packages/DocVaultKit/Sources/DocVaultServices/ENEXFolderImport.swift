@@ -24,8 +24,11 @@ public enum ENEXFolderImport {
         }
         try walk(root,[]); return result
     }
-    public static func run(sourceRoot:URL,store:LocalLibraryStore,ledgerURL:URL,cancelled:@escaping @Sendable()->Bool = {false},progress:@escaping @Sendable(String)->Void = {_ in}) async throws {
-        let sources=try discover(sourceRoot), snapshot=try await store.snapshot()
+    public static func run(sourceRoot:URL,store:LocalLibraryStore,ledgerURL:URL,year:Int? = nil,auditOnly:Bool = false,cancelled:@escaping @Sendable()->Bool = {false},progress:@escaping @Sendable(String)->Void = {_ in}) async throws {
+        guard !auditOnly || year != nil else { throw LibraryError.invalidState }
+        let inventory=try discover(sourceRoot)
+        var sources=inventory
+        let snapshot=try await store.snapshot()
         let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys];let decoder=JSONDecoder()
         var ledger:Ledger
         if FileManager.default.fileExists(atPath:ledgerURL.path) {
@@ -45,6 +48,24 @@ public enum ENEXFolderImport {
         }
         let allHashes=Set(fingerprints.values)
         guard allHashes.count == sources.count else { throw LibraryStorageError.invalid("Identical exports appear at different source paths. Review their intended notebooks before importing; none were discarded.") }
+        if let year {
+            struct Decision:Codable { var source:String;var selected:Bool;var dates:ENEXRecency.Result }
+            var decisions:[Decision]=[]
+            for (index,source) in inventory.enumerated() {
+                if cancelled() { return }
+                let dates=try ENEXRecency.inspect(source.url,year:year,cancelled:cancelled)
+                decisions.append(.init(source:source.relativePath,selected:dates.recentNotes > 0,dates:dates))
+                progress("Date audit \(index+1)/\(inventory.count)")
+            }
+            try FileManager.default.createDirectory(at:ledgerURL.deletingLastPathComponent(),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+            try encoder.encode(decisions).write(to:ledgerURL.deletingLastPathComponent().appendingPathComponent("recency-\(year).json"),options:.atomic)
+            let eligible=Set(decisions.filter(\.selected).map(\.source))
+            sources=inventory.filter { eligible.contains($0.relativePath) }
+            progress("Selected \(sources.count)/\(inventory.count) exports with a note created or modified in \(year)")
+        }
+        if auditOnly { progress("Date audit complete; no imports executed");return }
+        let eligibleTotal=sources.count
+        let eligibleHashes=Set(sources.compactMap { fingerprints[$0.relativePath] })
         var processed=Set<UUID>()
         for (i,source) in sources.enumerated() {
             if cancelled() { return }
@@ -84,7 +105,7 @@ public enum ENEXFolderImport {
                     guard plan.exports.allSatisfy({allHashes.contains($0.sha256)}) else { throw LibraryError.invalidState }
                     // Existing explicit mappings may not silently defeat folder replication.
                     let catalog=try await store.snapshot().notebookCatalog
-                    for entry in plan.exports {
+                    for entry in plan.exports where eligibleHashes.contains(entry.sha256) {
                         guard let mappedSource=sources.first(where:{fingerprints[$0.relativePath] == entry.sha256}),
                               let notebook=catalog.notebooks.first(where:{$0.id == entry.targetNotebookID}),
                               catalog.path(to:notebook.parentGroupID).map(\.name) == mappedSource.groups else {
@@ -94,12 +115,14 @@ public enum ENEXFolderImport {
                 }
                 progress("Verifying/importing export \(i+1)/\(sources.count)")
                 var report=try await service.report()
-                if report.continuation == .indexing { report=try await service.finalizeCompletedSearch() }
+                report.exports=report.exports.filter { eligibleHashes.contains($0.sourceSHA256) }
+                if report.continuation == .indexing { report=try await service.finalizeCompletedSearch() ; report.exports=report.exports.filter { eligibleHashes.contains($0.sourceSHA256) } }
                 if report.continuation != .complete {
-                    report=try await service.execute(retryFailed:true,cancelled:cancelled,progress:{ p in
-                        progress("Export \(i+1)/\(sources.count): \(p.stage), notes \(p.completed)/\(p.total), imported \(p.imported), failed \(p.failed)")
+                    report=try await service.execute(retryFailed:true,selectedExportHashes:eligibleHashes,cancelled:cancelled,progress:{ p in
+                        progress("Export \(i+1)/\(eligibleTotal): \(p.stage), notes \(p.completed)/\(p.total), imported \(p.imported), failed \(p.failed)")
                     })
                 }
+                report.exports=report.exports.filter { eligibleHashes.contains($0.sourceSHA256) }
                 let destination=ledgerURL.deletingLastPathComponent().appendingPathComponent("report-\(plan.id).json")
                 let reportEncoder=JSONEncoder();reportEncoder.dateEncodingStrategy = .iso8601
                 try reportEncoder.encode(report).write(to:destination,options:.atomic)

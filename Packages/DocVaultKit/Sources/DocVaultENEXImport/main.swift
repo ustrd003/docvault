@@ -7,7 +7,7 @@ import DocVaultServices
     static func main() async {
         do {
             let args=Array(CommandLine.arguments.dropFirst())
-            guard args.count == 5,let expected=UUID(uuidString:args[2]) else {
+            guard (args.count == 5 || ((args.count == 7 || (args.count == 8 && args[7] == "--audit-only")) && args[5] == "--year" && Int(args[6]) != nil)),let expected=UUID(uuidString:args[2]) else {
                 print("Usage: docvault-enex-import SOURCE_FOLDER LIBRARY_FOLDER CONFIRMED_LIBRARY_UUID APP_DEVICE_STATE RUN_FOLDER");exit(1)
             }
             let source=URL(fileURLWithPath:args[0]),root=URL(fileURLWithPath:args[1]),state=URL(fileURLWithPath:args[3]),run=URL(fileURLWithPath:args[4])
@@ -23,7 +23,7 @@ import DocVaultServices
             try check.run();check.waitUntilExit();guard check.terminationStatus == 1 else { throw LibraryStorageError.invalid("Quit DocVault normally before running this utility.") }
             let store=try await LocalLibraryStore.openProduction(at:root,localState:state)
             do {
-                try await ENEXFolderImport.run(sourceRoot:source,store:store,ledgerURL:run.appendingPathComponent("ledger.json"),cancelled:{FileManager.default.fileExists(atPath:run.appendingPathComponent("STOP").path)},progress:{ print($0);fflush(nil) })
+                try await ENEXFolderImport.run(sourceRoot:source,store:store,ledgerURL:run.appendingPathComponent("ledger.json"),year:args.count >= 7 ? Int(args[6]) : nil,auditOnly:args.contains("--audit-only"),cancelled:{!args.contains("--audit-only") && FileManager.default.fileExists(atPath:run.appendingPathComponent("STOP").path)},progress:{ print($0);fflush(nil) })
                 await store.close()
             } catch { await store.close();throw error }
         } catch { let e=error as NSError;print("Stopped safely: \(error.localizedDescription) [\(e.domain):\(e.code)]. Retained plans/checkpoints are not deleted.");exit(1) }
