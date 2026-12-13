@@ -20,7 +20,7 @@ struct LibraryView: View {
     @State private var query = ""
     @State private var records: [DocumentMetadata] = []
     @State private var displayedDestination = "all"
-    @AppStorage("workspace.sort", store: WorkspacePreferences.store) private var sort = "import"
+    @AppStorage("workspace.sort", store: WorkspacePreferences.store) private var sort = "modified"
     @AppStorage("workspace.inspector", store: WorkspacePreferences.store) private var inspectorVisible = true
     @State private var pickingPDF = false
     @State private var newNote = false
@@ -55,7 +55,7 @@ struct LibraryView: View {
     }
     private func saveNotebookPreference(display:String,order:String) {
         if let key=notebookPreferenceKey {
-            let preference=NotebookListPreference(sort:DocumentSortOrder(rawValue:order) ?? .imported,display:display)
+            let preference=NotebookListPreference(sort:DocumentSortOrder(rawValue:order) ?? .modified,display:display)
             notebookPreference=preference
             if let bytes=try? JSONEncoder().encode(preference) { WorkspacePreferences.store.set(bytes,forKey:key) }
         } else { listDisplay=display;sort=order }

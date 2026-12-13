@@ -235,7 +235,7 @@ enum DocumentListProjection {
             return matches && (tags?.matches(record, selected: selectedTags, mode: tagMatch) ?? true) && (query.isEmpty || fields(record).filename.localizedStandardContains(query) || (fields(record).title ?? "").localizedStandardContains(query))
         }
         guard !Task.isCancelled else { return [] }
-        return (DocumentSortOrder(rawValue:sort) ?? .imported).sorted(filtered)
+        return (DocumentSortOrder(rawValue:sort) ?? .modified).sorted(filtered)
     }
 }
 

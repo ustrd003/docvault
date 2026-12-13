@@ -1,3 +1,7 @@
+# Default document sort — build18 installed
+
+Unset workspace sort and invalid-sort fallbacks now use Edited · Newest first (modified) rather than import date. Existing persisted global/per-notebook choices remain; no preference migration or document metadata changes. Underlying existing edit-date comparator unchanged. One Release build18 passed and installed after process check confirmed DocVault closed, with version/signature/executable verified. No additional regression tests for this default-only change; current UI ordering remains manual acceptance where saved overrides exist. One local source/docs commit, no push.
+
 # Generic library-work banner — build17 installed
 
 Bill requested replacing misleading Opening local library wording. The no-document busy banner also covers notebook deletion, so use Updating library / Checking library information and synchronization. Actual document processing and cancellation text remain. Wording only; no storage behavior or production operations changed. Final Release build17 passed and installed after normal Quit, with version/signature/executable verified. No regression tests for this small string edit. One local source/docs commit; no push.
