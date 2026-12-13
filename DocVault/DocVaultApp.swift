@@ -60,6 +60,13 @@ struct WorkspaceCommands: Commands {
             Button("Move to Trash…",role:.destructive) { trashDocumentAction?() }.keyboardShortcut(.delete,modifiers:.command).disabled(trashDocumentAction == nil)
         }
         CommandGroup(after: .sidebar) {
+            Menu("Note View") {
+                ForEach([NoteCommand.formattedView,.plainView,.originalView,.formattingCoverage],id:\.self) { command in
+                    Button(command.rawValue) { noteActions?.commands[command]?() }.disabled(noteActions?.commands[command] == nil)
+                }
+            }
+            Divider()
+
             action("Toggle Navigation Sidebar")
             action("Expand / Restore Note")
             Button("Toggle Metadata Inspector") { toggleInspector?() }

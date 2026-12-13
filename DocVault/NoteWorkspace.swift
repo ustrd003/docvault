@@ -168,16 +168,6 @@ struct NoteDocumentWorkspace:View,Equatable {
     }
     private var noteControls:some View {
         HStack {
-                Menu {
-                    Button("Note · Original Formatting") { Task { if await flushInline() { mode="unified" } } }
-                    Button("Plain Text") { Task { if await flushInline() { mode="plain" } } }
-                    if record.note != nil,record.migration != nil { Button("Original Imported Formatting") { Task { if await flushInline() { mode="original" } } } }
-                    if let rich,!rich.warnings.isEmpty {
-                        Divider()
-                        Button("Formatting & Coverage (\(rich.warnings.count))…") { formattingDetails=true }
-                    }
-                } label: { NoteControlLabel(title:"View",symbol:"text.alignleft") }
-                    .menuStyle(.borderlessButton).fixedSize().accessibilityIdentifier("noteViewMenu")
                 if !resources.isEmpty {
                     Menu {
                         ForEach(Array(resources.enumerated()),id:\.offset) { index,resource in Button(NoteAttachmentPresentation.label(resource,index:index)) { showAttachment(index) } }
@@ -355,6 +345,11 @@ struct NoteDocumentWorkspace:View,Equatable {
     }
     private func publishActions() {
         var commands:[NoteCommand:()->Void]=[.export:{ Task { await exportNote() } }]
+        commands[.formattedView]={ Task { if await flushInline() { mode="unified" } } }
+        commands[.plainView]={ Task { if await flushInline() { mode="plain" } } }
+        if record.note != nil,record.migration != nil { commands[.originalView]={ Task { if await flushInline() { mode="original" } } } }
+        if let rich,!rich.warnings.isEmpty { commands[.formattingCoverage]={ formattingDetails=true } }
+
         if mode == "attachment",let preview,preview.mime == "application/pdf" {
             commands[.printNote]={ guard let document=PDFDocument(url:preview.url),let operation=document.printOperation(for:NSPrintInfo.shared,scalingMode:.pageScaleDownToFit,autoRotate:true) else { return };operation.run() }
             commands[.pdf]={ exportAttachment(attachmentIndex) }

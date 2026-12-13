@@ -1,3 +1,9 @@
+# Note View moved to menu bar — build20 installed
+
+Removed the inline View menu; its original-formatting, plain-text, original-import and Formatting & Coverage actions now live in macOS View → Note View through existing focused note commands. Unavailable actions are disabled. Attachments remains inline. No content/storage/security changes.
+
+One Release build20 passed; rollback-safe installation after Bill confirmed Quit, with installed version/signature/executable verified. Diff check passed. Native menu acceptance remains manual; no regression/AI/OCR tests or production data operations. Local commit, no push.
+
 # Note preview details relocated — build19 installed
 
 Removed the bottom Formatting & Coverage and Original Attachments & Added Files disclosure sections. Their contents remain available in detail windows from the existing View and Attachments menus; attachment view/export/open actions and missing-file notices remain. Updated the unsupported-preview guidance. No content, storage, schema or rendering security changes.
