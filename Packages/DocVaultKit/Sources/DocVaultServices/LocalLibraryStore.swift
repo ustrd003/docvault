@@ -1567,8 +1567,9 @@ public extension LocalLibraryStore {
         guard try Self.checksum(of:url) == source.sha256 else { throw LibraryError.integrityFailure }
         return SafeNoteReader.readENML(try String(contentsOf:url,encoding:.utf8))
     }
-    func createNote(title:String,text:String,rich:RichNoteDocument? = nil) throws -> DocumentMetadata {
+    func createNote(title:String,text:String,rich:RichNoteDocument? = nil,notebookID:UUID? = nil) throws -> DocumentMetadata {
         try checkOpen(); try requireTagReady()
+        if let notebookID,!notebookCatalog.notebooks.contains(where:{ $0.id == notebookID }) { throw NotebookError.missingNotebook }
         let title = title.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !title.isEmpty, title.count <= 200, text.utf8.count <= 5_000_000 else { throw LibraryError.invalidMetadata(["Enter a title up to 200 characters and note text up to 5 MB."]) }
         if let rich { guard rich.text == text else { throw LibraryError.invalidState }; try validateRichNote(rich,record:nil) }
@@ -1579,17 +1580,23 @@ public extension LocalLibraryStore {
         let hash = try Self.checksum(of:original)
         var record = DocumentMetadata(id:id,originalFilename:FilenamePolicy.sanitize(title,fileExtension:"txt"),sourceFormat:"txt",fileSize:Int64(data.count),sha256:hash,importSource:"native-note")
         record.storedFilePath = "original.txt"; record.reviewDraft = .init(filename:record.originalFilename,title:title)
+        record.reviewDraft?.notebookID=notebookID
         record.note = try writeNoteBody(text,parent:nil,prefix:prefix,rich:rich)
         if rich != nil { record.schemaVersion=3 }
         record.status = .awaitingReview; record.recordRevision(); try persistStaged(record); return record
     }
-    func saveNote(_ id:UUID,text:String,expectedRevision:UUID,rich:RichNoteDocument? = nil) throws -> DocumentMetadata {
+    func saveNote(_ id:UUID,text:String,expectedRevision:UUID,rich:RichNoteDocument? = nil,title:String? = nil) throws -> DocumentMetadata {
         try requireIndexedWrites()
         try checkOpen(); var record = try document(id)
         guard record.revision.id == expectedRevision else { throw LibraryError.staleRevision }
         guard record.note != nil || record.migration != nil || record.sourceFormat == "pdf", record.status != .processing, record.status != .cancelled, record.status != .trashed, text.utf8.count <= 5_000_000 else { throw LibraryError.invalidState }
         _ = try documentURL(id)
         if let rich { guard rich.text == text else { throw LibraryError.invalidState }; try validateRichNote(rich,record:record) }
+        if let title {
+            let value=title.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard record.importSource == "native-note",record.status == .awaitingReview,!value.isEmpty,value.count <= 200 else { throw LibraryError.invalidMetadata(["Enter a note title up to 200 characters."]) }
+            record.reviewDraft?.title=value
+        }
         record.note = try writeNoteBody(text,parent:record.note?.id,prefix:base(record),rich:rich)
         if rich != nil { record.schemaVersion=3 }
         if record.sourceFormat != "pdf" || record.migration != nil {
@@ -2846,7 +2853,8 @@ public struct InlineNoteDraft:Codable,Sendable {
     public let libraryID:UUID?
     public let revision:UUID
     public let document:RichNoteDocument
-    public init(documentID:UUID,libraryID:UUID?,revision:UUID,document:RichNoteDocument) { self.documentID=documentID;self.libraryID=libraryID;self.revision=revision;self.document=document }
+    public let title:String?
+    public init(documentID:UUID,libraryID:UUID?,revision:UUID,document:RichNoteDocument,title:String?=nil) { self.documentID=documentID;self.libraryID=libraryID;self.revision=revision;self.document=document;self.title=title }
 }
 extension LocalLibraryStore {
     private func inlineDraftURL(_ id:UUID) throws -> URL {
@@ -2865,6 +2873,7 @@ extension LocalLibraryStore {
     public func retainInlineDraft(_ id:UUID,draft:InlineNoteDraft) throws {
         try checkOpen();_ = try document(id)
         guard draft.documentID == id,draft.libraryID == libraryID else { throw LibraryError.staleRevision }
+        guard draft.title?.count ?? 0 <= 200 else { throw LibraryError.invalidState }
         guard draft.document.enml.utf8.count <= 5_000_000 else { throw LibraryError.invalidState }
         _ = try SafeENMLRenderer.render(draft.document.enml)
         let data=try JSONEncoder().encode(draft)

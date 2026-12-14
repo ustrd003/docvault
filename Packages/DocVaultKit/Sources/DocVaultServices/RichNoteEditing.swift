@@ -95,6 +95,26 @@ import DocVaultCore
         _ = try SafeENMLRenderer.render(output)
         return .init(enml:output,text:plain,assets:assets)
     }
+    /// Append a file to an existing portable note without replacing its content.
+    public static func adding(_ asset:RichNoteAsset,to document:RichNoteDocument,pdfCommentary:Bool=false) throws -> RichNoteDocument {
+        var assets=document.assets
+        if let same=assets.first(where:{ $0.md5 == asset.md5 }) {
+            guard same.sha256 == asset.sha256 else { throw LibraryError.integrityFailure }
+        } else { assets.append(asset) }
+        let media="<p><en-media hash=\""+asset.md5+"\" type=\""+SafeENMLRenderer.escaped(asset.mime)+"\"/></p>"
+        func appended(_ value:RichNoteDocument) throws -> RichNoteDocument {
+            guard let end=value.enml.range(of:"</en-note>",options:[.backwards,.caseInsensitive]) else { throw LibraryError.invalidState }
+            var enml=value.enml;enml.insert(contentsOf:media,at:end.lowerBound)
+            return .init(enml:enml,text:value.text+(value.text.isEmpty ? "" : "\n")+asset.name,assets:assets)
+        }
+        if pdfCommentary {
+            var fields=try PDFNoteText(document:document);fields.assets=assets
+            let after=try appended(fields.section(before:false))
+            try fields.setSection(.init(enml:after.enml,text:after.text),before:false)
+            return fields.document
+        }
+        return try appended(document)
+    }
     public static func newAsset(name:String,mime:String,data:Data) throws -> RichNoteAsset {
         guard data.count <= 25_000_000 else { throw LibraryStorageError.invalid("Choose an attachment up to 25 MB.") }
         return .init(name:name,mime:mime,sha256:ProductionLibraryFiles.hash(data),md5:Insecure.MD5.hash(data:data).map({String(format:"%02x",$0)}).joined(),data:data)

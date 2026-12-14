@@ -6,6 +6,24 @@ import DocVaultCore
 import UniformTypeIdentifiers
 import PDFKit
 
+/// Same native file selection and size/security-scope handling for every note.
+@MainActor private func chooseNoteAttachment() async throws -> RichNoteAsset? {
+    let panel=NSOpenPanel();panel.canChooseDirectories=false;panel.allowsMultipleSelection=false
+    guard panel.runModal() == .OK,let url=panel.url else { return nil }
+    let data=try await Task.detached {
+        let access=url.startAccessingSecurityScopedResource();defer { if access { url.stopAccessingSecurityScopedResource() } }
+        guard (try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max) <= 25_000_000 else { throw LibraryStorageError.invalid("Choose a file up to 25 MB.") }
+        let data=try Data(contentsOf:url)
+        guard data.count <= 25_000_000 else { throw LibraryError.invalidState };return data
+    }.value
+    return try RichNoteEditing.newAsset(name:url.lastPathComponent,mime:UTType(filenameExtension:url.pathExtension)?.preferredMIMEType ?? "application/octet-stream",data:data)
+}
+@MainActor func addAttachmentToNote(_ model:LibraryViewModel) async {
+    guard let id=model.selectedID else { return };let library=model.libraryID
+    do { if let asset=try await chooseNoteAttachment() { try await model.addNoteAttachment(asset,to:id,library:library) } }
+    catch { model.errorMessage="Attachment was not added; existing content and drafts are retained. "+error.localizedDescription }
+}
+
 @MainActor private final class RichEditingSession:ObservableObject {
     @Published var dirty=false
     weak var view:NSTextView?
@@ -119,30 +137,21 @@ struct NoteEditorWorkspace:View {
         } catch { message="Save failed; your edits remain open. "+error.localizedDescription }
     }
     private func addAttachment() {
-        let panel=NSOpenPanel();panel.canChooseDirectories=false;panel.allowsMultipleSelection=false
-        guard panel.runModal() == .OK,let url=panel.url else { return }
-        Task {
-            do {
-                let data=try await Task.detached {
-                    let access=url.startAccessingSecurityScopedResource();defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    guard (try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max) <= 25_000_000 else { throw LibraryStorageError.invalid("Choose a file up to 25 MB.") }
-                    return try Data(contentsOf:url)
-                }.value
-                let mime=UTType(filenameExtension:url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-                let asset=try RichNoteEditing.newAsset(name:url.lastPathComponent,mime:mime,data:data);session.insert(asset)
-            } catch { message=error.localizedDescription }
-        }
+        Task { do { if let asset=try await chooseNoteAttachment() { session.insert(asset) } } catch { message=error.localizedDescription } }
     }
 }
 struct NoteDocumentWorkspace:View,Equatable {
     nonisolated static func == (lhs:Self,rhs:Self) -> Bool { lhs.record == rhs.record && lhs.model === rhs.model }
     let record:DocumentMetadata
     let model:LibraryViewModel
+    var startEditing=false
     var actionsChanged:(UUID,[NoteCommand:()->Void])->Void = { _,_ in }
     var controlsChanged:(UUID,AnyView?)->Void = { _,_ in }
     @State private var inlineDocument:RichNoteDocument?
     @State private var inlineRevision:UUID?
     @State private var inlineBaseline=""
+    @State private var inlineTitle=""
+    private var editableTitle:Bool { record.importSource == "native-note" && record.status == .awaitingReview }
     @State private var inlineDirty=false
     @State private var editingFocused=false
     @State private var inlineSessionID=UUID()
@@ -170,7 +179,7 @@ struct NoteDocumentWorkspace:View,Equatable {
     private var noteControls:some View {
         HStack {
                 if editingFocused,mode == "unified",canInlineEdit,webView?.previewReady == true {
-                    InlineFormattingToolbar { action in Task { await format(action) } }
+                    InlineFormattingToolbar(attach:{ Task { await addAttachmentToNote(model) } }) { action in Task { await format(action) } }
                 }
                 if !resources.isEmpty {
                     Menu {
@@ -195,6 +204,15 @@ struct NoteDocumentWorkspace:View,Equatable {
     }
     var body:some View {
         VStack(alignment:.leading,spacing:8) {
+            if editableTitle {
+                TextField("Title",text:Binding(get:{ inlineTitle },set:{ value in
+                    let title=String(value.prefix(200));guard title != inlineTitle else { return }
+                    inlineTitle=title;inlineDirty=true
+                    Task { _ = await flushInline() }
+                })).font(.title.bold()).textFieldStyle(.plain).accessibilityIdentifier("inlineNoteTitle")
+                    .disabled(inlineSaving || inlineDocument == nil || mode != "unified")
+                    .onSubmit { webView?.focusInlineEditor() }
+            }
             if mode == "original" { Text("Original imported ENML. Current edits and every previous revision remain preserved.").font(.caption) }
             if mode == "attachment" {
                 if attachmentLoading { ProgressView("Loading verified attachment…").frame(maxWidth:.infinity,maxHeight:.infinity) }
@@ -212,7 +230,8 @@ struct NoteDocumentWorkspace:View,Equatable {
             guard !inlineDirty else { message="The note changed. Your local draft remains open; saving must pass revision validation.";return }
             content=nil;rich=nil;webView=nil;message="";mode="unified";clearAttachment();actionsChanged(record.id,[:])
             inlineDocument=try? await model.editableNote(record.id);inlineRevision=record.revision.id
-            do { if let draft=try await model.inlineDraft(record.id) { inlineDocument=draft.document;inlineRevision=draft.revision;inlineDirty=true } }
+            inlineTitle=record.displayTitle == "Untitled note" ? "" : record.displayTitle
+            do { if let draft=try await model.inlineDraft(record.id) { inlineDocument=draft.document;inlineRevision=draft.revision;if let title=draft.title { inlineTitle=title };inlineDirty=true } }
             catch { message=error.localizedDescription }
             added=(try? await model.editableNote(record.id).assets.filter { $0.data != nil }) ?? []
             do { let plain=try await model.noteContent(record.id);guard !Task.isCancelled else { return };content=plain
@@ -228,7 +247,7 @@ struct NoteDocumentWorkspace:View,Equatable {
             if model.inlineOwner == record.id { model.inlineFlush=nil;model.inlineOwner=nil }
         }
         .confirmationDialog("Discard this note’s unsaved edits? The saved note and originals remain unchanged.",isPresented:$discardInline) {
-            Button("Discard Edits",role:.destructive) { Task { do { try await model.clearInlineDraft(record.id);inlineDirty=false;inlineDocument=try await model.editableNote(record.id);inlineRevision=record.revision.id;await loadRich(original:false);publishActions() } catch { message=error.localizedDescription } } }
+            Button("Discard Edits",role:.destructive) { Task { do { try await model.clearInlineDraft(record.id);inlineDirty=false;inlineTitle=record.displayTitle == "Untitled note" ? "" : record.displayTitle;inlineDocument=try await model.editableNote(record.id);inlineRevision=record.revision.id;await loadRich(original:false);publishActions() } catch { message=error.localizedDescription } } }
         }
         .task(id:"\(record.id)-\(record.revision.id)-\(mode)-\(attachmentIndex)") { if mode == "attachment" { await loadAttachment() } }
         .sheet(isPresented:$formattingDetails) {
@@ -316,6 +335,7 @@ struct NoteDocumentWorkspace:View,Equatable {
     private var canInlineEdit:Bool { ![.trashed,.cancelled].contains(record.status) && inlineDocument != nil && !(rich?.warnings.contains { $0.contains("Active content") || $0.contains("Unsupported ENML") || $0.contains("Unresolved") } ?? false) }
     private func inlineReady() async {
         if mode == "unified",let webView,let snapshot=try? await webView.flushInlineEditor() { inlineBaseline=snapshot.0 }
+        if startEditing { editingFocused=true;webView?.focusInlineEditor() }
         publishActions()
     }
     private func registerInlineFlush() {
@@ -328,14 +348,18 @@ struct NoteDocumentWorkspace:View,Equatable {
         guard mode == "unified",canInlineEdit,var document=inlineDocument,let revision=inlineRevision,enml != inlineBaseline else { return }
         document = .init(enml:enml,text:text,assets:document.assets)
         inlineDocument=document;inlineDirty=true
-        do { try await model.retainInlineDraft(record.id,.init(documentID:record.id,libraryID:model.libraryID,revision:revision,document:document));message="Edits retained on this Mac. Save Note to publish." }
+        do { try await model.retainInlineDraft(record.id,.init(documentID:record.id,libraryID:model.libraryID,revision:revision,document:document,title:editableTitle ? inlineTitle : nil));message="Edits retained on this Mac. Save Note to publish." }
         catch { message="Draft retention failed; keep this note open. "+error.localizedDescription }
         publishActions()
     }
     private func flushInline() async -> Bool {
+        if mode == "unified",webView?.previewReady != true,inlineDirty,let document=inlineDocument,let revision=inlineRevision {
+            do { try await model.retainInlineDraft(record.id,.init(documentID:record.id,libraryID:model.libraryID,revision:revision,document:document,title:editableTitle ? inlineTitle : nil));return true }
+            catch { message="Draft could not be retained. Keep this note open. "+error.localizedDescription;return false }
+        }
         guard mode == "unified",canInlineEdit,let webView,webView.previewReady else { return true }
         do { let snapshot=try await webView.flushInlineEditor();await retainInline(enml:snapshot.0,text:snapshot.1)
-            if inlineDirty,let document=inlineDocument,let revision=inlineRevision { try await model.retainInlineDraft(record.id,.init(documentID:record.id,libraryID:model.libraryID,revision:revision,document:document)) }
+            if inlineDirty,let document=inlineDocument,let revision=inlineRevision { try await model.retainInlineDraft(record.id,.init(documentID:record.id,libraryID:model.libraryID,revision:revision,document:document,title:editableTitle ? inlineTitle : nil)) }
             return true
         } catch { message="Draft could not be retained. Keep this note open. "+error.localizedDescription;return false }
     }
@@ -345,7 +369,7 @@ struct NoteDocumentWorkspace:View,Equatable {
         defer { inlineSaving=false;webView?.setInlineEditingEnabled(true) }
         guard await flushInline(),let document=inlineDocument,let revision=inlineRevision else { return }
         do {
-            try await model.writeNote(id:record.id,title:record.displayTitle,text:document.text,revision:revision,rich:document)
+            try await model.writeNote(id:record.id,title:editableTitle ? (inlineTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? "Untitled note" : inlineTitle) : record.displayTitle,text:document.text,revision:revision,rich:document)
             try await model.clearInlineDraft(record.id);inlineDirty=false
             inlineRevision=model.selected?.revision.id;inlineDocument=try await model.editableNote(record.id)
             await loadRich(original:false);message="Note saved.";publishActions()
@@ -450,11 +474,14 @@ private struct NoteControlLabel:View {
 }
 
 private struct InlineFormattingToolbar:View {
+    var attach:(()->Void)?=nil
     let apply:(String)->Void
     private let items=[("Bold","bold","bold"),("Italic","italic","italic"),("Underline","underline","underline"),("Bulleted List","list.bullet","insertUnorderedList"),("Numbered List","list.number","insertOrderedList"),("Checklist","checkmark.square","checklist")]
     var body:some View {
         ScrollView(.horizontal,showsIndicators:false) {
-            HStack(spacing:4) { ForEach(items,id:\.0) { title,symbol,action in
+            HStack(spacing:4) {
+                if let attach { Button(action:attach) { Label("Add Attachment…",systemImage:"paperclip").labelStyle(.iconOnly) }.buttonStyle(.bordered).help("Add an image or file to this note").accessibilityLabel("Add Attachment") }
+                ForEach(items,id:\.0) { title,symbol,action in
                 Button { apply(action) } label: { Label(title,systemImage:symbol).labelStyle(.iconOnly) }
                     .buttonStyle(.bordered).help(title).accessibilityLabel(title)
             }
@@ -492,15 +519,24 @@ struct PDFNoteWorkspace:View {
     @State private var editGeneration=0
     @State private var failed=false
     @State private var message=""
+    @State private var assetPreview:AttachmentChoice?
     private var dirty:Bool { fields != baseline }
     private var editable:Bool { !loading && !failed && !saving && ![.processing,.cancelled,.trashed].contains(record.status) }
     var body:some View {
         VStack(spacing:0) {
             if activeEditor != nil,editable {
-                HStack { InlineFormattingToolbar { action in Task {
+                HStack { InlineFormattingToolbar(attach:{ Task { await addAttachmentToNote(model) } }) { action in Task {
                     do { if try await activeEditor?.formatInlineSelection(action) != true { message="Place the caret in editable text, or in a simple table cell for table actions." } }
                     catch { message="Formatting unavailable; your note text is retained." }
                 } };Spacer() }.padding(.horizontal,14)
+            }
+            if !fields.assets.isEmpty {
+                HStack { Menu("Attachments (\(fields.assets.count))") {
+                    ForEach(fields.assets) { asset in
+                        Button("Preview “"+asset.name+"”") { presentAsset(asset) }.disabled(!asset.mime.hasPrefix("image/") && asset.mime != "application/pdf")
+                        Button("Export “"+asset.name+"”…") { presentAsset(asset,export:true) }
+                    }
+                };Spacer() }.padding(.horizontal,14)
             }
             writingSpace("Add text above the PDF",before:true)
             PDFWorkspace(url:model.previewURL).frame(maxWidth:.infinity,maxHeight:.infinity).layoutPriority(1).onTapGesture { activeEditor=nil }
@@ -509,6 +545,9 @@ struct PDFNoteWorkspace:View {
             if dirty {
                 HStack { Text("Unsaved note text").font(.caption);Spacer();Button("Save Note") { Task { await save() } }.keyboardShortcut("s",modifiers:.command).disabled(!editable) }.padding(8)
             }
+        }
+        .sheet(item:$assetPreview,onDismiss:clearAssetPreview) { choice in
+            VStack { HStack { Text(choice.url.lastPathComponent);Spacer();Button("Done") { clearAssetPreview() } }.padding();AttachmentPreview(choice:choice) }.frame(minWidth:600,minHeight:500)
         }
         .task { await load() }
         .onChange(of:fields) { if !loading && !saving && !retaining { Task { _ = await retain() } } }
@@ -522,7 +561,7 @@ struct PDFNoteWorkspace:View {
     private func writingSpace(_ hint:String,before:Bool) -> some View {
         Group {
             if let preview=before ? beforePreview : afterPreview {
-                RichENMLWebView(preview:preview,failed:{ message=$0 },attachmentSelected:{ _ in },created:{ view in
+                RichENMLWebView(preview:preview,failed:{ message=$0 },attachmentSelected:{ index in if fields.assets.indices.contains(index) { presentAsset(fields.assets[index]) } },created:{ view in
                     if before { beforeEditor=view } else { afterEditor=view }
                 },ready:{ (before ? beforeEditor : afterEditor)?.setInlineEditingEnabled(editable) },focused:{
                     activeEditor=before ? beforeEditor : afterEditor
@@ -539,6 +578,19 @@ struct PDFNoteWorkspace:View {
         }.frame(height:max(60,min(140,CGFloat((before ? fields.before : fields.after).components(separatedBy:"\n").count)*20+24)))
             .padding(.horizontal,14).padding(.vertical,4).disabled(!editable).accessibilityLabel(hint)
     }
+    private func clearAssetPreview() {
+        if let assetPreview { try? FileManager.default.removeItem(at:assetPreview.url.deletingLastPathComponent()) };assetPreview=nil
+    }
+    private func presentAsset(_ asset:RichNoteAsset,export:Bool=false) {
+        Task { do {
+            let url=try await model.exportNoteAsset(record.id,assetID:asset.id)
+            if export {
+                defer { try? FileManager.default.removeItem(at:url.deletingLastPathComponent()) }
+                let panel=NSSavePanel();panel.nameFieldStringValue=asset.name
+                if panel.runModal() == .OK,let target=panel.url { try Data(contentsOf:url).write(to:target,options:.atomic) }
+            } else { clearAssetPreview();assetPreview = .init(url:url,mime:asset.mime) }
+        } catch { message="Attachment unavailable or unverifiable: "+error.localizedDescription } }
+    }
     private func load() async {
         loading=true;defer { loading=false }
         do {
@@ -548,8 +600,8 @@ struct PDFNoteWorkspace:View {
             do {
                 if let draft=try await model.inlineDraft(record.id) { fields=try PDFNoteText(document:draft.document);baseRevision=draft.revision;message="Recovered note text retained on this Mac." }
             } catch { message=error.localizedDescription }
-            beforePreview=try SafeENMLRenderer.render(fields.section(before:true).enml,editingSupport:true)
-            afterPreview=try SafeENMLRenderer.render(fields.section(before:false).enml,editingSupport:true)
+            beforePreview=try await model.inlinePreview(record.id,enml:fields.section(before:true).enml)
+            afterPreview=try await model.inlinePreview(record.id,enml:fields.section(before:false).enml)
             activeEditor=nil
             model.inlineOwner=record.id;model.inlineFlush={ await retain() }
             InlineDraftTermination.shared.flushes[session]={ await retain() }

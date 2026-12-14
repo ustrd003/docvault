@@ -38,6 +38,7 @@ final class LibraryViewModel: ObservableObject {
     private var documentsByID:[UUID:DocumentMetadata]=[:]
     func document(_ id:UUID) -> DocumentMetadata? { documentsByID[id] }
     @Published var libraryWarnings: [String] = []
+    @Published var newWorkspaceNoteID:UUID?
     @Published var selectedID: UUID?
     @Published var draft = FilingMetadata(filename: "")
     @Published var previewURL: URL?
@@ -253,6 +254,7 @@ final class LibraryViewModel: ObservableObject {
         let generation = UUID(); selectionGeneration = generation
         await draftWrite?.value
         guard selectionGeneration == generation, ensureDraftSaved(previousID) else { return }
+        if let newWorkspaceNoteID,id != newWorkspaceNoteID { self.newWorkspaceNoteID=nil }
         selectedID = id; loadedID = nil; previewURL = nil; extraction = nil; analysisRun = nil
         guard let id, let store else { return }
         do {
@@ -591,10 +593,44 @@ extension LibraryViewModel {
     func editableNote(_ id:UUID) async throws -> RichNoteDocument { guard let store else { throw LibraryError.closed }; return try await store.editableNote(id) }
     func noteAsset(_ id:UUID,assetID:UUID) async throws -> (Data,String,String) { guard let store else { throw LibraryError.closed }; return try await store.richNoteAsset(id,assetID:assetID) }
     func noteContent(_ id:UUID) async throws -> SafeNoteContent { guard let store else { throw LibraryError.closed }; return try await store.noteContent(id) }
+    func addNoteAttachment(_ asset:RichNoteAsset,to id:UUID,library:UUID?) async throws {
+        guard let store,!busy,libraryID == library,selectedID == id else { throw LibraryError.invalidState }
+        if let flush=inlineFlush,!(await flush()) { throw LibraryStorageError.pending("Keep the current note open until its draft is retained.") }
+        let record=try await store.document(id)
+        guard ![.processing,.cancelled,.trashed].contains(record.status) else { throw LibraryError.invalidState }
+        let draft=try await store.inlineDraft(id)
+        guard draft == nil || draft?.revision == record.revision.id else { throw LibraryError.staleRevision }
+        let document:RichNoteDocument
+        if let draft { document=draft.document } else { document=try await store.editableNote(id) }
+        let updated=try RichNoteEditing.adding(asset,to:document,pdfCommentary:record.sourceFormat == "pdf" && record.migration == nil)
+        guard libraryID == library,selectedID == id else { throw LibraryError.staleRevision }
+        await select(nil)
+        guard selectedID == nil else { throw LibraryError.staleRevision }
+        busy=true;defer { busy=false }
+        do {
+            let title=record.importSource == "native-note" && record.status == .awaitingReview ? (draft?.title?.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty == false ? draft!.title! : record.displayTitle) : nil
+            _ = try await store.saveNote(id,text:updated.text,expectedRevision:record.revision.id,rich:updated,title:title)
+            try await store.removeInlineDraft(id)
+            try await refresh();if selectedID == nil { await select(id) }
+        } catch { if selectedID == nil { await select(id) };throw error }
+    }
+    func beginWorkspaceNote(notebookID:UUID?) async -> Bool {
+        guard let store,!busy else { return false }
+        do {
+            if let flush=inlineFlush,!(await flush()) { return false }
+            draftChanged();await draftWrite?.value
+            guard ensureDraftSaved(selectedID) else { return false }
+            let record=try await store.createNote(title:"Untitled note",text:"",rich:.init(enml:"<en-note><p><br/></p></en-note>",text:""),notebookID:notebookID)
+            newWorkspaceNoteID=record.id
+            try await refresh();await select(record.id)
+            return selectedID == record.id
+        } catch { show(error);return false }
+    }
     func writeNote(id:UUID?,title:String,text:String,revision:UUID?,rich:RichNoteDocument?=nil) async throws {
         guard let store else { throw LibraryError.closed }
         let saved:DocumentMetadata
-        if let id, let revision { saved = try await store.saveNote(id,text:text,expectedRevision:revision,rich:rich) }
+        if let id, let revision { let nativeDraft=document(id).map { $0.importSource == "native-note" && $0.status == .awaitingReview } ?? false
+            saved = try await store.saveNote(id,text:text,expectedRevision:revision,rich:rich,title:nativeDraft ? title : nil) }
         else { saved = try await store.createNote(title:title,text:text,rich:rich) }
         try await refresh(); await select(saved.id)
     }

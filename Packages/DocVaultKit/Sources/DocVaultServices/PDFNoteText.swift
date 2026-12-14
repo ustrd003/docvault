@@ -6,9 +6,10 @@ public struct PDFNoteText:Equatable,Sendable {
     public var before:String { didSet { beforeMarkup=nil } }
     public var after:String { didSet { afterMarkup=nil } }
     private var beforeMarkup:String?,afterMarkup:String?
+    public var assets:[RichNoteAsset]=[]
     public init(before:String="",after:String="") { self.before=before;self.after=after }
     public var document:RichNoteDocument {
-        .init(enml:"<en-note><div title=\"docvault-pdf-before\">"+(beforeMarkup ?? SafeENMLRenderer.escaped(before))+"</div><div title=\"docvault-pdf-after\">"+(afterMarkup ?? SafeENMLRenderer.escaped(after))+"</div></en-note>",text:[before,after].filter { !$0.isEmpty }.joined(separator:"\n"))
+        .init(enml:"<en-note><div title=\"docvault-pdf-before\">"+(beforeMarkup ?? SafeENMLRenderer.escaped(before))+"</div><div title=\"docvault-pdf-after\">"+(afterMarkup ?? SafeENMLRenderer.escaped(after))+"</div></en-note>",text:[before,after].filter { !$0.isEmpty }.joined(separator:"\n"),assets:assets)
     }
     public func section(before isBefore:Bool) -> RichNoteDocument {
         .init(enml:"<en-note>"+(isBefore ? beforeMarkup ?? SafeENMLRenderer.escaped(before) : afterMarkup ?? SafeENMLRenderer.escaped(after))+"</en-note>",text:isBefore ? before : after)
@@ -22,7 +23,8 @@ public struct PDFNoteText:Equatable,Sendable {
         else { after=section.text;afterMarkup=reader.values[0] == SafeENMLRenderer.escaped(section.text) ? nil : reader.values[0] }
     }
     public init(document:RichNoteDocument) throws {
-        guard document.assets.isEmpty else { throw LibraryError.invalidState }
+        guard document.assets.allSatisfy({ $0.importedIndex == nil && $0.data != nil }) else { throw LibraryError.invalidState }
+        assets=document.assets
         let reader=PDFNoteTextReader()
         try Self.parse(document.enml,reader:reader)
         guard reader.names == ["docvault-pdf-before","docvault-pdf-after"],reader.values.count == 2 else { throw LibraryError.invalidState }
@@ -34,7 +36,7 @@ public struct PDFNoteText:Equatable,Sendable {
     private static func parse(_ enml:String,reader:PDFNoteTextReader) throws {
         guard enml.utf8.count <= 5_000_000,!enml.uppercased().contains("<!") else { throw LibraryError.invalidState }
         let preview=try SafeENMLRenderer.render(enml)
-        guard preview.warnings.isEmpty else { throw LibraryError.invalidState }
+        guard preview.warnings.allSatisfy({ $0 == "Unresolved or external media references are not fetched." }) else { throw LibraryError.invalidState }
         let parser=XMLParser(data:Data(enml.utf8));parser.shouldResolveExternalEntities=false
         parser.externalEntityResolvingPolicy = .never;parser.delegate=reader
         guard parser.parse() else { throw LibraryError.invalidState }

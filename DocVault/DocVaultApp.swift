@@ -48,7 +48,8 @@ struct WorkspaceCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Note…") { newNote?() }.keyboardShortcut("n",modifiers:.command).disabled(newNote == nil)
+            Button("New Note") { newNote?() }.keyboardShortcut("n",modifiers:.command).disabled(newNote == nil)
+            Button("Add Attachment…") { noteActions?.commands[.attach]?() }.disabled(noteActions?.commands[.attach] == nil)
             Button("New Notebook…") { newNotebook?() }.keyboardShortcut("n",modifiers:[.command,.shift]).disabled(newNotebook == nil)
             Divider()
             action("Import PDF…")

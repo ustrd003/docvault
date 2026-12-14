@@ -1,3 +1,13 @@
+# Unified notes and inline New Note
+
+New Note (Command-N) now creates a pending note in the regular workspace/current notebook, with an editable title and click-activated formatting toolbar; no separate creation popup. Title/body drafts recover locally and save through the existing revision checks. Approval remains required for filing.
+
+All editable notes share File/Note/context-menu Add Attachment and a paperclip in the focused formatting toolbar. Images/files append to existing content; the explicit action saves the current retained text and attachment together as a new revision. Native, imported and standalone PDF notes retain their originals and approved metadata. PDF commentary retains its native PDF viewer and offers added-file preview/export controls. Existing verified asset storage, size limits, sanitizer and conflict handling are reused; no new attachment-note type or storage authority.
+
+Validation: two focused synthetic tests passed (.local/common-note-test.log), covering inline title/body/notebook recovery, unchanged approval, attachment reuse/save/reopen/checksums, original bytes and stale-save rejection. Debug build passed (.local/common-note-build.log). Native synthetic launcher: New Note in main pane, title/body/bold/save/reopen verified during preceding implementation; latest build File → Add Attachment attached the synthetic two-page PDF to 11 Inline new note UAT, preserving bold body/title/notebook and awaiting-review status, displaying both pages inline with Attachments (1). Synthetic profile now 10,006 notes. No production access, installed-app replacement, AI/OCR, broad regression or push.
+
+Limits: insertion appends at end, rather than at caret; 25 MB per file and existing 64 MB aggregate budget. Unsupported file types remain verified/exportable with no active execution. Clipboard images/drag insertion are deferred. Latest native raw-PDF added-file controls and imported-note insertion remain manual acceptance; shared-iCloud behavior was not retested. Existing source-format/compatibility limitations remain. Launch .local/launch-v2-uat.sh for review.
+
 # Empty checklist item caret correction
 
 Reviewed supplied 13-second recording locally. Empty protected-checkbox lines lacked real editable text positions; the retained older synthetic draft also had loose checkbox lines outside normal li wrappers. caretAfterTodo now creates a view-only caret text position when needed; serializer omits its sentinel. Empty normal items route clicks into their text; loose legacy lines use the clicked checkbox's visual row, without deleting/rearranging source content. Existing text, states, table and attachments remain protected.

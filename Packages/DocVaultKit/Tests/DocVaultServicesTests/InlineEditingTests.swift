@@ -283,3 +283,58 @@ import DocVaultCore
     _ = try SafeENMLRenderer.render(edited.0,editingSupport:true)
     view.stopLoading()
 }
+
+@Test func workspaceNewNoteRetainsTitleBodyAndNotebookWithoutPublishing() async throws {
+    let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:root) }
+    var store=try await LocalLibraryStore.open(at:root)
+    let notebook=try await store.createNotebook(name:"Synthetic new notes")
+    let blank=RichNoteDocument(enml:"<en-note><p><br/></p></en-note>",text:"")
+    let note=try await store.createNote(title:"Untitled note",text:"",rich:blank,notebookID:notebook.id)
+    #expect(note.status == .awaitingReview && note.approved == nil && note.reviewDraft?.notebookID == notebook.id)
+    let original=try Data(contentsOf:await store.documentURL(note.id))
+    let rich=RichNoteDocument(enml:"<en-note><p><b>newworkspacequartz</b></p></en-note>",text:"newworkspacequartz")
+    try await store.retainInlineDraft(note.id,draft:.init(documentID:note.id,libraryID:try await store.snapshot().libraryID,revision:note.revision.id,document:rich,title:"Synthetic inline title"))
+    await store.close();store=try await LocalLibraryStore.open(at:root)
+    let draft=try #require(await store.inlineDraft(note.id))
+    #expect(draft.title == "Synthetic inline title" && draft.document == rich)
+    let saved=try await store.saveNote(note.id,text:rich.text,expectedRevision:draft.revision,rich:draft.document,title:draft.title)
+    #expect(saved.reviewDraft?.title == draft.title && saved.reviewDraft?.notebookID == notebook.id)
+    #expect(saved.status == .awaitingReview && saved.approved == nil)
+    #expect(try await store.search("newworkspacequartz").contains(note.id))
+    #expect(try Data(contentsOf:await store.documentURL(note.id)) == original)
+    await #expect(throws:LibraryError.staleRevision) { _ = try await store.saveNote(note.id,text:"stale",expectedRevision:note.revision.id,title:"Wrong title") }
+    #expect(try await store.document(note.id).reviewDraft?.title == draft.title)
+    await #expect(throws:(any Error).self) { _ = try await store.createNote(title:"Bad notebook",text:"",notebookID:UUID()) }
+    #expect(try await store.snapshot().documents.count == 1)
+    await store.close()
+}
+
+@Test @MainActor func commonAttachmentsPreserveNotesAndPDFOriginals() async throws {
+    let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),pdf=try makePDF(["Synthetic attachment original"])
+    defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:pdf) }
+    var store=try await LocalLibraryStore.open(at:root)
+    let asset=try RichNoteEditing.newAsset(name:"synthetic.txt",mime:"text/plain",data:Data("attachmentquartz".utf8))
+    let native=try await store.createNote(title:"Common note",text:"Keep text")
+    let imported=try await store.importPDF(from:pdf)
+    let approved=try await store.approve(imported.id,fields:imported.editableFields,expectedRevision:imported.revision.id)
+    for record in [native,approved] {
+        let original=try Data(contentsOf:await store.documentURL(record.id))
+        let body=try await store.editableNote(record.id)
+        let updated=try RichNoteEditing.adding(asset,to:body,pdfCommentary:record.id == approved.id)
+        let twice=try RichNoteEditing.adding(asset,to:updated,pdfCommentary:record.id == approved.id)
+        #expect(twice.assets.count == 1)
+        let saved=try await store.saveNote(record.id,text:updated.text,expectedRevision:record.revision.id,rich:updated)
+        #expect(saved.approved == record.approved && saved.status == record.status)
+        let recovered=try await store.editableNote(record.id)
+        #expect(recovered.assets.first?.data == asset.data && recovered.enml.contains(asset.md5))
+        if record.id == approved.id { #expect(try PDFNoteText(document:recovered).assets.count == 1) }
+        _ = try await store.richNotePreview(record.id,inlinePDFs:true,editingSupport:true)
+        #expect(try Data(contentsOf:await store.documentURL(record.id)) == original)
+        await #expect(throws:LibraryError.staleRevision) { _ = try await store.saveNote(record.id,text:updated.text,expectedRevision:record.revision.id,rich:updated) }
+    }
+    await store.close();store=try await LocalLibraryStore.open(at:root)
+    #expect(try await store.editableNote(native.id).assets.first?.sha256 == asset.sha256)
+    #expect(try await store.editableNote(approved.id).assets.first?.data == asset.data)
+    await store.close()
+}

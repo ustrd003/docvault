@@ -155,7 +155,7 @@ struct LibraryView: View {
                     if let noteControls { noteControls.padding(.horizontal,20).padding(.vertical,8).background(Color(nsColor:.windowBackgroundColor)) }
                     Group {
                         if record.sourceFormat == "pdf",record.migration == nil { PDFNoteWorkspace(record:record,model:model).id(record.id) }
-                        else if record.migration != nil || record.note != nil { NoteDocumentWorkspace(record:record,model:model,actionsChanged:{ id,commands in if model.selectedID == id { contentActions=commands } },controlsChanged:{ id,controls in if model.selectedID == id { noteControls=controls } }).equatable().id(record.id) }
+                        else if record.migration != nil || record.note != nil { NoteDocumentWorkspace(record:record,model:model,startEditing:model.newWorkspaceNoteID == record.id,actionsChanged:{ id,commands in if model.selectedID == id { contentActions=commands } },controlsChanged:{ id,controls in if model.selectedID == id { noteControls=controls } }).equatable().id(record.id) }
                         else { PDFWorkspace(url: model.previewURL, suggestedRotations: Dictionary(uniqueKeysWithValues: (model.extraction?.pages ?? []).compactMap { page in page.suggestedPreviewRotation.map { (page.number,$0) } })) }
                     }.frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -175,7 +175,7 @@ struct LibraryView: View {
         .focusedSceneValue(\.noteActions,noteActions(model.selected.map(moveSelection) ?? selectedDocuments))
         .focusedSceneValue(\.libraryActions,libraryActions)
         .focusedSceneValue(\.trashDocumentAction, moveToTrashCommand)
-        .focusedSceneValue(\.newNote, model.isOpen && !model.busy ? { newNote = true } : nil)
+        .focusedSceneValue(\.newNote, model.isOpen && !model.busy ? { beginWorkspaceNote() } : nil)
         .focusedSceneValue(\.phoneCapture, { phoneCapture = true })
         .focusedSceneValue(\.nativeScan, { nativeScanning = true })
         .focusedSceneValue(\.preparePDF, { preparingPDF = true })
@@ -198,6 +198,11 @@ struct LibraryView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement:.primaryAction) {
+                Button { beginWorkspaceNote() } label: { Label("New Note",systemImage:"square.and.pencil") }
+                    .help("Create a note in this workspace (⌘N)").accessibilityIdentifier("newWorkspaceNote")
+                    .disabled(model.busy || !model.isOpen || newNote)
+            }
             ToolbarItem(placement: .principal) {
                 TextField("Search entire library", text: $query).textFieldStyle(.roundedBorder)
                     .frame(minWidth:180,idealWidth:280,maxWidth:360)
@@ -243,7 +248,6 @@ struct LibraryView: View {
         .onChange(of: model.draft) { model.draftChanged() }
         .onChange(of: model.libraryID) { restoreDestination();loadNotebookPreference() }
         .onChange(of:model.notebookNavigationVersion) { if let id=model.requestedNotebook { destination=id.uuidString } }
-        .sheet(isPresented:$newNote) { NoteEditorWorkspace(model:model,record:nil) }
         .sheet(isPresented:$backgroundOCRSheet) { BackgroundOCRWorkspace(model:model) }
         .sheet(isPresented:$phoneCapture) { IPhoneCaptureWorkspace(library:model) }
         .sheet(isPresented:$nativeScanning) { NativeScannerWorkspace(library:model) }
@@ -284,6 +288,7 @@ struct LibraryView: View {
             guard !Task.isCancelled else { return }
             records = result
             selectedDocuments.formIntersection(Set(result.map(\.id)))
+            guard !newNote else { return }
             if displayedDestination != destination {
                 displayedDestination = destination
                 if !result.contains(where: { $0.id == model.selectedID }) { await model.select(result.first?.id) }
@@ -365,7 +370,7 @@ struct LibraryView: View {
     private func noteActions(_ ids:Set<UUID>) -> NoteActions {
         var actions=NoteActions(notebooks:model.notebooks)
         let selection=ids.compactMap { model.document($0) }
-        if model.isOpen && !model.busy { actions.commands[.newNote]={ newNote=true } }
+        if model.isOpen && !model.busy { actions.commands[.newNote]={ beginWorkspaceNote() } }
         guard !selection.isEmpty else { return actions }
         actions.inTrash=selection.allSatisfy { $0.status == .trashed }
         if !model.busy && !selection.contains(where:{ $0.status == .processing }) {
@@ -380,6 +385,9 @@ struct LibraryView: View {
         }
         if selection.count == 1,let record=selection.first,record.id == model.selectedID {
             actions.commands[.info]={ toggleInspector() }
+            if !model.busy,![.processing,.cancelled,.trashed].contains(record.status) {
+                actions.commands[.attach]={ Task { await addAttachmentToNote(model) } }
+            }
             actions.commands.merge(contentActions,uniquingKeysWith:{ _,new in new })
             if !model.busy, record.status != .approved,record.status != .cancelled,record.status != .trashed,record.migration == nil,record.sourceFormat == "pdf" {
                 actions.commands[.analyze]={ analyze() }
@@ -401,6 +409,18 @@ struct LibraryView: View {
         guard panel.runModal() == .OK,let target=panel.url else { return }
         do { try Data(contentsOf:url).write(to:target,options:.atomic) } catch { model.errorMessage="The PDF copy could not be exported. The library original is unchanged." }
     }
+    private func beginWorkspaceNote() {
+        guard !newNote else { return }
+        newNote=true
+        let notebook=UUID(uuidString:destination).flatMap { id in model.notebooks.contains(where:{ $0.id == id }) ? id : nil }
+        Task {
+            defer { newNote=false }
+            if await model.beginWorkspaceNote(notebookID:notebook) {
+                query="";selectedTags=[]
+                if notebook == nil { destination="inbox" }
+            }
+        }
+    }
     private func noteHeading(_ record:DocumentMetadata) -> some View {
         VStack(alignment:.leading,spacing:8) {
             HStack(spacing:5) {
@@ -416,7 +436,7 @@ struct LibraryView: View {
                 Spacer(minLength:8)
             }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
             Text("Edited "+record.contentModifiedAt.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)
-            Text(record.displayTitle).font(.title.bold()).textSelection(.enabled).lineLimit(3)
+            if !(record.importSource == "native-note" && record.status == .awaitingReview) { Text(record.displayTitle).font(.title.bold()).textSelection(.enabled).lineLimit(3) }
         }.padding(.horizontal,20).padding(.vertical,12).frame(maxWidth:.infinity,alignment:.leading)
             .contentShape(Rectangle())
             .contextMenu { NoteActionMenu(actions:noteActions(moveSelection(record))) }
