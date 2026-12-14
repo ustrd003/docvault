@@ -126,6 +126,9 @@ import DocVaultCore
         """,in:nil,contentWorld:.defaultClient)
     try await Task.sleep(for:.milliseconds(30))
     #expect(focusCount > 0)
+    #expect(view.focusRingType == .none)
+    let outline=try await view.evaluateJavaScript("getComputedStyle(document.querySelector('[data-docvault-root]')).outlineStyle",in:nil,contentWorld:.defaultClient) as? String
+    #expect(outline == "none")
     for action in ["bold","italic","underline"] { #expect(try await view.formatInlineSelection(action)) }
     #expect(try await view.formatInlineSelection("insertHTML") == false)
     let snapshot=try await view.flushInlineEditor()

@@ -1,3 +1,7 @@
+# Borderless inline editing
+
+Remove the app-generated focus outline from the editable note root and the native WebKit editing focus ring. Preserve source formatting/borders, caret, selection and click-activated toolbar; no stored ENML or content changes. One affected synthetic focus/formatting persistence test passed, asserting computed outline none and native focus ring none (.local/borderless-inline-test.log). One Debug build passed (.local/borderless-inline-build.log). No native screenshot/audit/regression, production data operations or installation. Quit/relaunch Debug through .local/launch-v2-uat.sh for visual acceptance. Local feature-branch commit only, no push/merge.
+
 # Click-activated toolbar across note types
 
 Reviewed Bill's supplied Evernote recording locally: formatting controls appear after clicking note text. Current inline toolbar now activates on isolated editor focus rather than appearing before interaction. Reuse the same toolbar for ordinary/migrated text, image/PDF attachment notes and text above/below a standalone PDF. Standalone PDFs retain native page/zoom/rotation controls and immutable originals. Existing en-note/div commentary body now preserves safe rich ENML inside its before/after sections; legacy plain commentary remains readable. No new schema/editor/dependency. Guard draft captures against selection/library changes and edits arriving during async flush; retain existing revision/conflict save behavior. Empty editing roots get a CSS-only click target, with no serialized placeholder changes.

@@ -25,6 +25,7 @@ import DocVaultCore
         super.init(frame:.zero,configuration:configuration)
         navigationDelegate = self; allowsLinkPreview = false; allowsMagnification = true
         if let edited {
+            focusRingType = .none
             let bridge=InlineEditorBridge(changed:edited,focused:focused);editorBridge=bridge
             configuration.userContentController.add(bridge,contentWorld:Self.editorWorld,name:"noteEdit")
             let media=String(decoding:try! JSONEncoder().encode(preview.editingMedia),as:UTF8.self)
