@@ -65,12 +65,13 @@ import DocVaultCore
       const media=__DOCVAULT_MEDIA__;
       const root=document.querySelector('[data-docvault-root]');
       if (!root) return;
+      const caretSpaces=new WeakSet();
       const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
       const allowed=new Set('div span p br hr h1 h2 h3 h4 h5 h6 b strong i em u s strike del ins sub sup small big font blockquote pre code ul ol li dl dt dd table thead tbody tfoot tr td th caption colgroup col center a'.split(' '));
       const attrs=new Set('style title width height colspan rowspan cellpadding cellspacing border align valign bgcolor color face type start reversed value noshade'.split(' '));
       const attributes=node=>Array.from(node.attributes).filter(a=>attrs.has(a.name)).map(a=>' '+a.name+'="'+esc(a.value)+'"').join('');
       function serialize(node) {
-        if (node.nodeType===3) return esc(node.nodeValue);
+        if (node.nodeType===3) return esc(caretSpaces.has(node) && node.nodeValue.startsWith('\u00a0') ? node.nodeValue.slice(1) : node.nodeValue);
         if (node.nodeType!==1) return '';
         if (node.hasAttribute('data-docvault-todo')) return '<en-todo checked="'+(node.getAttribute('data-docvault-todo')==='true'?'true':'false')+'"/>';
         if (node.hasAttribute('data-docvault-media')) {
@@ -114,8 +115,10 @@ import DocVaultCore
       });
       const todoHTML=checked=>'<span style="font-family:DocVaultCheckbox" data-docvault-todo="'+checked+'" contenteditable="false" role="checkbox" aria-checked="'+checked+'" tabindex="0">'+(checked==='true'?'☑':'☐')+'</span>';
       function caretAfterTodo(todo){
-        const range=document.createRange(),next=todo.nextSibling;
-        if(next?.nodeType===3)range.setStart(next,/^[ \u00a0]/.test(next.nodeValue)?1:0);else range.setStartAfter(todo);
+        const range=document.createRange();let next=todo.nextSibling;
+        if(!next || next.nodeType!==3){next=document.createTextNode('\u00a0');caretSpaces.add(next);todo.after(next);}
+        if(next.nodeValue.length===0){next.nodeValue='\u00a0';caretSpaces.add(next);}
+        range.setStart(next,/^[ \u00a0]/.test(next.nodeValue)?1:0);
         range.collapse(true);root.focus();const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);savedRange=range.cloneRange();
       }
       function toggleTodo(event){
@@ -133,6 +136,25 @@ import DocVaultCore
         restoreTodoControls();dirty=true;publish();
       }
       root.addEventListener('click',toggleTodo);root.addEventListener('keydown',toggleTodo);
+      root.addEventListener('click',event=>{
+        if(root.contentEditable!=='true' || event.target.closest('[data-docvault-todo]'))return;
+        const item=event.target.closest('li');
+        if(item && root.contains(item)){
+          const todo=Array.from(item.children).find(node=>node.hasAttribute('data-docvault-todo'));
+          if(todo){
+            const prose=item.cloneNode(true);prose.querySelectorAll('[data-docvault-todo]').forEach(node=>node.remove());
+            if(!prose.textContent.trim() && !prose.querySelector('img,table,hr,[data-docvault-media]')){caretAfterTodo(todo);return;}
+          }
+        }
+        // Older drafts may contain loose checkbox lines, without an li wrapper.
+        // Target the box on the clicked visual row; never rewrite their structure.
+        const todo=Array.from(root.querySelectorAll('[data-docvault-todo]')).find(node=>{
+          const rect=node.getBoundingClientRect(),next=node.nextSibling;
+          const empty=!next || (next.nodeType===3?!next.nodeValue.trim():next.localName==='br' || next.hasAttribute('data-docvault-todo'));
+          return empty && event.clientX>rect.right && event.clientY>=rect.top && event.clientY<=rect.bottom;
+        });
+        if(todo)caretAfterTodo(todo);
+      });
       window.docvaultFormat=action=>{
         if (!['bold','italic','underline','insertUnorderedList','insertOrderedList','checkbox','checklist','table2','table3','table4','tableRow','tableColumn'].includes(action) || root.contentEditable!=='true') return false;
         const selection=window.getSelection();

@@ -1,3 +1,11 @@
+# Empty checklist item caret correction
+
+Reviewed supplied 13-second recording locally. Empty protected-checkbox lines lacked real editable text positions; the retained older synthetic draft also had loose checkbox lines outside normal li wrappers. caretAfterTodo now creates a view-only caret text position when needed; serializer omits its sentinel. Empty normal items route clicks into their text; loose legacy lines use the clicked checkbox's visual row, without deleting/rearranging source content. Existing text, states, table and attachments remain protected.
+
+Two focused synthetic cases passed (empty item click/typing/no content change from click alone and existing checklist/table persistence). Native exact-draft verification exposed loose lines missing from first test, so added that structure and visual-row click to the targeted empty-item case; it passed. Debug build passed, then necessary incremental final build after confirmed loose-line correction passed (.local/checklist-empty-caret-build-final.log). No broad regressions, AI/OCR or production operations.
+
+Actual .local/launch-v2-uat.sh check reproduced old failure, removed only agent test words, then verified final build: physical click beside the first empty box in retained 10 Checklist and table UAT, type Caretcheck, AX shows it on that empty line with existing first label and all boxes/table intact. Removed agent test word afterward, leaving item empty and existing draft open/retained (not saved/discarded). Installed app, production/iCloud/imports untouched; no push/merge. Existing Undo observation: Command-Z removed the initial agent typing during this check; exhaustive undo still not claimed.
+
 # Larger start-of-line checklist control
 
 Bill requested an Evernote-like larger clickable checkbox. Editing en-todo controls now draw as 22x22 rounded squares with an 8px text gap and a checked fill/checkmark; role, aria state and keyboard focus remain. Consolidate the visible Checklist/inline-checkbox toolbar choices into one square-icon Checklist action, which converts the current line; internal legacy inline insertion remains for compatibility. Existing inline boxes in recovered drafts are preserved, not silently relocated.

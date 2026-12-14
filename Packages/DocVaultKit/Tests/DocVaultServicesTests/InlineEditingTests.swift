@@ -259,3 +259,27 @@ import DocVaultCore
     #expect(try Data(contentsOf:await store.documentURL(record.id)) == original)
     view.stopLoading();await store.close()
 }
+
+@Test @MainActor func emptyChecklistClickAcceptsTextWithoutChangingOtherItems() async throws {
+    _ = NSApplication.shared
+    let preview=try SafeENMLRenderer.render("<en-note><ul style=\"list-style-type:none\"><li><en-todo checked=\"true\"/>Existing label</li><li><en-todo checked=\"false\"/></li><en-todo checked=\"false\"/><br/></ul><p>Keep tail</p></en-note>",editingSupport:true)
+    let view=OfflineRichNoteWebView(preview:preview,failed:{ _ in },edited:{ _,_ in })
+    for _ in 0..<100 { if view.previewReady || view.previewError != nil { break };try await Task.sleep(for:.milliseconds(50)) }
+    #expect(view.previewReady)
+    let before=try await view.flushInlineEditor()
+    _ = try await view.evaluateJavaScript("document.querySelectorAll('li')[1].click();true",in:nil,contentWorld:.defaultClient)
+    #expect(try await view.flushInlineEditor().0 == before.0)
+    let typed=try await view.evaluateJavaScript("document.execCommand('insertText',false,'New empty item label')",in:nil,contentWorld:.defaultClient) as? Bool
+    #expect(typed == true)
+    let edited=try await view.flushInlineEditor()
+    #expect(edited.0.contains("Existing label") && edited.0.contains("New empty item label") && edited.0.contains("Keep tail"))
+    #expect(try await view.evaluateJavaScript("document.querySelectorAll('li')[1].textContent.includes('New empty item label')",in:nil,contentWorld:.defaultClient) as? Bool == true)
+    #expect(try await view.evaluateJavaScript("document.querySelectorAll('[data-docvault-todo]').length",in:nil,contentWorld:.defaultClient) as? Int == 3)
+    _ = try await view.evaluateJavaScript("(()=>{const todo=document.querySelectorAll('[data-docvault-todo]')[2],rect=todo.getBoundingClientRect();todo.parentElement.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:rect.right+30,clientY:(rect.top+rect.bottom)/2}));return true;})()",in:nil,contentWorld:.defaultClient)
+    let looseTyped=try await view.evaluateJavaScript("document.execCommand('insertText',false,'Loose item label')",in:nil,contentWorld:.defaultClient) as? Bool
+    #expect(looseTyped == true)
+    #expect(try await view.evaluateJavaScript("document.querySelectorAll('[data-docvault-todo]')[2].nextSibling.textContent.includes('Loose item label')",in:nil,contentWorld:.defaultClient) as? Bool == true)
+    #expect(try await view.flushInlineEditor().0.contains("New empty item label"))
+    _ = try SafeENMLRenderer.render(edited.0,editingSupport:true)
+    view.stopLoading()
+}
