@@ -221,6 +221,13 @@ import DocVaultCore
     #expect(try await view.formatInlineSelection("checklist"))
     var snapshot=try await view.flushInlineEditor()
     #expect(snapshot.0.contains("<en-todo") && snapshot.1.contains("firstquartz"))
+    #expect(try await run("const todo=document.querySelector('[data-docvault-todo]');return todo.parentElement.localName==='li' && todo.parentElement.firstElementChild===todo && todo.getBoundingClientRect().width>=22 && todo.getBoundingClientRect().height>=22;") as? Bool == true)
+    for expected in ["true","false"] {
+        _ = try await run("document.querySelector('[data-docvault-todo]').click();return true;")
+        #expect(try await run("return document.querySelector('[data-docvault-todo]').getAttribute('aria-checked');") as? String == expected)
+    }
+    try await select("li",end:true)
+
     _ = try await run("document.querySelector('[data-docvault-root]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));return true;")
     #expect(try await run("return document.querySelectorAll('[data-docvault-todo]').length;") as? Int == 2)
     _ = try await run("document.execCommand('insertText',false,'secondquartz');document.querySelector('[data-docvault-root]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));document.querySelector('[data-docvault-root]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));return true;")
@@ -241,6 +248,13 @@ import DocVaultCore
     _ = try await store.saveNote(record.id,text:snapshot.1,expectedRevision:record.revision.id,rich:.init(enml:snapshot.0,text:snapshot.1,assets:[]))
     await store.close();store=try await LocalLibraryStore.open(at:root)
     #expect(try await store.editableNote(record.id).enml == snapshot.0)
+    let reopened=OfflineRichNoteWebView(preview:try await store.richNotePreview(record.id,editingSupport:true),failed:{ _ in },edited:{ _,_ in })
+    for _ in 0..<100 { if reopened.previewReady || reopened.previewError != nil { break };try await Task.sleep(for:.milliseconds(50)) }
+    _ = try await reopened.evaluateJavaScript("document.querySelector('[data-docvault-todo]').click();true",in:nil,contentWorld:.defaultClient)
+    let unchecked=try await reopened.flushInlineEditor()
+    #expect(!unchecked.0.contains("checked=\"true\""))
+    reopened.stopLoading()
+
     #expect(try await store.search("cellquartz").contains(record.id))
     #expect(try Data(contentsOf:await store.documentURL(record.id)) == original)
     view.stopLoading();await store.close()

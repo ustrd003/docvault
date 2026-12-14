@@ -123,9 +123,13 @@ import DocVaultCore
         if(!todo || !root.contains(todo) || root.contentEditable!=='true')return;
         if(event.type==='keydown' && event.key!==' ')return;
         event.preventDefault();
-        const range=document.createRange();range.selectNode(todo);
+        const range=document.createRange();
+        // WebKit treats a styled noneditable control as atomic. Temporarily allow
+        // its replacement so insertHTML replaces rather than duplicates the box.
+        todo.contentEditable='true';range.selectNode(todo);
         const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
-        document.execCommand('insertHTML',false,todoHTML(todo.getAttribute('data-docvault-todo')==='true'?'false':'true'));
+        try { document.execCommand('insertHTML',false,todoHTML(todo.getAttribute('data-docvault-todo')==='true'?'false':'true')); }
+        finally { if(todo.isConnected)todo.contentEditable='false'; }
         restoreTodoControls();dirty=true;publish();
       }
       root.addEventListener('click',toggleTodo);root.addEventListener('keydown',toggleTodo);
@@ -203,8 +207,10 @@ import DocVaultCore
           event.preventDefault();
           const prose=item.cloneNode(true);prose.querySelectorAll('[data-docvault-todo]').forEach(node=>node.remove());
           if(!prose.textContent.trim() && !prose.querySelector('table,img,hr')){
+            todo.contentEditable='true';
             const remove=document.createRange();remove.selectNodeContents(item);selection.removeAllRanges();selection.addRange(remove);
-            document.execCommand('delete');document.execCommand('insertParagraph');
+            try { document.execCommand('delete'); } finally { if(todo.isConnected)todo.contentEditable='false'; }
+            document.execCommand('insertParagraph');
           }else{
             document.execCommand('insertParagraph');
             const caret=selection.rangeCount?selection.getRangeAt(0):null;

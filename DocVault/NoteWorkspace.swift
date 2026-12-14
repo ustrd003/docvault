@@ -451,7 +451,7 @@ private struct NoteControlLabel:View {
 
 private struct InlineFormattingToolbar:View {
     let apply:(String)->Void
-    private let items=[("Bold","bold","bold"),("Italic","italic","italic"),("Underline","underline","underline"),("Bulleted List","list.bullet","insertUnorderedList"),("Numbered List","list.number","insertOrderedList"),("Checklist","checklist","checklist"),("Insert Checkbox","checkmark.square","checkbox")]
+    private let items=[("Bold","bold","bold"),("Italic","italic","italic"),("Underline","underline","underline"),("Bulleted List","list.bullet","insertUnorderedList"),("Numbered List","list.number","insertOrderedList"),("Checklist","checkmark.square","checklist")]
     var body:some View {
         ScrollView(.horizontal,showsIndicators:false) {
             HStack(spacing:4) { ForEach(items,id:\.0) { title,symbol,action in
