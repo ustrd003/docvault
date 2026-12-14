@@ -126,7 +126,12 @@ private final class HTMLMarkup:NSObject,XMLParserDelegate {
                 }
                 if pdfPages.count == firstPage { output += fallback }
             } else { output += "<span"+editAttributes+" class=\"attachment-placeholder\">Unresolved attachment reference (\(SafeENMLRenderer.escaped(attributes["type"] ?? "unknown type"))) — see Original Attachments</span>"; warnings.insert("Unresolved or external media references are not fetched.") }
-        } else if tag == "en-todo" { output += attributes["checked"] == "true" ? "☑ " : "☐ " }
+        } else if tag == "en-todo" {
+            let checked=attributes["checked"] == "true"
+            if editingSupport {
+                output += "<span style=\"font-family:DocVaultCheckbox\" data-docvault-todo=\"\(checked)\" contenteditable=\"false\" role=\"checkbox\" aria-checked=\"\(checked)\" tabindex=\"0\">"+(checked ? "☑" : "☐")+"</span>"
+            } else { output += checked ? "☑ " : "☐ " }
+        }
         else if allowed.contains(mapped) { emitted = mapped; output += "<\(mapped)" + (editingSupport && tag == "en-note" ? " data-docvault-root=\"true\"" : "") + safeAttributes(attributes,tag:mapped) + ">" }
         else { warnings.insert("Unsupported ENML elements/attributes were omitted while retaining readable content.") }
         stack.append(["br","hr","col","img"].contains(emitted) ? "" : emitted)

@@ -168,6 +168,19 @@ struct NoteDocumentWorkspace:View,Equatable {
     }
     private var noteControls:some View {
         HStack {
+                if mode == "unified",canInlineEdit,webView?.previewReady == true {
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        HStack(spacing:4) {
+                            formattingButton("Bold",symbol:"bold",action:"bold")
+                            formattingButton("Italic",symbol:"italic",action:"italic")
+                            formattingButton("Underline",symbol:"underline",action:"underline")
+                            Divider().frame(height:20)
+                            formattingButton("Bulleted List",symbol:"list.bullet",action:"insertUnorderedList")
+                            formattingButton("Numbered List",symbol:"list.number",action:"insertOrderedList")
+                            formattingButton("Insert Checkbox",symbol:"checkmark.square",action:"checkbox")
+                        }.padding(2)
+                    }.frame(maxWidth:260).frame(height:34)
+                }
                 if !resources.isEmpty {
                     Menu {
                         ForEach(Array(resources.enumerated()),id:\.offset) { index,resource in Button(NoteAttachmentPresentation.label(resource,index:index)) { showAttachment(index) } }
@@ -184,6 +197,13 @@ struct NoteDocumentWorkspace:View,Equatable {
                 }
             }.controlSize(.regular).frame(minHeight:36).fixedSize(horizontal:false,vertical:true)
                 .padding(.vertical,4).background(Color(nsColor:.windowBackgroundColor)).zIndex(1)
+    }
+    private func formattingButton(_ title:String,symbol:String,action:String) -> some View {
+        Button { Task {
+            do { if try await webView?.formatInlineSelection(action) != true { message="Click in the note text or select text before formatting." } }
+            catch { message="Formatting unavailable; your note edits remain open." }
+        } } label: { Label(title,systemImage:symbol).labelStyle(.iconOnly) }
+        .buttonStyle(.bordered).help(title).accessibilityLabel(title)
     }
     var body:some View {
         VStack(alignment:.leading,spacing:8) {
@@ -369,7 +389,7 @@ struct NoteDocumentWorkspace:View,Equatable {
             commands[.editNote]={ if mode != "unified" { mode="unified" } else { webView?.focusInlineEditor() } }
             if inlineDirty { commands[.saveNote]={ Task { await saveInline() } } }
         }
-        controlsChanged(record.id,resources.isEmpty && !inlineDirty ? nil : AnyView(noteControls))
+        controlsChanged(record.id,resources.isEmpty && !inlineDirty && !(mode == "unified" && canInlineEdit && webView?.previewReady == true) ? nil : AnyView(noteControls))
         actionsChanged(record.id,commands)
     }
     private func exportNote() async {

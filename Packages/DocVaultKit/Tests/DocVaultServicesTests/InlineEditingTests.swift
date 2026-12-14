@@ -151,3 +151,40 @@ import DocVaultCore
     #expect(view.configuration.defaultWebpagePreferences.allowsContentJavaScript == false)
     view.stopLoading();await store.close()
 }
+
+@Test @MainActor func inlineToolbarListsAndCheckboxesRoundTrip() async throws {
+    _ = NSApplication.shared
+    let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:root) }
+    var store=try await LocalLibraryStore.open(at:root)
+    let record=try await store.createNote(title:"Synthetic toolbar",text:"Original")
+    let original=try Data(contentsOf:await store.documentURL(record.id))
+    let preview=try SafeENMLRenderer.render("<en-note><p>bulletquartz</p><p>numberquartz</p><p>checkquartz</p></en-note>",editingSupport:true)
+    let view=OfflineRichNoteWebView(preview:preview,failed:{ _ in },edited:{ _,_ in })
+    for _ in 0..<100 { if view.previewReady || view.previewError != nil { break };try await Task.sleep(for:.milliseconds(50)) }
+    #expect(view.previewReady)
+    for (text,action) in [("bulletquartz","insertUnorderedList"),("numberquartz","insertOrderedList"),("checkquartz","checkbox")] {
+        _ = try await view.evaluateJavaScript("""
+            (()=>{const root=document.querySelector('[data-docvault-root]');root.focus();
+            const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let node;
+            while(node=walker.nextNode()){if(node.nodeValue==='\(text)')break;}
+            const range=document.createRange();range.setStart(node,0);range.setEnd(node,0);
+            const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);return true;})()
+            """,in:nil,contentWorld:.defaultClient)
+        try await Task.sleep(for:.milliseconds(30))
+        #expect(try await view.formatInlineSelection(action))
+    }
+    _ = try await view.evaluateJavaScript("document.querySelector('[data-docvault-todo]').click();true",in:nil,contentWorld:.defaultClient)
+    let checked=try await view.flushInlineEditor()
+    #expect(checked.0.contains("<ul") && checked.0.contains("<ol") && checked.0.contains("<en-todo checked=\"true\"/>"))
+    let snapshot=try await view.flushInlineEditor()
+    #expect(snapshot.0 == checked.0)
+    _ = try await store.saveNote(record.id,text:snapshot.1,expectedRevision:record.revision.id,rich:.init(enml:snapshot.0,text:snapshot.1,assets:[]))
+    await store.close();store=try await LocalLibraryStore.open(at:root)
+    #expect(try await store.editableNote(record.id).enml == snapshot.0)
+    let reopened=try await store.richNotePreview(record.id,editingSupport:true)
+    #expect(reopened.html.contains("aria-checked=\"true\"") && reopened.html.contains("<ul") && reopened.html.contains("<ol"))
+    #expect(try await store.search("checkquartz").contains(record.id))
+    #expect(try Data(contentsOf:await store.documentURL(record.id)) == original)
+    view.stopLoading();await store.close()
+}

@@ -48,7 +48,7 @@ import DocVaultCore
     }
     /// Allowlisted formatting in the existing isolated editor/undo stack only.
     public func formatInlineSelection(_ action:String) async throws -> Bool {
-        guard previewReady,["bold","italic","underline"].contains(action) else { return false }
+        guard previewReady,["bold","italic","underline","insertUnorderedList","insertOrderedList","checkbox"].contains(action) else { return false }
         let value=try await evaluateJavaScript("window.docvaultFormat('"+action+"')",in:nil,contentWorld:Self.editorWorld)
         return value as? Bool ?? false
     }
@@ -71,6 +71,7 @@ import DocVaultCore
       function serialize(node) {
         if (node.nodeType===3) return esc(node.nodeValue);
         if (node.nodeType!==1) return '';
+        if (node.hasAttribute('data-docvault-todo')) return '<en-todo checked="'+(node.getAttribute('data-docvault-todo')==='true'?'true':'false')+'"/>';
         if (node.hasAttribute('data-docvault-media')) {
           const key=node.getAttribute('data-docvault-media');
           if (!Object.prototype.hasOwnProperty.call(media,key)) throw Error('Unrecognized attachment');
@@ -94,17 +95,44 @@ import DocVaultCore
       root.spellcheck=false;
       let timer,dirty=false;
       function publish() { try { window.webkit.messageHandlers.noteEdit.postMessage(window.docvaultSnapshot()); } catch (_) { window.webkit.messageHandlers.noteEdit.postMessage({error:'The edit could not be captured safely. Keep this note open.'}); } }
-      root.addEventListener('input',()=>{dirty=true;clearTimeout(timer);publish();});
-      window.docvaultFormat=action=>{
-        if (!['bold','italic','underline'].includes(action) || root.contentEditable!=='true') return false;
+      function restoreTodoControls(){
+        root.querySelectorAll('span').forEach(node=>{
+          if(node.style.fontFamily==='DocVaultCheckbox' && ['☐','☑'].includes(node.textContent)){
+            const checked=node.textContent==='☑'?'true':'false';
+            node.setAttribute('data-docvault-todo',checked);node.contentEditable='false';
+            node.setAttribute('role','checkbox');node.setAttribute('aria-checked',checked);node.tabIndex=0;
+          }
+        });
+      }
+      root.addEventListener('input',()=>{restoreTodoControls();dirty=true;clearTimeout(timer);publish();});
+      let savedRange=null;
+      document.addEventListener('selectionchange',()=>{
         const selection=window.getSelection();
+        if(selection.rangeCount && root.contains(selection.getRangeAt(0).commonAncestorContainer)) savedRange=selection.getRangeAt(0).cloneRange();
+      });
+      const todoHTML=checked=>'<span style="font-family:DocVaultCheckbox" data-docvault-todo="'+checked+'" contenteditable="false" role="checkbox" aria-checked="'+checked+'" tabindex="0">'+(checked==='true'?'☑':'☐')+'</span>';
+      function toggleTodo(event){
+        const todo=event.target.closest('[data-docvault-todo]');
+        if(!todo || !root.contains(todo) || root.contentEditable!=='true')return;
+        if(event.type==='keydown' && event.key!==' ')return;
+        event.preventDefault();
+        const range=document.createRange();range.selectNode(todo);
+        const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+        document.execCommand('insertHTML',false,todoHTML(todo.getAttribute('data-docvault-todo')==='true'?'false':'true'));
+        restoreTodoControls();dirty=true;publish();
+      }
+      root.addEventListener('click',toggleTodo);root.addEventListener('keydown',toggleTodo);
+      window.docvaultFormat=action=>{
+        if (!['bold','italic','underline','insertUnorderedList','insertOrderedList','checkbox'].includes(action) || root.contentEditable!=='true') return false;
+        const selection=window.getSelection();
+        if (savedRange && root.contains(savedRange.commonAncestorContainer)) {selection.removeAllRanges();selection.addRange(savedRange);}
         if (!selection.rangeCount) return false;
         const range=selection.getRangeAt(0);
         if (!root.contains(range.commonAncestorContainer)) return false;
         if (Array.from(root.querySelectorAll('[data-docvault-media]')).some(node=>range.intersectsNode(node))) return false;
         root.focus();
-        const applied=document.execCommand(action,false,null);
-        if (applied) {dirty=true;publish();}
+        const applied=action==='checkbox' ? document.execCommand('insertHTML',false,todoHTML('false')+' ') : document.execCommand(action,false,null);
+        if (applied) {restoreTodoControls();dirty=true;publish();}
         return applied;
       };
 

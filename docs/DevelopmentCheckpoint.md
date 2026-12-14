@@ -1,3 +1,13 @@
+# Desktop inline formatting toolbar
+
+Explicit toolbar follow-up on codex/desktop-rich-formatting. Editable unified text notes now show accessible icon buttons for Bold, Italic, Underline, Bulleted List, Numbered List and Insert Checkbox above the body. Preserve selection across toolbar focus changes; use the existing isolated web editor, sanitizing serializer and revision-safe saves. Existing menu/context commands remain. Raw PDF commentary remains unchanged.
+
+Lists use existing ul/ol/li; checkboxes serialize as existing en-todo checked=true/false, including existing imported checkbox state. No storage schema/body format change or active HTML input allowance. App-owned safe font marker restores checkbox roles after WebKit sanitizes undoable insertion; checkbox click/Space changes state through existing editor commands. Original renderer/security/media protections retained.
+
+Two focused synthetic cases passed: BIU computed styles/save/reopen/search/original bytes and bullets/numbering/checkbox insertion/toggle/state persistence/search/original bytes. Logs .local/desktop-toolbar-tests.log. One Debug build passed (.local/desktop-toolbar-build.log), no installation. Programmatic undo in windowless WebKit did not change DOM; removed that unsupported test assumption, leaving actual native keyboard undo/redo explicitly unverified. No broad suites, AI/OCR or production operations. Native toolbar visual/caret interaction remains manual acceptance.
+
+Launch .local/launch-v2-uat.sh; select a synthetic text note (not 01 raw PDF commentary), click text and use toolbar. Select text for BIU; place caret in a paragraph for bullets/numbering or checkbox. Save Command-S, reopen; verify checkbox clicking/Space and keyboard undo/redo. Installed /Applications app and production/iCloud/imports unchanged. No push or merge.
+
 # Desktop inline formatting — isolated feature slice
 
 Branch codex/desktop-rich-formatting starts at deployed Mac baseline 8d9a7cf, not the retired API pilot. Add Format menu Bold/Italic/Underline (Command-B/I/U) and Format Text submenu in existing note action/context menu. Reuse current click-to-edit isolated web editor, WebKit formatting/undo and immutable revision serializer/save/search paths; no new editor or body format. Only allowlisted actions within editable note text; selections crossing protected media are rejected. Existing native sheet editor unchanged. Lists, tables and clipboard images deferred.
