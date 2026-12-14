@@ -103,3 +103,51 @@ import DocVaultCore
     #expect(try await store.inlineDraft(b.id)?.document.text == "Only B")
     await store.close()
 }
+
+@Test @MainActor func inlineFormattingPersistsAndRemainsSearchable() async throws {
+    _ = NSApplication.shared
+    let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:root) }
+    var store=try await LocalLibraryStore.open(at:root)
+    let record=try await store.createNote(title:"Synthetic formatting",text:"Start")
+    let original=try Data(contentsOf:await store.documentURL(record.id))
+    let preview=try await store.richNotePreview(record.id,editingSupport:true)
+    let view=OfflineRichNoteWebView(preview:preview,failed:{ _ in },edited:{ _,_ in })
+    for _ in 0..<100 { if view.previewReady || view.previewError != nil { break };try await Task.sleep(for:.milliseconds(50)) }
+    #expect(view.previewReady)
+    // Simulate typing at the existing editor caret, then select the new text.
+    _ = try await view.evaluateJavaScript("""
+        const root=document.querySelector('[data-docvault-root]');root.focus();
+        const range=document.createRange();range.selectNodeContents(root);
+        const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+        document.execCommand('insertText',false,'formattingquartz');
+        range.selectNodeContents(root);selection.removeAllRanges();selection.addRange(range);true
+        """,in:nil,contentWorld:.defaultClient)
+    for action in ["bold","italic","underline"] { #expect(try await view.formatInlineSelection(action)) }
+    #expect(try await view.formatInlineSelection("insertHTML") == false)
+    let snapshot=try await view.flushInlineEditor()
+    #expect(snapshot.1.contains("formattingquartz"))
+    let saved=try await store.saveNote(record.id,text:snapshot.1,expectedRevision:record.revision.id,rich:.init(enml:snapshot.0,text:snapshot.1,assets:[]))
+    await store.close();store=try await LocalLibraryStore.open(at:root)
+    let reopened=try await store.editableNote(record.id)
+    #expect(reopened.enml == snapshot.0)
+    let reopenedPreview=try await store.richNotePreview(record.id,editingSupport:true)
+    let reopenedView=OfflineRichNoteWebView(preview:reopenedPreview,failed:{ _ in },edited:{ _,_ in })
+    for _ in 0..<100 { if reopenedView.previewReady || reopenedView.previewError != nil { break };try await Task.sleep(for:.milliseconds(50)) }
+    #expect(reopenedView.previewReady)
+    let persisted=try await reopenedView.evaluateJavaScript("""
+        const root=document.querySelector('[data-docvault-root]');
+        const text=document.createTreeWalker(root,NodeFilter.SHOW_TEXT).nextNode();
+        const style=getComputedStyle(text.parentElement);
+        let underlined=false,node=text.parentElement;
+        while(node){underlined ||= getComputedStyle(node).textDecorationLine.includes('underline');node=node.parentElement;}
+        (parseInt(style.fontWeight)>=700 && style.fontStyle==='italic' && underlined)
+        """,in:nil,contentWorld:.defaultClient) as? Bool
+    #expect(persisted == true)
+    reopenedView.stopLoading()
+    #expect(try await store.search("formattingquartz").contains(record.id))
+    #expect(try await store.document(record.id).revision.id == saved.revision.id)
+    #expect(try Data(contentsOf:await store.documentURL(record.id)) == original)
+    #expect(view.configuration.defaultWebpagePreferences.allowsContentJavaScript == false)
+    view.stopLoading();await store.close()
+}

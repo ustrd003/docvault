@@ -54,6 +54,11 @@ struct WorkspaceCommands: Commands {
             action("Import PDF…")
             action("Import from Evernote…")
         }
+        CommandMenu("Format") {
+            Button("Bold") { noteActions?.commands[.bold]?() }.keyboardShortcut("b",modifiers:.command).disabled(noteActions?.commands[.bold] == nil)
+            Button("Italic") { noteActions?.commands[.italic]?() }.keyboardShortcut("i",modifiers:.command).disabled(noteActions?.commands[.italic] == nil)
+            Button("Underline") { noteActions?.commands[.underline]?() }.keyboardShortcut("u",modifiers:.command).disabled(noteActions?.commands[.underline] == nil)
+        }
         CommandMenu("Note") { NoteActionMenu(actions:noteActions ?? NoteActions()) }
         CommandGroup(after:.textEditing) {
             Button("Edit Note Tags…") { noteActions?.commands[.tags]?() }.disabled(noteActions?.commands[.tags] == nil)

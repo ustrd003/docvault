@@ -46,6 +46,12 @@ import DocVaultCore
     public func focusInlineEditor() {
         evaluateJavaScript("document.querySelector('[data-docvault-root]').focus()",in:nil,in:Self.editorWorld,completionHandler:nil)
     }
+    /// Allowlisted formatting in the existing isolated editor/undo stack only.
+    public func formatInlineSelection(_ action:String) async throws -> Bool {
+        guard previewReady,["bold","italic","underline"].contains(action) else { return false }
+        let value=try await evaluateJavaScript("window.docvaultFormat('"+action+"')",in:nil,contentWorld:Self.editorWorld)
+        return value as? Bool ?? false
+    }
     public func flushInlineEditor() async throws -> (String,String) {
         let result=try await evaluateJavaScript("window.docvaultSnapshot()",in:nil,contentWorld:Self.editorWorld)
         guard let value=result as? [String:String],let enml=value["enml"],let text=value["text"],enml.utf8.count <= 5_000_000 else { throw LibraryError.invalidState }
@@ -89,6 +95,19 @@ import DocVaultCore
       let timer,dirty=false;
       function publish() { try { window.webkit.messageHandlers.noteEdit.postMessage(window.docvaultSnapshot()); } catch (_) { window.webkit.messageHandlers.noteEdit.postMessage({error:'The edit could not be captured safely. Keep this note open.'}); } }
       root.addEventListener('input',()=>{dirty=true;clearTimeout(timer);publish();});
+      window.docvaultFormat=action=>{
+        if (!['bold','italic','underline'].includes(action) || root.contentEditable!=='true') return false;
+        const selection=window.getSelection();
+        if (!selection.rangeCount) return false;
+        const range=selection.getRangeAt(0);
+        if (!root.contains(range.commonAncestorContainer)) return false;
+        if (Array.from(root.querySelectorAll('[data-docvault-media]')).some(node=>range.intersectsNode(node))) return false;
+        root.focus();
+        const applied=document.execCommand(action,false,null);
+        if (applied) {dirty=true;publish();}
+        return applied;
+      };
+
       root.addEventListener('blur',()=>{if (dirty) {clearTimeout(timer);publish();}});
       root.addEventListener('paste',event=>{event.preventDefault();document.execCommand('insertText',false,event.clipboardData.getData('text/plain'));});
       root.addEventListener('drop',event=>event.preventDefault());

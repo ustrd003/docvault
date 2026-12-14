@@ -358,6 +358,14 @@ struct NoteDocumentWorkspace:View,Equatable {
             commands[.pdf]={ Task { do { let bytes=try await webView.renderedPDF();let panel=NSSavePanel();panel.allowedContentTypes=[.pdf];panel.nameFieldStringValue=record.displayTitle+".pdf";if panel.runModal() == .OK,let url=panel.url { try bytes.write(to:url,options:.atomic) } } catch { message=error.localizedDescription } } }
         }
         if canInlineEdit {
+            if mode == "unified",webView?.previewReady == true {
+                for (command,action) in [(NoteCommand.bold,"bold"),(.italic,"italic"),(.underline,"underline")] {
+                    commands[command]={ Task {
+                        do { if try await webView?.formatInlineSelection(action) != true { message="Click in the note text or select text before formatting." } }
+                        catch { message="Formatting unavailable; your note edits remain open." }
+                    } }
+                }
+            }
             commands[.editNote]={ if mode != "unified" { mode="unified" } else { webView?.focusInlineEditor() } }
             if inlineDirty { commands[.saveNote]={ Task { await saveInline() } } }
         }

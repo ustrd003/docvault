@@ -1,3 +1,11 @@
+# Desktop inline formatting — isolated feature slice
+
+Branch codex/desktop-rich-formatting starts at deployed Mac baseline 8d9a7cf, not the retired API pilot. Add Format menu Bold/Italic/Underline (Command-B/I/U) and Format Text submenu in existing note action/context menu. Reuse current click-to-edit isolated web editor, WebKit formatting/undo and immutable revision serializer/save/search paths; no new editor or body format. Only allowlisted actions within editable note text; selections crossing protected media are rejected. Existing native sheet editor unchanged. Lists, tables and clipboard images deferred.
+
+One focused synthetic case passed: simulated typing/selection, all three formats, unsupported command rejection, save/reopen with actual computed rich styles, search match, saved revision and unchanged original bytes/page-script blocking. Initial assertion wrongly expected the plain-text fallback parser to interpret CSS; corrected test to verify reopened rendered styles, then only that case reran. One Debug app build passed (.local/desktop-rich-formatting-build.log); targeted test .local/desktop-rich-formatting-test.log. No broad regressions, AI/OCR, production/iCloud/import access or installed-app replacement.
+
+Manual acceptance remains: launch .local/launch-v2-uat.sh (isolated synthetic profile), click/select text, use Format menu or Command-B/I/U, save Command-S, switch away/reopen, verify formatting and undo/menu behavior. Existing header right-click → Format Text also available. No native end-to-end menu/keyboard check claimed. One local commit; no push, merge, install, iOS or further scope.
+
 # Note body spacing — build23 installed
 
 Do not publish an empty note-controls row when there are no attachments or unsaved edits, removing its reserved height and outer padding. Reduce workspace body top padding from 16 to 4 points; preserve note formatting and functional attachment/save controls. No content/storage changes.
