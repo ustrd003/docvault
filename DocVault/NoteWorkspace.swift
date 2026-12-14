@@ -190,7 +190,7 @@ struct NoteDocumentWorkspace:View,Equatable {
                 .padding(.vertical,4).background(Color(nsColor:.windowBackgroundColor)).zIndex(1)
     }
     private func format(_ action:String) async {
-        do { if try await webView?.formatInlineSelection(action) != true { message="Click in the note text or select text before formatting." } }
+        do { if try await webView?.formatInlineSelection(action) != true { message=action.hasPrefix("table") ? "Place the caret in text to insert a table, or in a simple table cell to add a row or column. Attachment and merged-cell edits are protected." : "Click in the note text or select text before formatting." } }
         catch { message="Formatting unavailable; your note edits remain open." }
     }
     var body:some View {
@@ -451,14 +451,24 @@ private struct NoteControlLabel:View {
 
 private struct InlineFormattingToolbar:View {
     let apply:(String)->Void
-    private let items=[("Bold","bold","bold"),("Italic","italic","italic"),("Underline","underline","underline"),("Bulleted List","list.bullet","insertUnorderedList"),("Numbered List","list.number","insertOrderedList"),("Insert Checkbox","checkmark.square","checkbox")]
+    private let items=[("Bold","bold","bold"),("Italic","italic","italic"),("Underline","underline","underline"),("Bulleted List","list.bullet","insertUnorderedList"),("Numbered List","list.number","insertOrderedList"),("Checklist","checklist","checklist"),("Insert Checkbox","checkmark.square","checkbox")]
     var body:some View {
         ScrollView(.horizontal,showsIndicators:false) {
             HStack(spacing:4) { ForEach(items,id:\.0) { title,symbol,action in
                 Button { apply(action) } label: { Label(title,systemImage:symbol).labelStyle(.iconOnly) }
                     .buttonStyle(.bordered).help(title).accessibilityLabel(title)
-            } }.padding(2)
-        }.frame(maxWidth:260).frame(height:34)
+            }
+                Menu {
+                    Button("Insert 2 × 2 Table") { apply("table2") }
+                    Button("Insert 3 × 3 Table") { apply("table3") }
+                    Button("Insert 4 × 4 Table") { apply("table4") }
+                    Divider()
+                    Button("Add Row at End") { apply("tableRow") }
+                    Button("Add Column at End") { apply("tableColumn") }
+                } label: { Label("Table",systemImage:"tablecells").labelStyle(.iconOnly) }
+                    .help("Insert or extend a table").accessibilityLabel("Table")
+            }.padding(2)
+        }.frame(maxWidth:360).frame(height:34)
     }
 }
 
@@ -488,7 +498,7 @@ struct PDFNoteWorkspace:View {
         VStack(spacing:0) {
             if activeEditor != nil,editable {
                 HStack { InlineFormattingToolbar { action in Task {
-                    do { _ = try await activeEditor?.formatInlineSelection(action) }
+                    do { if try await activeEditor?.formatInlineSelection(action) != true { message="Place the caret in editable text, or in a simple table cell for table actions." } }
                     catch { message="Formatting unavailable; your note text is retained." }
                 } };Spacer() }.padding(.horizontal,14)
             }

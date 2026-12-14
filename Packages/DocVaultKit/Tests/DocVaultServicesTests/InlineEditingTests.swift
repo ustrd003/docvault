@@ -200,3 +200,48 @@ import DocVaultCore
     #expect(try Data(contentsOf:await store.documentURL(record.id)) == original)
     view.stopLoading();await store.close()
 }
+
+@Test @MainActor func checklistAndTableEditingPreserveContentAndReopen() async throws {
+    _ = NSApplication.shared
+    let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:root) }
+    var store=try await LocalLibraryStore.open(at:root)
+    let record=try await store.createNote(title:"Synthetic checklist/table",text:"Original")
+    let original=try Data(contentsOf:await store.documentURL(record.id))
+    let preview=try SafeENMLRenderer.render("<en-note><p>firstquartz</p><p>tailquartz</p></en-note>",editingSupport:true)
+    let view=OfflineRichNoteWebView(preview:preview,failed:{ _ in },edited:{ _,_ in })
+    for _ in 0..<100 { if view.previewReady || view.previewError != nil { break };try await Task.sleep(for:.milliseconds(50)) }
+    #expect(view.previewReady)
+    func run(_ script:String) async throws -> Any? { try await view.evaluateJavaScript("(()=>{"+script+"})()",in:nil,contentWorld:.defaultClient) }
+    func select(_ selector:String,end:Bool=false) async throws {
+        _ = try await run("const node=document.querySelector('"+selector+"');const root=document.querySelector('[data-docvault-root]');root.focus();const range=document.createRange();range.selectNodeContents(node);range.collapse("+(end ? "false" : "true")+");const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);return true;")
+        try await Task.sleep(for:.milliseconds(30))
+    }
+    try await select("p",end:true)
+    #expect(try await view.formatInlineSelection("checklist"))
+    var snapshot=try await view.flushInlineEditor()
+    #expect(snapshot.0.contains("<en-todo") && snapshot.1.contains("firstquartz"))
+    _ = try await run("document.querySelector('[data-docvault-root]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));return true;")
+    #expect(try await run("return document.querySelectorAll('[data-docvault-todo]').length;") as? Int == 2)
+    _ = try await run("document.execCommand('insertText',false,'secondquartz');document.querySelector('[data-docvault-root]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));document.querySelector('[data-docvault-root]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));return true;")
+    #expect(try await run("return document.querySelectorAll('li').length;") as? Int == 2)
+    _ = try await run("document.querySelector('[data-docvault-todo]').click();return true;")
+    try await select("[data-docvault-root] > p:last-child",end:true)
+    #expect(try await view.formatInlineSelection("table3"))
+    #expect(try await run("return document.querySelector('table').rows.length;") as? Int == 3)
+    try await select("td")
+    #expect(try await view.formatInlineSelection("tableRow"))
+    try await select("td")
+    #expect(try await view.formatInlineSelection("tableColumn"))
+    try await select("td")
+    _ = try await run("document.querySelector('[data-docvault-root]').dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true}));document.execCommand('insertText',false,'cellquartz');return true;")
+    #expect(try await run("return document.querySelector('table').rows[0].cells[1].textContent;") as? String == "cellquartz")
+    snapshot=try await view.flushInlineEditor()
+    #expect(snapshot.0.contains("checked=\"true\"") && snapshot.1.contains("secondquartz") && snapshot.1.contains("tailquartz"))
+    _ = try await store.saveNote(record.id,text:snapshot.1,expectedRevision:record.revision.id,rich:.init(enml:snapshot.0,text:snapshot.1,assets:[]))
+    await store.close();store=try await LocalLibraryStore.open(at:root)
+    #expect(try await store.editableNote(record.id).enml == snapshot.0)
+    #expect(try await store.search("cellquartz").contains(record.id))
+    #expect(try Data(contentsOf:await store.documentURL(record.id)) == original)
+    view.stopLoading();await store.close()
+}

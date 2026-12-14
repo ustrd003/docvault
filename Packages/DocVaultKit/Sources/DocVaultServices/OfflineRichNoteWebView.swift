@@ -49,7 +49,7 @@ import DocVaultCore
     }
     /// Allowlisted formatting in the existing isolated editor/undo stack only.
     public func formatInlineSelection(_ action:String) async throws -> Bool {
-        guard previewReady,["bold","italic","underline","insertUnorderedList","insertOrderedList","checkbox"].contains(action) else { return false }
+        guard previewReady,["bold","italic","underline","insertUnorderedList","insertOrderedList","checkbox","checklist","table2","table3","table4","tableRow","tableColumn"].contains(action) else { return false }
         let value=try await evaluateJavaScript("window.docvaultFormat('"+action+"')",in:nil,contentWorld:Self.editorWorld)
         return value as? Bool ?? false
     }
@@ -113,6 +113,11 @@ import DocVaultCore
         if(selection.rangeCount && root.contains(selection.getRangeAt(0).commonAncestorContainer)) savedRange=selection.getRangeAt(0).cloneRange();
       });
       const todoHTML=checked=>'<span style="font-family:DocVaultCheckbox" data-docvault-todo="'+checked+'" contenteditable="false" role="checkbox" aria-checked="'+checked+'" tabindex="0">'+(checked==='true'?'☑':'☐')+'</span>';
+      function caretAfterTodo(todo){
+        const range=document.createRange(),next=todo.nextSibling;
+        if(next?.nodeType===3)range.setStart(next,/^[ \u00a0]/.test(next.nodeValue)?1:0);else range.setStartAfter(todo);
+        range.collapse(true);root.focus();const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);savedRange=range.cloneRange();
+      }
       function toggleTodo(event){
         const todo=event.target.closest('[data-docvault-todo]');
         if(!todo || !root.contains(todo) || root.contentEditable!=='true')return;
@@ -125,7 +130,7 @@ import DocVaultCore
       }
       root.addEventListener('click',toggleTodo);root.addEventListener('keydown',toggleTodo);
       window.docvaultFormat=action=>{
-        if (!['bold','italic','underline','insertUnorderedList','insertOrderedList','checkbox'].includes(action) || root.contentEditable!=='true') return false;
+        if (!['bold','italic','underline','insertUnorderedList','insertOrderedList','checkbox','checklist','table2','table3','table4','tableRow','tableColumn'].includes(action) || root.contentEditable!=='true') return false;
         const selection=window.getSelection();
         if (savedRange && root.contains(savedRange.commonAncestorContainer)) {selection.removeAllRanges();selection.addRange(savedRange);}
         if (!selection.rangeCount) return false;
@@ -133,11 +138,88 @@ import DocVaultCore
         if (!root.contains(range.commonAncestorContainer)) return false;
         if (Array.from(root.querySelectorAll('[data-docvault-media]')).some(node=>range.intersectsNode(node))) return false;
         root.focus();
-        const applied=action==='checkbox' ? document.execCommand('insertHTML',false,todoHTML('false')+' ') : document.execCommand(action,false,null);
-        if (applied) {restoreTodoControls();dirty=true;publish();}
+        const element=range.startContainer.nodeType===1?range.startContainer:range.startContainer.parentElement;
+        const cellHTML='<td style="border:1px solid #ccc;padding:8px;min-width:40px;height:24px"><br></td>';
+        let applied=false;
+        const previousTodos=new Set(root.querySelectorAll('[data-docvault-todo]'));
+        if(action==='checklist'){
+          const block=element.closest('p,div,li,pre');
+          if(!block || !root.contains(block) || block.querySelector('[data-docvault-media],table,ul,ol'))return false;
+          if(block.querySelector('[data-docvault-todo]'))return true;
+          if(block===root && root.querySelector('p,div,pre'))return false;
+          const html='<ul style="list-style-type:none;padding-left:0"><li>'+todoHTML('false')+' '+block.innerHTML+'</li></ul>';
+          if(block===root)range.selectNodeContents(root);else range.selectNode(block);
+          selection.removeAllRanges();selection.addRange(range);
+          applied=document.execCommand('insertHTML',false,html);
+        }else if(['table2','table3','table4'].includes(action)){
+          if(!range.collapsed || element.closest('table'))return false;
+          const count=Number(action.slice(-1));
+          const html='<table style="border-collapse:collapse;width:100%"><tbody>'+('<tr>'+cellHTML.repeat(count)+'</tr>').repeat(count)+'</tbody></table><p><br></p>';
+          applied=document.execCommand('insertHTML',false,html);
+        }else if(['tableRow','tableColumn'].includes(action)){
+          const table=element.closest('table');
+          if(!table || !root.contains(table) || !range.collapsed || table.querySelector('[data-docvault-media],table'))return false;
+          const rows=Array.from(table.rows),width=rows[0]?.cells.length;
+          if(!width || rows.length>=12 || width>=12 || rows.some(row=>row.cells.length!==width || Array.from(row.cells).some(cell=>cell.colSpan!==1 || cell.rowSpan!==1)))return false;
+          const position=Array.from(root.querySelectorAll('table')).indexOf(table),copy=table.cloneNode(true);
+          if(action==='tableRow'){
+            const row=copy.insertRow();row.innerHTML=cellHTML.repeat(width);
+          }else Array.from(copy.rows).forEach(row=>row.insertAdjacentHTML('beforeend',cellHTML));
+          range.selectNode(table);selection.removeAllRanges();selection.addRange(range);
+          applied=document.execCommand('insertHTML',false,copy.outerHTML);
+          const updated=root.querySelectorAll('table')[position];
+          if(applied && updated){
+            const cell=action==='tableRow'?updated.rows[updated.rows.length-1].cells[0]:updated.rows[0].cells[width];
+            const caret=document.createRange();caret.selectNodeContents(cell);caret.collapse(true);
+            selection.removeAllRanges();selection.addRange(caret);savedRange=caret.cloneRange();
+          }
+        }else applied=action==='checkbox' ? document.execCommand('insertHTML',false,todoHTML('false')+' ') : document.execCommand(action,false,null);
+        if (applied) {
+          restoreTodoControls();
+          if(action==='checkbox') {const todo=Array.from(root.querySelectorAll('[data-docvault-todo]')).find(node=>!previousTodos.has(node));if(todo)caretAfterTodo(todo);}
+          dirty=true;publish();
+        }
         return applied;
       };
 
+      root.addEventListener('keydown',event=>{
+        if(root.contentEditable!=='true' || event.isComposing || event.metaKey || event.ctrlKey || event.altKey)return;
+        const selection=window.getSelection();if(!selection.rangeCount || !selection.isCollapsed)return;
+        const range=selection.getRangeAt(0);if(!root.contains(range.commonAncestorContainer))return;
+        const element=range.startContainer.nodeType===1?range.startContainer:range.startContainer.parentElement;
+        const cell=element.closest('td,th');
+        if(event.key==='Tab' && cell){
+          const table=cell.closest('table'),cells=Array.from(table.querySelectorAll('td,th')).filter(item=>item.closest('table')===table);
+          const index=cells.indexOf(cell)+(event.shiftKey?-1:1);
+          if(index>=0 && index<cells.length){
+            event.preventDefault();const caret=document.createRange();caret.selectNodeContents(cells[index]);caret.collapse(true);
+            selection.removeAllRanges();selection.addRange(caret);savedRange=caret.cloneRange();
+          }
+          return;
+        }
+        if(event.key==='Enter' && !event.shiftKey){
+          const item=element.closest('li');if(!item || !root.contains(item) || item.querySelector('[data-docvault-media]'))return;
+          const todo=Array.from(item.children).find(node=>node.hasAttribute('data-docvault-todo'));if(!todo)return;
+          event.preventDefault();
+          const prose=item.cloneNode(true);prose.querySelectorAll('[data-docvault-todo]').forEach(node=>node.remove());
+          if(!prose.textContent.trim() && !prose.querySelector('table,img,hr')){
+            const remove=document.createRange();remove.selectNodeContents(item);selection.removeAllRanges();selection.addRange(remove);
+            document.execCommand('delete');document.execCommand('insertParagraph');
+          }else{
+            document.execCommand('insertParagraph');
+            const caret=selection.rangeCount?selection.getRangeAt(0):null;
+            const node=caret?(caret.startContainer.nodeType===1?caret.startContainer:caret.startContainer.parentElement):null;
+            const next=node?.closest('li');
+            if(next && !next.querySelector('[data-docvault-todo]')){
+              const start=document.createRange();start.selectNodeContents(next);start.collapse(true);
+              selection.removeAllRanges();selection.addRange(start);
+              document.execCommand('insertHTML',false,todoHTML('false')+' ');
+              restoreTodoControls();const todo=next.querySelector('[data-docvault-todo]');if(todo)caretAfterTodo(todo);
+            }
+          }
+          restoreTodoControls();dirty=true;publish();
+        }
+      });
       root.addEventListener('blur',()=>{if (dirty) {clearTimeout(timer);publish();}});
       root.addEventListener('paste',event=>{event.preventDefault();document.execCommand('insertText',false,event.clipboardData.getData('text/plain'));});
       root.addEventListener('drop',event=>event.preventDefault());
