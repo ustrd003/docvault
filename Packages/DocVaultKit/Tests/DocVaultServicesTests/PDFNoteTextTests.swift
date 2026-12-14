@@ -25,3 +25,28 @@ import DocVaultCore
     #expect(try Data(contentsOf:await store.documentURL(saved.id)) == bytes)
     await store.close()
 }
+
+@Test func directPDFRichCommentaryPreservesSectionsAndOriginal() async throws {
+    let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),pdf=try makePDF(["Synthetic commentary PDF"])
+    defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:pdf) }
+    var store=try await LocalLibraryStore.open(at:root)
+    let imported=try await store.importPDF(from:pdf)
+    let original=try Data(contentsOf:await store.documentURL(imported.id))
+    var fields=PDFNoteText(before:"Legacy above",after:"Legacy below")
+    try fields.setSection(.init(enml:"<en-note><p><b>boldquartz</b></p><ul><li>bulletquartz</li></ul><en-todo checked=\"true\"/>checkquartz</en-note>",text:"boldquartz\nbulletquartz\ncheckquartz"),before:true)
+    #expect(fields.after == "Legacy below")
+    let saved=try await store.saveNote(imported.id,text:fields.document.text,expectedRevision:imported.revision.id,rich:fields.document)
+    await store.close();store=try await LocalLibraryStore.open(at:root)
+    var reopened=try PDFNoteText(document:await store.editableNote(saved.id))
+    #expect(reopened.section(before:true).enml.contains("<b>boldquartz</b>") && reopened.section(before:true).enml.contains("checked=\"true\""))
+    #expect(reopened.after == "Legacy below")
+    let preservedAbove=reopened.section(before:true).enml
+    try reopened.setSection(.init(enml:"<en-note><i>belowquartz</i><ol><li>numberquartz</li></ol></en-note>",text:"belowquartz\nnumberquartz"),before:false)
+    #expect(reopened.section(before:true).enml == preservedAbove)
+    _ = try await store.saveNote(saved.id,text:reopened.document.text,expectedRevision:saved.revision.id,rich:reopened.document)
+    #expect(try await store.search("boldquartz").contains(saved.id))
+    #expect(try await store.search("belowquartz").contains(saved.id))
+    #expect(try Data(contentsOf:await store.documentURL(saved.id)) == original)
+    #expect(throws:(any Error).self) { try PDFNoteText(document:.init(enml:"<en-note><div title=\"docvault-pdf-before\"><script>unsafe</script></div><div title=\"docvault-pdf-after\"></div></en-note>",text:"unsafe")) }
+    await store.close()
+}

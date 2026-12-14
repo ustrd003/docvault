@@ -112,7 +112,8 @@ import DocVaultCore
     let record=try await store.createNote(title:"Synthetic formatting",text:"Start")
     let original=try Data(contentsOf:await store.documentURL(record.id))
     let preview=try await store.richNotePreview(record.id,editingSupport:true)
-    let view=OfflineRichNoteWebView(preview:preview,failed:{ _ in },edited:{ _,_ in })
+    var focusCount=0
+    let view=OfflineRichNoteWebView(preview:preview,failed:{ _ in },focused:{ focusCount += 1 },edited:{ _,_ in })
     for _ in 0..<100 { if view.previewReady || view.previewError != nil { break };try await Task.sleep(for:.milliseconds(50)) }
     #expect(view.previewReady)
     // Simulate typing at the existing editor caret, then select the new text.
@@ -123,6 +124,8 @@ import DocVaultCore
         document.execCommand('insertText',false,'formattingquartz');
         range.selectNodeContents(root);selection.removeAllRanges();selection.addRange(range);true
         """,in:nil,contentWorld:.defaultClient)
+    try await Task.sleep(for:.milliseconds(30))
+    #expect(focusCount > 0)
     for action in ["bold","italic","underline"] { #expect(try await view.formatInlineSelection(action)) }
     #expect(try await view.formatInlineSelection("insertHTML") == false)
     let snapshot=try await view.flushInlineEditor()
@@ -150,6 +153,12 @@ import DocVaultCore
     #expect(try Data(contentsOf:await store.documentURL(record.id)) == original)
     #expect(view.configuration.defaultWebpagePreferences.allowsContentJavaScript == false)
     view.stopLoading();await store.close()
+    let empty=OfflineRichNoteWebView(preview:try SafeENMLRenderer.render("<en-note></en-note>",editingSupport:true),failed:{ _ in },edited:{ _,_ in })
+    for _ in 0..<100 { if empty.previewReady || empty.previewError != nil { break };try await Task.sleep(for:.milliseconds(50)) }
+    let height=try await empty.evaluateJavaScript("document.querySelector('[data-docvault-root]').getBoundingClientRect().height",in:nil,contentWorld:.defaultClient) as? Double
+    #expect((height ?? 0) >= 20)
+    #expect(try await empty.flushInlineEditor().0 == "<en-note></en-note>")
+    empty.stopLoading()
 }
 
 @Test @MainActor func inlineToolbarListsAndCheckboxesRoundTrip() async throws {

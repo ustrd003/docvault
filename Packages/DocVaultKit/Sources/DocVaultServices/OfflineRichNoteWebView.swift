@@ -13,7 +13,7 @@ import DocVaultCore
     private let ready:@MainActor ()->Void
     private var editorBridge:InlineEditorBridge?
     private static let editorWorld=WKContentWorld.world(name:"DocVaultInlineEditor")
-    public init(preview:RichNotePreview,failed:@escaping @MainActor (String)->Void,attachmentSelected:@escaping @MainActor (Int)->Void = { _ in },ready:@escaping @MainActor ()->Void = {},edited:(@MainActor (String,String)->Void)?=nil) {
+    public init(preview:RichNotePreview,failed:@escaping @MainActor (String)->Void,attachmentSelected:@escaping @MainActor (Int)->Void = { _ in },ready:@escaping @MainActor ()->Void = {},focused:@escaping @MainActor ()->Void = {},edited:(@MainActor (String,String)->Void)?=nil) {
         self.ready=ready; self.failed = failed; self.attachmentSelected = attachmentSelected; self.attachmentLinks = preview.attachments
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
@@ -25,7 +25,7 @@ import DocVaultCore
         super.init(frame:.zero,configuration:configuration)
         navigationDelegate = self; allowsLinkPreview = false; allowsMagnification = true
         if let edited {
-            let bridge=InlineEditorBridge(changed:edited);editorBridge=bridge
+            let bridge=InlineEditorBridge(changed:edited,focused:focused);editorBridge=bridge
             configuration.userContentController.add(bridge,contentWorld:Self.editorWorld,name:"noteEdit")
             let media=String(decoding:try! JSONEncoder().encode(preview.editingMedia),as:UTF8.self)
             let script=Self.editorScript.replacingOccurrences(of:"__DOCVAULT_MEDIA__",with:media)
@@ -93,6 +93,7 @@ import DocVaultCore
       }
       root.contentEditable='true';root.setAttribute('aria-label','Note text. Click to edit; Command S saves.');
       root.spellcheck=false;
+      root.addEventListener('focusin',()=>window.webkit.messageHandlers.noteEdit.postMessage({focus:'true'}));
       let timer,dirty=false;
       function publish() { try { window.webkit.messageHandlers.noteEdit.postMessage(window.docvaultSnapshot()); } catch (_) { window.webkit.messageHandlers.noteEdit.postMessage({error:'The edit could not be captured safely. Keep this note open.'}); } }
       function restoreTodoControls(){
@@ -189,9 +190,12 @@ import DocVaultCore
 
 @MainActor private final class InlineEditorBridge:NSObject,WKScriptMessageHandler {
     let changed:@MainActor (String,String)->Void
-    init(changed:@escaping @MainActor (String,String)->Void) { self.changed=changed }
+    let focused:@MainActor ()->Void
+    init(changed:@escaping @MainActor (String,String)->Void,focused:@escaping @MainActor ()->Void) { self.changed=changed;self.focused=focused }
     func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
-        guard message.frameInfo.isMainFrame,let value=message.body as? [String:String],let enml=value["enml"],let text=value["text"],enml.utf8.count <= 5_000_000 else { return }
+        guard message.frameInfo.isMainFrame,let value=message.body as? [String:String] else { return }
+        if value["focus"] == "true" { focused();return }
+        guard let enml=value["enml"],let text=value["text"],enml.utf8.count <= 5_000_000 else { return }
         changed(enml,text)
     }
 }
