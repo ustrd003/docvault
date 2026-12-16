@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import DocVaultCore
 import DocVaultServices
 
@@ -31,6 +32,7 @@ struct WorkspaceSettings: View {
             } else { Form {
                 switch selection {
                 case "General":
+                    PrintCaptureSettings(model:model)
                     Section("Workspace") {
                         Toggle("Show metadata inspector", isOn: $inspector)
                         Picker("Document list", selection: $display) { Text("Detailed").tag("detailed"); Text("Compact").tag("compact") }
@@ -166,5 +168,72 @@ private struct AIConfigurationSettings: View {
                 Button("Restore All Defaults") { state.restoreAll() }
                 Button("Cancel", role: .cancel) { }
             } message: { Text("This changes the draft only. Choose Save to apply it. Existing documents are not reanalyzed.") }
+    }
+}
+
+@MainActor enum PrintCapture {
+    static var preferences:UserDefaults { WorkspacePreferences.store }
+    static var root:URL { FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("DocVault/PrintJobs"+WorkspacePreferences.layoutSuffix) }
+    static func folder(_ id:UUID) -> URL { root.appendingPathComponent(id.uuidString) }
+    static func receive(_ urls:[URL]) {
+        let destination=preferences.string(forKey:"print.destination").flatMap(UUID.init(uuidString:))
+        let directory=destination.map(folder) ?? root.appendingPathComponent("Unassigned")
+        for url in urls {
+            do { _ = try PrintCaptureQueue.retain(url,in:directory) }
+            catch { NSAlert(error:error).runModal() }
+        }
+    }
+    static func registrationURL() throws -> URL? {
+        guard let data=preferences.data(forKey:"print.services.bookmark") else { return nil }
+        var stale=false
+        let url=try URL(resolvingBookmarkData:data,options:[.withSecurityScope,.withoutUI],relativeTo:nil,bookmarkDataIsStale:&stale)
+        guard !stale else { throw LibraryError.invalidState };return url
+    }
+    static func configure(enabled:Bool,library:UUID?) throws {
+        var directory=try registrationURL()
+        if directory == nil {
+            guard enabled else { return }
+            let panel=NSOpenPanel();panel.canChooseFiles=false;panel.canChooseDirectories=true;panel.canCreateDirectories=true
+            panel.message="Select or create Library/PDF Services in your home folder to enable Save to DocVault."
+            panel.directoryURL=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/PDF Services")
+            guard panel.runModal() == .OK,let selected=panel.url else { return }
+            guard selected.lastPathComponent == "PDF Services" else { throw LibraryError.invalidState }
+            preferences.set(try selected.bookmarkData(options:.withSecurityScope,includingResourceValuesForKeys:nil,relativeTo:nil),forKey:"print.services.bookmark");directory=selected
+        }
+        guard let directory else { return }
+        let access=directory.startAccessingSecurityScopedResource();defer { if access { directory.stopAccessingSecurityScopedResource() } }
+        let entry=directory.appendingPathComponent("Save to DocVault")
+        if (try? entry.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink) == true {
+            guard try FileManager.default.destinationOfSymbolicLink(atPath:entry.path) == Bundle.main.bundlePath else { throw LibraryError.invalidState }
+            try FileManager.default.removeItem(at:entry)
+        } else if FileManager.default.fileExists(atPath:entry.path) { throw LibraryError.invalidState }
+        if enabled {
+            guard let library else { throw LibraryError.closed }
+            try FileManager.default.createDirectory(at:folder(library),withIntermediateDirectories:true)
+            try FileManager.default.createSymbolicLink(at:entry,withDestinationURL:Bundle.main.bundleURL)
+            preferences.set(library.uuidString,forKey:"print.destination")
+        }
+        preferences.set(enabled,forKey:"print.enabled")
+    }
+}
+
+struct PrintCaptureSettings:View {
+    @ObservedObject var model:LibraryViewModel
+    @AppStorage("print.enabled",store:WorkspacePreferences.store) private var enabled=false
+    @State private var message=""
+    var body:some View {
+        Section("Print to DocVault") {
+            Toggle("Show Save to DocVault in the macOS Print PDF menu",isOn:Binding(get:{enabled},set:{ value in
+                Task { do {
+                    if value { try await model.preparePrintCapture() }
+                    try PrintCapture.configure(enabled:value,library:model.libraryID)
+                } catch { message=error.localizedDescription } }
+            })).disabled(model.libraryID == nil)
+            Text("Prints go to the library selected when enabled. OCR and on-device suggestions run through Scanner & Capture; filing still requires approval. Failed jobs remain on this Mac. Disable and enable again to change the destination.").font(.caption)
+            Button("Show retained print jobs on this Mac") { NSWorkspace.shared.open(PrintCapture.root) }
+            if let destination=PrintCapture.preferences.string(forKey:"print.destination") { Text("Destination library: "+destination).font(.caption).textSelection(.enabled) }
+            Text("If no destination was configured, prints remain in Unassigned. Add that folder in Scanner & Capture only after choosing the intended library.").font(.caption)
+            if !message.isEmpty { Text(message).foregroundStyle(.red) }
+        }
     }
 }

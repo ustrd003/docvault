@@ -536,6 +536,20 @@ extension LibraryViewModel {
             }
         }
     }
+    func preparePrintCapture() async throws {
+        guard let captureService,let libraryID else { throw LibraryError.closed }
+        let folder=PrintCapture.folder(libraryID)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        if !(await captureService.snapshot()).state.folders.contains(where:{ $0.displayPath == folder.path }) {
+            try await captureService.addFolder(name:"Print to DocVault",url:folder)
+            let snapshot=await captureService.snapshot()
+            if let added=snapshot.state.folders.first(where:{ $0.displayPath == folder.path }) {
+                try await captureService.setOption(folderID:added.id,option:.ocr(true))
+                try await captureService.setOption(folderID:added.id,option:.ai(true))
+            }
+        }
+        captureSnapshot=await captureService.snapshot()
+    }
     func addCaptureFolder(name:String,url:URL) async {
         guard let captureService else { return }
         do { try await captureService.addFolder(name:name,url:url); captureMessage = nil; captureSnapshot = await captureService.snapshot() }

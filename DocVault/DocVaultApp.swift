@@ -349,6 +349,8 @@ struct DiagnosticView: View {
 
 @MainActor final class InlineDraftTermination:NSObject,NSApplicationDelegate {
     static let shared=InlineDraftTerminationRegistry()
+    func application(_ sender:NSApplication,open urls:[URL]) { PrintCapture.receive(urls) }
+
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
         let flushes=Array(Self.shared.flushes.values)
         guard !flushes.isEmpty else { return .terminateNow }

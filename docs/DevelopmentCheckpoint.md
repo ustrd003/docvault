@@ -1,3 +1,15 @@
+# DOC-26 — Print to DocVault
+
+Release build passed (.local/doc26-release.log); guarded installation to /Applications/DocVault.app succeeded, signature verified and installed executable matches Release artifact. Previous c4713ea app retained in verified rollback ZIP outside Applications. Existing settings/library access preserved; installed app not launched against production during validation.
+
+Observed installed baseline before this change: c4713ea Release executable SHA-256 09e6956afcc89ea8a3bd839e2b204604bff78739a4b72f1ae65fc0319fae94fb, version 1.0.0 (1), despite older 2.0.0 (3) notes. Version numbering is unchanged in this focused enhancement.
+
+Settings → General enables/disables an app-owned Save to DocVault PDF Services symlink. Existing sandbox entitlements retained: owner selects/authorizes the PDF Services directory once. Never replace an unrelated entry. Destination UUID is pinned when enabling; private durable queues are separated by development/test/release profile and library. The application open-document handler verifies/retains intact PDFs before handing them to existing monitored capture. Automatic OCR/AI, duplicate history, local staging, search and manual approval reuse FolderCaptureService. Retained source copies are not automatically removed. Jobs with no configured destination stay Unassigned and can be recovered through Settings; switching libraries never reroutes the pinned queue.
+
+Validation: brief synthetic long-note/PDF scrolling check observed no material stall/jump, including PDF scroll across background refresh (not a benchmark). Two focused deterministic tests pass: printCaptureRetainsMultipageBytesAndDeduplicatesHandoff and retainedPrintUsesInboxDuplicateProtection (.local/doc26-test.log, doc26-inbox-test.log). Initial test exposed unsupported Data atomic/withoutOverwriting combination, corrected; final Debug build passed (.local/doc26-debug.log). Native OS open-document delivery tested closed and running Debug via explicit synthetic profile: retained two-page PDF SHA-256 matches source, duplicate handoff retains one file. Settings toggle observed; no OCR/AI runs or production library access.
+
+Manual acceptance: enable Settings → General Print to DocVault with the intended library selected, authorize ~/Library/PDF Services (create if absent); print a multipage synthetic document from another app using PDF → Save to DocVault, confirm Inbox, suggestions/manual approval. Repeat with DocVault closed; disable and confirm entry removal. Actual Print-dialog entry visibility, registration/unregistration under owner-authorized real folder, and shared-iCloud processing remain unverified. No broad suites or unrelated changes. Debug never installed over production; Release uses existing guarded installer/verified rollback. No push.
+
 # Unified notes and inline New Note
 
 New Note (Command-N) now creates a pending note in the regular workspace/current notebook, with an editable title and click-activated formatting toolbar; no separate creation popup. Title/body drafts recover locally and save through the existing revision checks. Approval remains required for filing.
