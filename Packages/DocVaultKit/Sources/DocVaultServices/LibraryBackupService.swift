@@ -170,15 +170,17 @@ public enum LibraryBackupService {
     }
 }
 public enum LibraryStorageService {
-    public static func descriptor(at root:URL) throws -> LibraryDescriptor {
+    public static func descriptor(at root:URL) throws -> LibraryDescriptor { try descriptorSnapshot(at:root).descriptor }
+    static func descriptorSnapshot(at root:URL) throws -> (descriptor:LibraryDescriptor,data:Data) {
         let url = try ProductionLibraryFiles.safe("library.json",under:root)
         guard FileManager.default.fileExists(atPath:url.path) else {
             try? FileManager.default.startDownloadingUbiquitousItem(at:url)
             throw LibraryStorageError.pending("Library marker is missing or not downloaded. Select an existing DocVault library or retry synchronization.")
         }
-        let descriptor = try JSONDecoder().decode(LibraryDescriptor.self,from:ProductionLibraryFiles.coordinatedRead(url))
+        let data=try ProductionLibraryFiles.coordinatedRead(url)
+        let descriptor = try JSONDecoder().decode(LibraryDescriptor.self,from:data)
         guard ([1,2,3].contains(descriptor.schemaVersion) && descriptor.purpose == "local-test-library") || ([4,5,6].contains(descriptor.schemaVersion) && descriptor.purpose == "production-library" && descriptor.kind?.isProduction == true) else { throw LibraryError.unsupportedLibrary }
-        return descriptor
+        return (descriptor,data)
     }
     public static func create(at root:URL,kind:LibraryStorageKind) throws {
         guard kind.isProduction, root.isFileURL, root.path != "/", (try? root.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink) != true else { throw LibraryError.unsafePath }

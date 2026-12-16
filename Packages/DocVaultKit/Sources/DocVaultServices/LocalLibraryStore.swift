@@ -129,13 +129,16 @@ public actor LocalLibraryStore {
         }
         try fm.createDirectory(at: canonical, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         if fm.fileExists(atPath:canonical.appendingPathComponent("library.json").path) {
-            let descriptor = try LibraryStorageService.descriptor(at:canonical)
+            let descriptorSnapshot = try LibraryStorageService.descriptorSnapshot(at:canonical)
+            let descriptor = descriptorSnapshot.descriptor
             storageKind = descriptor.kind ?? .test
             if storageKind.isProduction {
                 libraryID = descriptor.id
                 let fallback = fm.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("DocVault/LibraryDevices/\(descriptor.id)/\(ProductionLibraryFiles.hash(Data(ProductionLibraryFiles.canonicalPath(canonical).utf8)))")
                 let state = localState ?? fallback
                 productionFiles = try ProductionLibraryFiles(root:canonical,localState:state); localStateRoot = state
+                // Pin the exact validated startup bytes, never re-read/adopt at approval.
+                productionFiles?.prime("library.json",hash:ProductionLibraryFiles.hash(descriptorSnapshot.data),stamp:"")
                 let work = state.appendingPathComponent("work/\(descriptor.id)")
                 try fm.createDirectory(at:work,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
                 localWorkRoot = work

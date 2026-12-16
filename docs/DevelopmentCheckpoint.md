@@ -1,3 +1,11 @@
+# Indexed approval descriptor baseline fix
+
+Pin the exact coordinated, validated library.json descriptor bytes when constructing a production store, including openIndexed. LibraryStorageService.descriptorSnapshot returns the descriptor and its matching bytes; the tracker is primed once from that snapshot. Approval does not re-read/adopt an already changed baseline. Existing guarded writes, revision/conflict checks and explicit synchronized-reload behavior remain intact.
+
+One focused synthetic test passed: indexedApprovalPinsDescriptorAndResumesWithoutDuplicates (.local/approval-baseline-fix.log). Indexed startup/reconciliation, two-page PDF import, external descriptor modification rejected/preserved, pending document not approved, restore exact synthetic baseline, retry same UUID/fields through retained transaction, one published PDF with unchanged bytes, reopen saved. Prior isolated investigation established the missing-baseline failure without another writer. No actual library/receipt/conflict inspection or recovery, application/Release build, installation, broad suite or push.
+
+Next approval step: obtain authorization for a guarded Release build/install, then Bill can retry the existing pending receipt with its original filing fields. Retained transaction/checksums must verify; if it reports different fields or a genuine revision conflict, stop and review rather than reimport/delete/overwrite. Actual receipt state remains unverified. No production recovery is authorized/performed by this change.
+
 # DOC-13 — Attachments in native Note menu
 
 Moved attachment list/count into Note → Attachments (N); removed standalone attachment dropdown/row from note pane, including native-PDF added-file controls. Inline images/PDFs remain. Menu preserves Add Attachment, per-file preview/export, and Original Attachments & Added Files details. Focused values reset on selection and only current document callbacks can publish. Empty selection/note uses Attachments (0)/No attachments. Editing and unsaved-draft controls retain their conditional space.

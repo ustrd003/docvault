@@ -107,3 +107,35 @@ import DocVaultCore
     #expect(try Data(contentsOf:first.appendingPathComponent("documents/\(approved.id)/\(approved.storedFilePath)")) == bytes)
     await store.close()
 }
+
+@Test func indexedApprovalPinsDescriptorAndResumesWithoutDuplicates() async throws {
+    let base=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let pdf=try makePDF(["Synthetic approval one","Synthetic approval two"])
+    defer { try? FileManager.default.removeItem(at:base);try? FileManager.default.removeItem(at:pdf) }
+    let root=base.appendingPathComponent("library"),state=base.appendingPathComponent("device")
+    try LibraryStorageService.create(at:root,kind:.sharedProduction)
+    var store=try await LocalLibraryStore.openIndexed(at:root,localState:state)
+    _ = await store.reconcileIndexed()
+    let note=try await store.importPDF(from:pdf)
+    let fields=note.editableFields
+    let marker=root.appendingPathComponent("library.json"),original=try Data(contentsOf:marker)
+    var changed=try #require(JSONSerialization.jsonObject(with:original) as? [String:Any])
+    changed["externalMarker"]="Different writer"
+    let external=try JSONSerialization.data(withJSONObject:changed,options:.sortedKeys)
+    try external.write(to:marker,options:.atomic)
+    await #expect(throws:(any Error).self) { _ = try await store.approve(note.id,fields:fields,expectedRevision:note.revision.id) }
+    #expect(try Data(contentsOf:marker) == external)
+    #expect(try await store.document(note.id).approved == nil)
+    // Synthetic owner restores exact baseline bytes. No production recovery is performed.
+    try original.write(to:marker,options:.atomic)
+    let saved=try await store.approve(note.id,fields:fields,expectedRevision:note.revision.id)
+    #expect(saved.id == note.id && saved.status == .approved)
+    #expect(try Data(contentsOf:await store.documentURL(saved.id)) == Data(contentsOf:pdf))
+    #expect(try await store.snapshot().documents.filter { $0.status == .approved }.count == 1)
+    await store.close()
+    store=try await LocalLibraryStore.openIndexed(at:root,localState:state)
+    _ = await store.reconcileIndexed()
+    #expect(try await store.document(note.id).status == .approved)
+    #expect(try FileManager.default.contentsOfDirectory(at:root.appendingPathComponent("documents"),includingPropertiesForKeys:nil).count == 1)
+    await store.close()
+}
