@@ -50,3 +50,25 @@ import DocVaultCore
     #expect(throws:(any Error).self) { try PDFNoteText(document:.init(enml:"<en-note><div title=\"docvault-pdf-before\"><script>unsafe</script></div><div title=\"docvault-pdf-after\"></div></en-note>",text:"unsafe")) }
     await store.close()
 }
+
+@Test func freshNativePDFCommentaryPreviewAndReopen() async throws {
+    let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),pdf=try makePDF(["Synthetic fresh PDF one","Synthetic fresh PDF two"])
+    defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:pdf) }
+    var store=try await LocalLibraryStore.open(at:root)
+    let record=try await store.importPDF(from:pdf)
+    #expect(record.note == nil && record.approved == nil)
+    let original=try Data(contentsOf:await store.documentURL(record.id))
+    let empty=PDFNoteText()
+    for before in [true,false] {
+        _ = try await store.richNotePreview(record.id,draftENML:empty.section(before:before).enml,editingSupport:true)
+    }
+    await #expect(throws:LibraryError.invalidState) { _ = try await store.richNotePreview(record.id,original:true,draftENML:"<en-note/>") }
+    let body=PDFNoteText(before:"Above quartz",after:"Below quartz").document
+    let saved=try await store.saveNote(record.id,text:body.text,expectedRevision:record.revision.id,rich:body)
+    await store.close();store=try await LocalLibraryStore.open(at:root)
+    #expect(try await store.editableNote(record.id) == body)
+    _ = try await store.richNotePreview(record.id,draftENML:PDFNoteText(document:body).section(before:false).enml,editingSupport:true)
+    #expect(try Data(contentsOf:await store.documentURL(record.id)) == original)
+    await #expect(throws:LibraryError.staleRevision) { _ = try await store.saveNote(saved.id,text:"stale",expectedRevision:record.revision.id) }
+    await store.close()
+}

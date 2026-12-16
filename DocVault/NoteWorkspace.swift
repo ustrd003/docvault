@@ -574,7 +574,7 @@ struct PDFNoteWorkspace:View {
                 .overlay(alignment:.topLeading) {
                     if (before ? fields.before : fields.after).isEmpty { Text(hint).foregroundStyle(.secondary).font(.body).padding(.horizontal,8).padding(.top,8).allowsHitTesting(false) }
                 }
-            } else { ProgressView() }
+            } else if failed { Text("Note text unavailable. The original PDF is unchanged.").font(.caption).foregroundStyle(.secondary) } else { ProgressView() }
         }.frame(height:max(60,min(140,CGFloat((before ? fields.before : fields.after).components(separatedBy:"\n").count)*20+24)))
             .padding(.horizontal,14).padding(.vertical,4).disabled(!editable).accessibilityLabel(hint)
     }
@@ -592,7 +592,7 @@ struct PDFNoteWorkspace:View {
         } catch { message="Attachment unavailable or unverifiable: "+error.localizedDescription } }
     }
     private func load() async {
-        loading=true;defer { loading=false }
+        loading=true;failed=false;defer { loading=false }
         do {
             let saved=try PDFNoteText(document:await model.editableNote(record.id))
             guard !Task.isCancelled,model.selectedID == record.id else { return }

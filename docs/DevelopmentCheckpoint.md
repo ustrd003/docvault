@@ -1,3 +1,9 @@
+# DOC-26 fresh-PDF commentary correction
+
+Confirmed: richNotePreview required saved/migrated ENML before applying draftENML. A native PDF without a first saved commentary revision therefore failed with invalidState. Permit only explicit non-original draft previews for native PDFs without migration, verifying access through documentURL and retaining the existing renderer/security/resource checks. Original/migrated paths and saved-body assets stay unchanged. Failed PDF commentary panes now show an unavailable message instead of indefinite progress indicators; a fresh load resets failure state.
+
+Focused synthetic freshNativePDFCommentaryPreviewAndReopen passed (.local/doc26-commentary-test.log): fresh two-page PDF/no note, both empty sections, original-preview rejection, commentary save/reopen, unchanged original bytes and stale revision rejection. No production access, AI/OCR, broad tests or Release installation. Native visual acceptance remains pending. One Debug build passed (.local/doc26-commentary-debug.log). This correction is intended for a separate guarded Release installation after review.
+
 # DOC-26 — Print to DocVault
 
 Release build passed (.local/doc26-release.log); guarded installation to /Applications/DocVault.app succeeded, signature verified and installed executable matches Release artifact. Previous c4713ea app retained in verified rollback ZIP outside Applications. Existing settings/library access preserved; installed app not launched against production during validation.

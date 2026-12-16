@@ -2116,6 +2116,11 @@ public extension LocalLibraryStore {
             enml=body.rich?.enml ?? "<en-note><pre>"+SafeENMLRenderer.escaped(body.text)+"</pre></en-note>"
             added=body.rich?.assets.filter { $0.data != nil } ?? []
             resources += added.map { asset in MigratedResource(file:.init(path:"rich-assets/"+asset.id.uuidString,sha256:asset.sha256,bytes:Int64(asset.data!.count)),mime:asset.mime,originalFilename:asset.name,md5:asset.md5,attributes:[:]) }
+        } else if !original,record.sourceFormat == "pdf",record.migration == nil,let draftENML {
+            // A native PDF has no ENML authority until its first commentary save.
+            // Only an explicit draft preview may use this path; original/migrated guards remain.
+            _ = try documentURL(id)
+            enml=draftENML
         } else {
             guard let file=record.migration?.files.first(where:{ $0.path == "content.enml" }),file.bytes <= 10_000_000 else { throw LibraryError.invalidState }
             let url=try safeURL("\(prefix)/content.enml")
