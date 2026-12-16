@@ -367,3 +367,28 @@ struct BackgroundOCRWorkspace:View {
         }.padding(24).frame(width:600)
     }
 }
+
+struct NoteAttachmentActions {
+    struct Item:Identifiable { let id:Int;let title:String;let preview:(()->Void)?;let export:()->Void }
+    var items:[Item]=[]
+    var details:(()->Void)?
+}
+private struct NoteAttachmentsKey:FocusedValueKey { typealias Value=NoteAttachmentActions }
+extension FocusedValues {
+    var noteAttachments:NoteAttachmentActions? { get { self[NoteAttachmentsKey.self] } set { self[NoteAttachmentsKey.self]=newValue } }
+}
+struct NoteAttachmentsMenu:View {
+    let actions:NoteAttachmentActions
+    var body:some View {
+        Menu("Attachments (\(actions.items.count))") {
+            if actions.items.isEmpty { Text("No attachments") }
+            ForEach(actions.items) { item in
+                Menu(item.title) {
+                    Button("Preview") { item.preview?() }.disabled(item.preview == nil)
+                    Button("Export…",action:item.export)
+                }
+            }
+            if let details=actions.details { Divider();Button("Original Attachments & Added Files…",action:details) }
+        }
+    }
+}

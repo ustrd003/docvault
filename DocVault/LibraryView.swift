@@ -36,6 +36,7 @@ struct LibraryView: View {
     @State private var extractionControlsExpanded = false
     @State private var workspaceWidth: CGFloat = 1320
     @State private var compactInspector = false
+    @State private var attachmentActions=NoteAttachmentActions()
     @State private var noteControls:AnyView?
     @State private var contentActions:[NoteCommand:()->Void]=[:]
     @State private var notebookPreference:NotebookListPreference?
@@ -153,11 +154,7 @@ struct LibraryView: View {
                 if let record = model.selected {
                     noteHeading(record)
                     if let noteControls { noteControls.padding(.horizontal,20).padding(.vertical,8).background(Color(nsColor:.windowBackgroundColor)) }
-                    Group {
-                        if record.sourceFormat == "pdf",record.migration == nil { PDFNoteWorkspace(record:record,model:model).id(record.id) }
-                        else if record.migration != nil || record.note != nil { NoteDocumentWorkspace(record:record,model:model,startEditing:model.newWorkspaceNoteID == record.id,actionsChanged:{ id,commands in if model.selectedID == id { contentActions=commands } },controlsChanged:{ id,controls in if model.selectedID == id { noteControls=controls } }).equatable().id(record.id) }
-                        else { PDFWorkspace(url: model.previewURL, suggestedRotations: Dictionary(uniqueKeysWithValues: (model.extraction?.pages ?? []).compactMap { page in page.suggestedPreviewRotation.map { (page.number,$0) } })) }
-                    }.frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity)
+                    documentContent(record).frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ContentUnavailableView("Select a document", systemImage: "doc.text.viewfinder", description: Text("Import a PDF, analyze it on-device, and review before saving."))
                 }
@@ -257,7 +254,7 @@ struct LibraryView: View {
             if selectedDocuments.count == 1, let id = selectedDocuments.first, id != model.selectedID { Task { await model.select(id) } }
         }
         .onChange(of: model.selectedID) {
-            contentActions=[:];noteControls=nil
+            contentActions=[:];noteControls=nil;attachmentActions=NoteAttachmentActions()
             if selectedDocuments.count <= 1 {
                 if let id = model.selectedID { selectedDocuments = Set([id]) } else { selectedDocuments.removeAll() }
             }
@@ -420,6 +417,13 @@ struct LibraryView: View {
                 if notebook == nil { destination="inbox" }
             }
         }
+    }
+    @ViewBuilder private func documentContent(_ record:DocumentMetadata) -> some View {
+        Group {
+                        if record.sourceFormat == "pdf",record.migration == nil { PDFNoteWorkspace(record:record,model:model,attachmentsChanged:{ id,actions in if model.selectedID == id { attachmentActions=actions } }).id(record.id) }
+                        else if record.migration != nil || record.note != nil { NoteDocumentWorkspace(record:record,model:model,startEditing:model.newWorkspaceNoteID == record.id,attachmentsChanged:{ id,actions in if model.selectedID == id { attachmentActions=actions } },actionsChanged:{ id,commands in if model.selectedID == id { contentActions=commands } },controlsChanged:{ id,controls in if model.selectedID == id { noteControls=controls } }).equatable().id(record.id) }
+                        else { PDFWorkspace(url: model.previewURL, suggestedRotations: Dictionary(uniqueKeysWithValues: (model.extraction?.pages ?? []).compactMap { page in page.suggestedPreviewRotation.map { (page.number,$0) } })) }
+        }.focusedSceneValue(\.noteAttachments,attachmentActions)
     }
     private func noteHeading(_ record:DocumentMetadata) -> some View {
         VStack(alignment:.leading,spacing:8) {

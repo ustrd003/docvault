@@ -145,6 +145,7 @@ struct NoteDocumentWorkspace:View,Equatable {
     let record:DocumentMetadata
     let model:LibraryViewModel
     var startEditing=false
+    var attachmentsChanged:(UUID,NoteAttachmentActions)->Void = { _,_ in }
     var actionsChanged:(UUID,[NoteCommand:()->Void])->Void = { _,_ in }
     var controlsChanged:(UUID,AnyView?)->Void = { _,_ in }
     @State private var inlineDocument:RichNoteDocument?
@@ -180,14 +181,6 @@ struct NoteDocumentWorkspace:View,Equatable {
         HStack {
                 if editingFocused,mode == "unified",canInlineEdit,webView?.previewReady == true {
                     InlineFormattingToolbar(attach:{ Task { await addAttachmentToNote(model) } }) { action in Task { await format(action) } }
-                }
-                if !resources.isEmpty {
-                    Menu {
-                        ForEach(Array(resources.enumerated()),id:\.offset) { index,resource in Button(NoteAttachmentPresentation.label(resource,index:index)) { showAttachment(index) } }
-                        Divider()
-                        Button("Original Attachments & Added Files…") { attachmentDetails=true }
-                    } label: { NoteControlLabel(title:"Attachments (\(resources.count))",symbol:"paperclip") }
-                        .menuStyle(.borderlessButton).fixedSize().accessibilityIdentifier("noteAttachmentsMenu")
                 }
                 Spacer()
                 if inlineDirty {
@@ -401,7 +394,8 @@ struct NoteDocumentWorkspace:View,Equatable {
             commands[.editNote]={ if mode != "unified" { mode="unified" } else { webView?.focusInlineEditor() } }
             if inlineDirty { commands[.saveNote]={ Task { await saveInline() } } }
         }
-        controlsChanged(record.id,resources.isEmpty && !inlineDirty && !(editingFocused && mode == "unified" && canInlineEdit && webView?.previewReady == true) ? nil : AnyView(noteControls))
+        attachmentsChanged(record.id,.init(items:resources.enumerated().map { index,resource in .init(id:index,title:NoteAttachmentPresentation.label(resource,index:index),preview:{ showAttachment(index) },export:{ exportAttachment(index) }) },details:resources.isEmpty ? nil : { attachmentDetails=true }))
+        controlsChanged(record.id,!inlineDirty && !(editingFocused && mode == "unified" && canInlineEdit && webView?.previewReady == true) ? nil : AnyView(noteControls))
         actionsChanged(record.id,commands)
     }
     private func exportNote() async {
@@ -503,6 +497,7 @@ private struct InlineFormattingToolbar:View {
 struct PDFNoteWorkspace:View {
     let record:DocumentMetadata
     @ObservedObject var model:LibraryViewModel
+    var attachmentsChanged:(UUID,NoteAttachmentActions)->Void = { _,_ in }
     @State private var fields=PDFNoteText()
     @State private var beforePreview:RichNotePreview?
     @State private var afterPreview:RichNotePreview?
@@ -530,14 +525,6 @@ struct PDFNoteWorkspace:View {
                     catch { message="Formatting unavailable; your note text is retained." }
                 } };Spacer() }.padding(.horizontal,14)
             }
-            if !fields.assets.isEmpty {
-                HStack { Menu("Attachments (\(fields.assets.count))") {
-                    ForEach(fields.assets) { asset in
-                        Button("Preview “"+asset.name+"”") { presentAsset(asset) }.disabled(!asset.mime.hasPrefix("image/") && asset.mime != "application/pdf")
-                        Button("Export “"+asset.name+"”…") { presentAsset(asset,export:true) }
-                    }
-                };Spacer() }.padding(.horizontal,14)
-            }
             writingSpace("Add text above the PDF",before:true)
             PDFWorkspace(url:model.previewURL).frame(maxWidth:.infinity,maxHeight:.infinity).layoutPriority(1).onTapGesture { activeEditor=nil }
             writingSpace("Add text below the PDF",before:false)
@@ -549,7 +536,8 @@ struct PDFNoteWorkspace:View {
         .sheet(item:$assetPreview,onDismiss:clearAssetPreview) { choice in
             VStack { HStack { Text(choice.url.lastPathComponent);Spacer();Button("Done") { clearAssetPreview() } }.padding();AttachmentPreview(choice:choice) }.frame(minWidth:600,minHeight:500)
         }
-        .task { await load() }
+        .task { await load();publishAttachments() }
+        .onChange(of:fields.assets) { publishAttachments() }
         .onChange(of:fields) { if !loading && !saving && !retaining { Task { _ = await retain() } } }
         .onChange(of:editable) { beforeEditor?.setInlineEditingEnabled(editable);afterEditor?.setInlineEditingEnabled(editable) }
         .onChange(of:record.revision.id) { if !dirty && !saving { Task { await load() } } }
@@ -577,6 +565,11 @@ struct PDFNoteWorkspace:View {
             } else if failed { Text("Note text unavailable. The original PDF is unchanged.").font(.caption).foregroundStyle(.secondary) } else { ProgressView() }
         }.frame(height:max(60,min(140,CGFloat((before ? fields.before : fields.after).components(separatedBy:"\n").count)*20+24)))
             .padding(.horizontal,14).padding(.vertical,4).disabled(!editable).accessibilityLabel(hint)
+    }
+    private func publishAttachments() {
+        attachmentsChanged(record.id,.init(items:fields.assets.enumerated().map { index,asset in
+            .init(id:index,title:asset.name,preview:(asset.mime.hasPrefix("image/") || asset.mime == "application/pdf") ? { presentAsset(asset) } : nil,export:{ presentAsset(asset,export:true) })
+        }))
     }
     private func clearAssetPreview() {
         if let assetPreview { try? FileManager.default.removeItem(at:assetPreview.url.deletingLastPathComponent()) };assetPreview=nil

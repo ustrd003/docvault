@@ -35,6 +35,7 @@ struct DocVaultApp: App {
 }
 
 struct WorkspaceCommands: Commands {
+    @FocusedValue(\.noteAttachments) private var noteAttachments
     @FocusedValue(\.noteActions) private var noteActions
     @FocusedValue(\.libraryActions) private var libraryActions
     @ViewBuilder private func action(_ title:String) -> some View { Button(title) { libraryActions?[title]?() }.disabled(libraryActions?[title] == nil) }
@@ -60,7 +61,7 @@ struct WorkspaceCommands: Commands {
             Button("Italic") { noteActions?.commands[.italic]?() }.keyboardShortcut("i",modifiers:.command).disabled(noteActions?.commands[.italic] == nil)
             Button("Underline") { noteActions?.commands[.underline]?() }.keyboardShortcut("u",modifiers:.command).disabled(noteActions?.commands[.underline] == nil)
         }
-        CommandMenu("Note") { NoteActionMenu(actions:noteActions ?? NoteActions()) }
+        CommandMenu("Note") { NoteAttachmentsMenu(actions:noteAttachments ?? NoteAttachmentActions());Divider();NoteActionMenu(actions:noteActions ?? NoteActions()) }
         CommandGroup(after:.textEditing) {
             Button("Edit Note Tags…") { noteActions?.commands[.tags]?() }.disabled(noteActions?.commands[.tags] == nil)
             Button("Move to Trash…",role:.destructive) { trashDocumentAction?() }.keyboardShortcut(.delete,modifiers:.command).disabled(trashDocumentAction == nil)
