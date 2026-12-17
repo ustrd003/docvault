@@ -1,5 +1,6 @@
 import Foundation
 import WebKit
+import AppKit
 import DocVaultCore
 
 /// Offline rendering surface. Page scripts, file grants and remote navigation stay blocked.
@@ -11,9 +12,12 @@ import DocVaultCore
     private let attachmentLinks:[String:Int]
     private let failed:@MainActor (String)->Void
     private let ready:@MainActor ()->Void
+    private var imageScheme:NoteImageScheme!
+    private var acceptImage:(@MainActor (RichNoteAsset)->Bool)?
     private var editorBridge:InlineEditorBridge?
     private static let editorWorld=WKContentWorld.world(name:"DocVaultInlineEditor")
-    public init(preview:RichNotePreview,failed:@escaping @MainActor (String)->Void,attachmentSelected:@escaping @MainActor (Int)->Void = { _ in },ready:@escaping @MainActor ()->Void = {},focused:@escaping @MainActor ()->Void = {},edited:(@MainActor (String,String)->Void)?=nil) {
+    public init(preview:RichNotePreview,failed:@escaping @MainActor (String)->Void,attachmentSelected:@escaping @MainActor (Int)->Void = { _ in },ready:@escaping @MainActor ()->Void = {},focused:@escaping @MainActor ()->Void = {},edited:(@MainActor (String,String)->Void)?=nil,acceptImage:(@MainActor (RichNoteAsset)->Bool)?=nil) {
+        self.acceptImage=acceptImage
         self.ready=ready; self.failed = failed; self.attachmentSelected = attachmentSelected; self.attachmentLinks = preview.attachments
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
@@ -21,12 +25,14 @@ import DocVaultCore
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.allowsAirPlayForMediaPlayback = false
-        configuration.setURLSchemeHandler(NoteImageScheme(images:preview.images,pages:preview.pdfPages),forURLScheme:"docvault-note")
+        let scheme=NoteImageScheme(images:preview.images,pages:preview.pdfPages)
+        configuration.setURLSchemeHandler(scheme,forURLScheme:"docvault-note")
         super.init(frame:.zero,configuration:configuration)
+        imageScheme=scheme
         navigationDelegate = self; allowsLinkPreview = false; allowsMagnification = true
         if let edited {
             focusRingType = .none
-            let bridge=InlineEditorBridge(changed:edited,focused:focused);editorBridge=bridge
+            let bridge=InlineEditorBridge(changed:edited,focused:focused,pasteImage:{ [weak self] in self?.pasteClipboardImage() });editorBridge=bridge
             configuration.userContentController.add(bridge,contentWorld:Self.editorWorld,name:"noteEdit")
             let media=String(decoding:try! JSONEncoder().encode(preview.editingMedia),as:UTF8.self)
             let script=Self.editorScript.replacingOccurrences(of:"__DOCVAULT_MEDIA__",with:media)
@@ -53,6 +59,24 @@ import DocVaultCore
         let value=try await evaluateJavaScript("window.docvaultFormat('"+action+"')",in:nil,contentWorld:Self.editorWorld)
         return value as? Bool ?? false
     }
+    private func pasteClipboardImage() {
+        Task { do { _ = try await pasteInlineImage(from:.general) } catch { failed("Clipboard image could not be retained safely; existing note content is unchanged.") } }
+    }
+    public func pasteInlineImage(from pasteboard:NSPasteboard) async throws -> Bool {
+        guard let image=NSImage(pasteboard:pasteboard),let tiff=image.tiffRepresentation,
+              let bitmap=NSBitmapImageRep(data:tiff),let png=bitmap.representation(using:.png,properties:[:]) else { return false }
+        return try await insertInlineImage(png)
+    }
+    /// Only verified image bytes enter the isolated editor; no HTML/file clipboard payloads.
+    public func insertInlineImage(_ png:Data) async throws -> Bool {
+        guard previewReady,png.count <= 25_000_000,NSBitmapImageRep(data:png) != nil,let acceptImage else { return false }
+        let asset=try RichNoteEditing.newAsset(name:"Pasted image.png",mime:"image/png",data:png)
+        guard acceptImage(asset) else { return false }
+        let token=UUID().uuidString
+        imageScheme.images[token]=png
+        let result=try await callAsyncJavaScript("return window.docvaultInsertImage(token,hash);",arguments:["token":token,"hash":asset.md5],in:nil,contentWorld:Self.editorWorld)
+        return result as? Bool ?? false
+    }
     public func flushInlineEditor() async throws -> (String,String) {
         let result=try await evaluateJavaScript("window.docvaultSnapshot()",in:nil,contentWorld:Self.editorWorld)
         guard let value=result as? [String:String],let enml=value["enml"],let text=value["text"],enml.utf8.count <= 5_000_000 else { throw LibraryError.invalidState }
@@ -63,6 +87,7 @@ import DocVaultCore
     private static let editorScript = #"""
     (() => {
       const media=__DOCVAULT_MEDIA__;
+      const pastedImages=new Map();
       const root=document.querySelector('[data-docvault-root]');
       if (!root) return;
       const caretSpaces=new WeakSet();
@@ -73,6 +98,7 @@ import DocVaultCore
       function serialize(node) {
         if (node.nodeType===3) return esc(caretSpaces.has(node) && node.nodeValue.startsWith('\u00a0') ? node.nodeValue.slice(1) : node.nodeValue);
         if (node.nodeType!==1) return '';
+        if (node.localName==='img' && pastedImages.has(node.getAttribute('src'))) return pastedImages.get(node.getAttribute('src'));
         if (node.hasAttribute('data-docvault-todo')) return '<en-todo checked="'+(node.getAttribute('data-docvault-todo')==='true'?'true':'false')+'"/>';
         if (node.hasAttribute('data-docvault-media')) {
           const key=node.getAttribute('data-docvault-media');
@@ -249,7 +275,24 @@ import DocVaultCore
         }
       });
       root.addEventListener('blur',()=>{if (dirty) {clearTimeout(timer);publish();}});
-      root.addEventListener('paste',event=>{event.preventDefault();document.execCommand('insertText',false,event.clipboardData.getData('text/plain'));});
+      let pasteRange=null;
+      window.docvaultInsertImage=(token,hash)=>{
+        const selection=getSelection(),range=pasteRange || (selection.rangeCount ? selection.getRangeAt(0) : null);
+        if(!range || !root.contains(range.commonAncestorContainer) || root.contentEditable!=='true')return false;
+        selection.removeAllRanges();selection.addRange(range);pasteRange=null;
+        const key='paste-'+token;media[key]='<en-media hash="'+hash+'" type="image/png"/>';
+        pastedImages.set('docvault-note://resource/'+token,media[key]);
+        const ok=document.execCommand('insertHTML',false,'<span data-docvault-media="'+key+'" contenteditable="false"><img style="max-width:100%;height:auto" src="docvault-note://resource/'+token+'"></span>');
+        root.querySelectorAll('img').forEach(img=>{if(pastedImages.has(img.getAttribute('src'))){img.style.maxWidth='100%';img.style.height='auto';}});
+        publish();return ok;
+      };
+      root.addEventListener('paste',event=>{event.preventDefault();
+        if(Array.from(event.clipboardData.types).some(type=>type.startsWith('image/')) || Array.from(event.clipboardData.items).some(item=>item.type.startsWith('image/'))) {
+          const selection=getSelection();pasteRange=selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+          window.webkit.messageHandlers.noteEdit.postMessage({pasteImage:'true'});return;
+        }
+        document.execCommand('insertText',false,event.clipboardData.getData('text/plain'));
+      });
       root.addEventListener('drop',event=>event.preventDefault());
     })();
     """#
@@ -273,7 +316,7 @@ import DocVaultCore
     private func fail(_ message:String) { previewError = message; failed(message) }
 }
 @MainActor private final class NoteImageScheme:NSObject,WKURLSchemeHandler {
-    let images:[String:Data]
+    var images:[String:Data]
     let pages:[String:InlinePDFPage]
     private var jobs:[ObjectIdentifier:Task<Void,Never>]=[:]
     init(images:[String:Data],pages:[String:InlinePDFPage]) { self.images=images; self.pages=pages }
@@ -302,9 +345,11 @@ import DocVaultCore
 @MainActor private final class InlineEditorBridge:NSObject,WKScriptMessageHandler {
     let changed:@MainActor (String,String)->Void
     let focused:@MainActor ()->Void
-    init(changed:@escaping @MainActor (String,String)->Void,focused:@escaping @MainActor ()->Void) { self.changed=changed;self.focused=focused }
+    let pasteImage:@MainActor ()->Void
+    init(changed:@escaping @MainActor (String,String)->Void,focused:@escaping @MainActor ()->Void,pasteImage:@escaping @MainActor ()->Void) { self.changed=changed;self.focused=focused;self.pasteImage=pasteImage }
     func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
         guard message.frameInfo.isMainFrame,let value=message.body as? [String:String] else { return }
+        if value["pasteImage"] == "true" { pasteImage();return }
         if value["focus"] == "true" { focused();return }
         guard let enml=value["enml"],let text=value["text"],enml.utf8.count <= 5_000_000 else { return }
         changed(enml,text)

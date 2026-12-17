@@ -154,6 +154,11 @@ final class LibraryViewModel: ObservableObject {
         guard let store, !demonstration, !busy, processingID == nil, !storageBusy else { throw LibraryStorageError.pending("Open the intended library and finish active processing first.") }; return store
     }
     var libraryLabel: String { demonstration ? LibraryStorageKind.demonstration.label : libraryKind.label }
+    @Published var libraryWritable=false
+    @Published var startupStatus=LibrarySynchronizationStatus()
+    @Published var startupEstimate=StartupEstimate()
+    @Published var startupFailure:String?
+    var canCreateNote:Bool { isOpen && libraryWritable && !busy && !storageBusy }
     var isOpen: Bool { store != nil }
     var selected: DocumentMetadata? { selectedID.flatMap { documentsByID[$0] } }
     var isSaved: Bool { selected?.status == .approved || selected?.status == .trashed }
@@ -166,6 +171,7 @@ final class LibraryViewModel: ObservableObject {
     func open() async {
         guard store == nil, !busy else { return }
         lastContentVersion=nil
+        startupFailure=nil;libraryWritable=false;startupStatus=LibrarySynchronizationStatus();startupEstimate=StartupEstimate()
         busy = true
         defer { busy = false }
         do {
@@ -197,13 +203,17 @@ final class LibraryViewModel: ObservableObject {
             if !demonstration { startCaptureMonitoring() }
             busy = false
             readiness = await provider.readiness()
-        } catch { show(error) }
+        } catch { startupFailure=error.localizedDescription;show(error) }
     }
     private func refresh() async throws {
         guard let store else { return }
         let generation = UUID(); refreshGeneration = generation
         let snapshot = try await store.snapshot()
         guard refreshGeneration == generation else { return }
+        if libraryWritable != snapshot.synchronization.writable { libraryWritable=snapshot.synchronization.writable }
+        if libraryWritable { startupFailure=nil }
+        if !libraryWritable { startupStatus=snapshot.synchronization }
+        startupEstimate.observe(phase:snapshot.synchronization.phase,processed:snapshot.synchronization.processed,total:snapshot.synchronization.total,writable:snapshot.synchronization.writable,at:ProcessInfo.processInfo.systemUptime)
         let changed=libraryID != snapshot.libraryID || lastContentVersion != snapshot.contentVersion
         if trashRevisions != snapshot.trashRevisions { trashRevisions=snapshot.trashRevisions }
         if pendingPermanentDeletions != snapshot.pendingPermanentDeletions { pendingPermanentDeletions=snapshot.pendingPermanentDeletions }
@@ -502,6 +512,9 @@ private struct UnavailableUITestProvider: LocalAIProvider {
 
 extension LibraryViewModel {
     private func publishSynchronization(_ status:LibrarySynchronizationStatus) {
+        startupEstimate.observe(phase:status.phase,processed:status.processed,total:status.total,writable:status.writable,at:ProcessInfo.processInfo.systemUptime)
+        if libraryWritable != status.writable { libraryWritable=status.writable }
+        if !libraryWritable { startupStatus=status }
         guard status.phase != lastSyncPhase || Date().timeIntervalSince(lastSyncProgress) >= 1 else { return }
         lastSyncPhase=status.phase; lastSyncProgress=Date()
         let message=status.message+(status.total > 0 ? " (\(status.processed)/\(status.total))" : "")
@@ -520,7 +533,11 @@ extension LibraryViewModel {
                         // while the user is tracking a context or sort choice. Refresh
                         // below publishes final changes/warnings only. Explicit Reload
                         // retains its progress callback.
-                        _ = await store.reconcileIndexed()
+                        _ = await store.reconcileIndexed(progress:{ [weak self] status in Task { @MainActor in
+                            guard let self,self.store === store else { return }
+                            // Only startup/readiness changes redraw the window; routine progress stays quiet.
+                            if !self.libraryWritable || self.libraryWritable != status.writable { self.publishSynchronization(status) }
+                        } })
                         try await self.refresh()
                         if self.captureService == nil, try await store.snapshot().synchronization.writable {
                             self.captureService=try await FolderCaptureService.open(store:store,changed:{ [weak self] in Task { @MainActor in try? await self?.refresh() } })
@@ -629,7 +646,7 @@ extension LibraryViewModel {
         } catch { if selectedID == nil { await select(id) };throw error }
     }
     func beginWorkspaceNote(notebookID:UUID?) async -> Bool {
-        guard let store,!busy else { return false }
+        guard let store,canCreateNote else { return false }
         do {
             if let flush=inlineFlush,!(await flush()) { return false }
             draftChanged();await draftWrite?.value
@@ -647,6 +664,17 @@ extension LibraryViewModel {
             saved = try await store.saveNote(id,text:text,expectedRevision:revision,rich:rich,title:nativeDraft ? title : nil) }
         else { saved = try await store.createNote(title:title,text:text,rich:rich) }
         try await refresh(); await select(saved.id)
+    }
+    func exportPrimaryPDF(_ id:UUID) async throws -> URL {
+        guard let store else { throw LibraryError.closed }
+        let record=try await store.document(id)
+        guard record.sourceFormat == "pdf",record.migration == nil else { throw LibraryError.invalidState }
+        let source=try await store.documentURL(id),data=try Data(contentsOf:source)
+        guard (SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined()) == record.sha256 else { throw LibraryError.integrityFailure }
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        let target=folder.appendingPathComponent(FilenamePolicy.sanitize(record.originalFilename,fileExtension:"pdf"))
+        try data.write(to:target,options:.atomic);return target
     }
     func exportNoteAsset(_ id:UUID,assetID:UUID) async throws -> URL {
         let (data,mime,name)=try await noteAsset(id,assetID:assetID)

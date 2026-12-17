@@ -152,6 +152,7 @@ struct NoteDocumentWorkspace:View,Equatable {
     @State private var inlineRevision:UUID?
     @State private var inlineBaseline=""
     @State private var inlineTitle=""
+    @State private var loadEpoch=UUID()
     private var editableTitle:Bool { record.importSource == "native-note" && record.status == .awaitingReview }
     @State private var inlineDirty=false
     @State private var editingFocused=false
@@ -200,7 +201,7 @@ struct NoteDocumentWorkspace:View,Equatable {
             if editableTitle {
                 TextField("Title",text:Binding(get:{ inlineTitle },set:{ value in
                     let title=String(value.prefix(200));guard title != inlineTitle else { return }
-                    inlineTitle=title;inlineDirty=true
+                    loadEpoch=UUID();inlineTitle=title;inlineDirty=true
                     Task { _ = await flushInline() }
                 })).font(.title.bold()).textFieldStyle(.plain).accessibilityIdentifier("inlineNoteTitle")
                     .disabled(inlineSaving || inlineDocument == nil || mode != "unified")
@@ -212,7 +213,10 @@ struct NoteDocumentWorkspace:View,Equatable {
                 else if let preview { AttachmentPreview(choice:preview).id(preview.id).frame(maxWidth:.infinity,maxHeight:.infinity) }
                 else { unavailableAttachment }
             } else if mode != "plain",let rich {
-                RichENMLWebView(preview:rich,failed:{ error in message=error;mode="plain" },attachmentSelected:showAttachment,created:{ view in webView=view;registerInlineFlush();publishActions() },ready:{ Task { await inlineReady() } },focused:{ editingFocused=true;publishActions() },edited:inlineEditHandler)
+                RichENMLWebView(preview:rich,failed:{ error in message=error;mode="plain" },attachmentSelected:showAttachment,created:{ view in webView=view;registerInlineFlush();publishActions() },ready:{ Task { await inlineReady() } },focused:{ editingFocused=true;publishActions() },edited:inlineEditHandler,acceptImage:{ asset in
+                    guard record.importSource == "native-note",model.selectedID == record.id,!inlineSaving,mode == "unified",canInlineEdit,var document=inlineDocument,document.assets.count < 128,document.assets.reduce(0,{ $0+($1.data?.count ?? 0) })+(asset.data?.count ?? 0) <= 64_000_000 else { return false }
+                    if !document.assets.contains(where:{ $0.md5 == asset.md5 && $0.sha256 == asset.sha256 }) { document.assets.append(asset) };loadEpoch=UUID();inlineDocument=document;return true
+                })
                     .id(rich.id).frame(maxWidth:.infinity,maxHeight:.infinity)
             } else if let content { SafeNoteTextView(content:content) }
             else { ProgressView("Loading verified note…").frame(maxWidth:.infinity,maxHeight:.infinity) }
@@ -220,22 +224,32 @@ struct NoteDocumentWorkspace:View,Equatable {
         }.padding(.horizontal,16).padding(.bottom,16).padding(.top,4)
         .clipped()
         .task(id:record.revision.id) {
-            guard !inlineDirty else { message="The note changed. Your local draft remains open; saving must pass revision validation.";return }
-            content=nil;rich=nil;webView=nil;message="";mode="unified";clearAttachment();actionsChanged(record.id,[:])
-            inlineDocument=try? await model.editableNote(record.id);inlineRevision=record.revision.id
-            inlineTitle=record.displayTitle == "Untitled note" ? "" : record.displayTitle
-            do { if let draft=try await model.inlineDraft(record.id) { inlineDocument=draft.document;inlineRevision=draft.revision;if let title=draft.title { inlineTitle=title };inlineDirty=true } }
-            catch { message=error.localizedDescription }
-            added=(try? await model.editableNote(record.id).assets.filter { $0.data != nil }) ?? []
-            do { let plain=try await model.noteContent(record.id);guard !Task.isCancelled else { return };content=plain
-                if mode != "attachment" { if inlineDirty,let inlineDocument { rich=try await model.inlinePreview(record.id,enml:inlineDocument.enml) } else { await loadRich(original:false) } }
-                publishActions()
-            } catch { message=error.localizedDescription;mode="plain" }
+            let epoch=UUID();loadEpoch=epoch
+            let library=model.libraryID
+            guard !inlineDirty,!inlineSaving else { return }
+            do {
+                let document=try await model.editableNote(record.id)
+                let draft=try await model.inlineDraft(record.id)
+                let plain=try await model.noteContent(record.id)
+                let preview:RichNotePreview
+                if let draft { preview=try await model.inlinePreview(record.id,enml:draft.document.enml) }
+                else { preview=try await model.richNotePreview(record.id) }
+                guard mayApplyLoad(epoch,library:library) else { return }
+                clearAttachment();webView=nil;mode="unified";message=""
+                inlineDocument=draft?.document ?? document;inlineRevision=draft?.revision ?? record.revision.id
+                inlineTitle=draft?.title ?? (record.displayTitle == "Untitled note" ? "" : record.displayTitle)
+                inlineDirty=draft != nil;added=document.assets.filter { $0.data != nil }
+                content=plain;rich=preview;publishActions()
+            } catch {
+                guard mayApplyLoad(epoch,library:library) else { return }
+                message="Note refresh failed; current edits remain retained. "+error.localizedDescription
+            }
         }
         .onChange(of:mode) { Task { if mode == "unified" || mode == "original" { if mode == "unified",inlineDirty,let inlineDocument { rich=try? await model.inlinePreview(record.id,enml:inlineDocument.enml) } else { await loadRich(original:mode == "original") } };publishActions() } }
         .onChange(of:inlineDirty) { publishActions() }
         .onChange(of:inlineSaving) { publishActions() }
         .onDisappear {
+            loadEpoch=UUID()
             InlineDraftTermination.shared.flushes[inlineSessionID]=nil
             if model.inlineOwner == record.id { model.inlineFlush=nil;model.inlineOwner=nil }
         }
@@ -270,7 +284,7 @@ struct NoteDocumentWorkspace:View,Equatable {
         .sheet(isPresented:$editing) { NoteEditorWorkspace(model:model,record:record) }
         .sheet(isPresented:$attachmentSheet) {
             VStack {
-                HStack { Text(resources.indices.contains(attachmentIndex) ? NoteAttachmentPresentation.label(resources[attachmentIndex],index:attachmentIndex) : "Attachment").font(.headline);Spacer();Button("Done") { attachmentSheet=false } }.padding(12)
+                HStack { Text(preview?.title ?? (resources.indices.contains(attachmentIndex) ? NoteAttachmentPresentation.label(resources[attachmentIndex],index:attachmentIndex) : "Attachment")).font(.headline);Spacer();Button("Done") { attachmentSheet=false } }.padding(12)
                 if attachmentLoading { ProgressView("Loading verified attachment…").frame(maxWidth:.infinity,maxHeight:.infinity) }
                 else if let preview { AttachmentPreview(choice:preview) }
                 else { unavailableAttachment }
@@ -310,7 +324,7 @@ struct NoteDocumentWorkspace:View,Equatable {
         do {
             let url=try await attachmentCopy(index)
             guard !Task.isCancelled,index == attachmentIndex,resources.indices.contains(index) else { try? FileManager.default.removeItem(at:url.deletingLastPathComponent());return }
-            preview = .init(url:url,mime:resources[index].mime);publishActions()
+            preview = .init(url:url,mime:resources[index].mime,displayName:NoteAttachmentPresentation.label(resources[index],index:index));publishActions()
         } catch { attachmentError="Missing, unavailable for download, or unverifiable: "+error.localizedDescription }
     }
     private func exportAttachment(_ index:Int) {
@@ -337,10 +351,13 @@ struct NoteDocumentWorkspace:View,Equatable {
         model.inlineFlush={ await flushInline() }
         InlineDraftTermination.shared.flushes[inlineSessionID]={ await flushInline() }
     }
+    private func mayApplyLoad(_ epoch:UUID,library:UUID?) -> Bool {
+        !Task.isCancelled && loadEpoch == epoch && model.selectedID == record.id && model.libraryID == library && !inlineDirty && !inlineSaving
+    }
     private func retainInline(enml:String,text:String) async {
         guard mode == "unified",canInlineEdit,var document=inlineDocument,let revision=inlineRevision,enml != inlineBaseline else { return }
         document = .init(enml:enml,text:text,assets:document.assets)
-        inlineDocument=document;inlineDirty=true
+        loadEpoch=UUID();inlineDocument=document;inlineDirty=true
         do { try await model.retainInlineDraft(record.id,.init(documentID:record.id,libraryID:model.libraryID,revision:revision,document:document,title:editableTitle ? inlineTitle : nil));message="Edits retained on this Mac. Save Note to publish." }
         catch { message="Draft retention failed; keep this note open. "+error.localizedDescription }
         publishActions()
@@ -358,7 +375,7 @@ struct NoteDocumentWorkspace:View,Equatable {
     }
     private func saveInline() async {
         guard !inlineSaving else { return }
-        inlineSaving=true;webView?.setInlineEditingEnabled(false)
+        loadEpoch=UUID();inlineSaving=true;webView?.setInlineEditingEnabled(false)
         defer { inlineSaving=false;webView?.setInlineEditingEnabled(true) }
         guard await flushInline(),let document=inlineDocument,let revision=inlineRevision else { return }
         do {
@@ -425,15 +442,26 @@ private struct SafeNoteTextView: NSViewRepresentable {
         if text.attributedString() != result { text.textStorage?.setAttributedString(result) }
     }
 }
-private struct AttachmentChoice: Identifiable { let id = UUID(); let url:URL; let mime:String }
+private struct AttachmentChoice: Identifiable {
+    let id = UUID(); let url:URL; let mime:String
+    var displayName:String?=nil
+    var title:String {
+        if let displayName,!displayName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty { return displayName }
+        let name=url.lastPathComponent
+        if name.range(of:"^[0-9a-fA-F]{64}(?:[.-]|$)",options:.regularExpression) != nil || name.isEmpty {
+            return "Attachment"+(url.pathExtension.isEmpty ? "" : "."+url.pathExtension)
+        }
+        return name
+    }
+}
 private struct AttachmentPreview: View {
     let choice: AttachmentChoice
     var body: some View {
         if choice.mime.lowercased() == "application/pdf" { PDFWorkspace(url:choice.url) }
         else if NoteAttachmentPresentation.supportsInline(choice.mime), let image = NSImage(contentsOf:choice.url) {
-            Image(nsImage:image).resizable().scaledToFit().padding().accessibilityLabel(choice.url.lastPathComponent)
+            Image(nsImage:image).resizable().scaledToFit().padding().accessibilityLabel(choice.title)
         } else {
-            ContentUnavailableView("No Safe Inline Preview",systemImage:"doc",description:Text("\(choice.url.lastPathComponent) · \(choice.mime). The verified attachment is available; use Open in the Attachments menu’s Original Attachments & Added Files window."))
+            ContentUnavailableView("No Safe Inline Preview",systemImage:"doc",description:Text("\(choice.title) · \(choice.mime). The verified attachment is available; use Open in the Attachments menu’s Original Attachments & Added Files window."))
         }
     }
 }
@@ -447,8 +475,9 @@ private struct RichENMLWebView:NSViewRepresentable {
     var ready:@MainActor ()->Void = {}
     var focused:@MainActor ()->Void = {}
     var edited:(@MainActor (String,String)->Void)?
+    var acceptImage:(@MainActor (RichNoteAsset)->Bool)?=nil
     func makeNSView(context:Context) -> OfflineRichNoteWebView {
-        let view=OfflineRichNoteWebView(preview:preview,failed:failed,attachmentSelected:attachmentSelected,ready:ready,focused:focused,edited:edited)
+        let view=OfflineRichNoteWebView(preview:preview,failed:failed,attachmentSelected:attachmentSelected,ready:ready,focused:focused,edited:edited,acceptImage:acceptImage)
         DispatchQueue.main.async { created(view) };return view
     }
     func updateNSView(_ view:OfflineRichNoteWebView,context:Context) { }
@@ -534,7 +563,7 @@ struct PDFNoteWorkspace:View {
             }
         }
         .sheet(item:$assetPreview,onDismiss:clearAssetPreview) { choice in
-            VStack { HStack { Text(choice.url.lastPathComponent);Spacer();Button("Done") { clearAssetPreview() } }.padding();AttachmentPreview(choice:choice) }.frame(minWidth:600,minHeight:500)
+            VStack { HStack { Text(choice.title);Spacer();Button("Done") { clearAssetPreview() } }.padding();AttachmentPreview(choice:choice) }.frame(minWidth:600,minHeight:500)
         }
         .task { await load();publishAttachments() }
         .onChange(of:fields.assets) { publishAttachments() }
@@ -567,9 +596,19 @@ struct PDFNoteWorkspace:View {
             .padding(.horizontal,14).padding(.vertical,4).disabled(!editable).accessibilityLabel(hint)
     }
     private func publishAttachments() {
-        attachmentsChanged(record.id,.init(items:fields.assets.enumerated().map { index,asset in
+        attachmentsChanged(record.id,.init(items:[.init(id:-1,title:record.approved?.filename ?? record.reviewDraft?.filename ?? record.displayTitle,preview:{ presentPrimary() },export:{ presentPrimary(export:true) })]+fields.assets.enumerated().filter { $0.element.sha256 != record.sha256 }.map { index,asset in
             .init(id:index,title:asset.name,preview:(asset.mime.hasPrefix("image/") || asset.mime == "application/pdf") ? { presentAsset(asset) } : nil,export:{ presentAsset(asset,export:true) })
         }))
+    }
+    private func presentPrimary(export:Bool=false) {
+        Task { do {
+            let url=try await model.exportPrimaryPDF(record.id)
+            if export {
+                defer { try? FileManager.default.removeItem(at:url.deletingLastPathComponent()) }
+                let panel=NSSavePanel();panel.nameFieldStringValue=record.originalFilename
+                if panel.runModal() == .OK,let target=panel.url { try Data(contentsOf:url).write(to:target,options:.atomic) }
+            } else { clearAssetPreview();assetPreview = .init(url:url,mime:"application/pdf",displayName:record.approved?.filename ?? record.reviewDraft?.filename ?? record.displayTitle) }
+        } catch { message="Original PDF unavailable or unverifiable: "+error.localizedDescription } }
     }
     private func clearAssetPreview() {
         if let assetPreview { try? FileManager.default.removeItem(at:assetPreview.url.deletingLastPathComponent()) };assetPreview=nil
@@ -581,7 +620,7 @@ struct PDFNoteWorkspace:View {
                 defer { try? FileManager.default.removeItem(at:url.deletingLastPathComponent()) }
                 let panel=NSSavePanel();panel.nameFieldStringValue=asset.name
                 if panel.runModal() == .OK,let target=panel.url { try Data(contentsOf:url).write(to:target,options:.atomic) }
-            } else { clearAssetPreview();assetPreview = .init(url:url,mime:asset.mime) }
+            } else { clearAssetPreview();assetPreview = .init(url:url,mime:asset.mime,displayName:asset.name) }
         } catch { message="Attachment unavailable or unverifiable: "+error.localizedDescription } }
     }
     private func load() async {

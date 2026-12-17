@@ -217,6 +217,9 @@ struct DocumentListQuery: Hashable {
 
 /// Metadata projection runs off the main actor; progress updates do not repeatedly sort a large list.
 enum DocumentListProjection {
+    static func unassigned(_ record:DocumentMetadata) -> Bool {
+        record.status != .trashed && record.status != .cancelled && (record.approved ?? record.editableFields).notebookID == nil
+    }
     static func records(_ records: [DocumentMetadata], destination: String, query: String, sort: String, groupNotebookIDs: Set<UUID>? = nil, tags: TagCatalog? = nil, selectedTags: Set<UUID> = [], tagMatch: TagMatchMode = .any) -> [DocumentMetadata] {
         func fields(_ record: DocumentMetadata) -> FilingMetadata { record.approved ?? record.editableFields }
         func date(_ record: DocumentMetadata) -> String { fields(record).billingPeriod ?? fields(record).documentDate?.value ?? "" }
@@ -227,6 +230,7 @@ enum DocumentListProjection {
             case "inbox": matches = record.status != .approved && record.status != .cancelled
             case "all": matches = record.status != .cancelled
             case "review": matches = [.awaitingReview, .failed].contains(record.status)
+            case "unassigned": matches = unassigned(record)
             case "saved": matches = record.status == .approved
             case "cancelled": matches = record.status == .cancelled
             case "trash": matches = record.status == .trashed
@@ -382,13 +386,60 @@ struct NoteAttachmentsMenu:View {
     var body:some View {
         Menu("Attachments (\(actions.items.count))") {
             if actions.items.isEmpty { Text("No attachments") }
-            ForEach(actions.items) { item in
-                Menu(item.title) {
-                    Button("Preview") { item.preview?() }.disabled(item.preview == nil)
-                    Button("Export…",action:item.export)
+            if actions.items.count == 1,let item=actions.items.first {
+                Button("Preview") { item.preview?() }.disabled(item.preview == nil)
+                Button("Export…",action:item.export)
+            } else {
+                ForEach(actions.items) { item in
+                    Menu(attachmentMenuLabel(item.title,index:item.id)) {
+                        Button("Preview") { item.preview?() }.disabled(item.preview == nil)
+                        Button("Export…",action:item.export)
+                    }
                 }
             }
             if let details=actions.details { Divider();Button("Original Attachments & Added Files…",action:details) }
         }
+    }
+}
+
+/// Display only: never changes storage, provenance or the export filename.
+func attachmentMenuLabel(_ name:String,index:Int) -> String {
+    var label=name.split(whereSeparator:{ $0.isWhitespace }).joined(separator:" ")
+    if label.range(of:"^[0-9a-fA-F]{64}(?:[.-]|$)",options:.regularExpression) != nil || label.isEmpty {
+        let ext=(label as NSString).pathExtension
+        label="Attachment \(max(1,index+1))"+(ext.isEmpty ? "" : "."+String(ext.prefix(12)))
+    }
+    return label.count > 56 ? String(label.prefix(55))+"…" : label
+}
+
+/// A current-run estimate only; synchronization pauses are never counted as progress.
+struct StartupEstimate {
+    private var start:TimeInterval?,last:TimeInterval?
+    private var initial=0,completed=0,total=0
+    mutating func observe(phase:String,processed:Int,total:Int,writable:Bool,at now:TimeInterval) {
+        guard !writable,phase == "checking" else { self=Self();return }
+        if start == nil || processed < completed { start=now;initial=processed }
+        if last == nil || processed != completed { last=now }
+        completed=max(0,processed);self.total=max(0,total)
+    }
+    private var rate:Double? {
+        guard let start,let last,last-start >= 2,completed-initial >= 10 else { return nil }
+        return Double(completed-initial)/(last-start)
+    }
+    func fraction(at now:TimeInterval) -> Double? {
+        guard total > 0 else { return nil }
+        // Do not extrapolate percent completion: it represents checked records.
+        return min(0.99,max(0,Double(completed)/Double(total)))
+    }
+    func secondsRemaining(at now:TimeInterval) -> Int? {
+        guard let rate,let last,total > completed,now-last <= 5 else { return nil }
+        let remaining=Double(total-completed)/rate-max(0,now-last)
+        guard remaining >= 1,remaining.isFinite,remaining < 86_400 else { return nil }
+        return max(5,Int((remaining/5).rounded(.up))*5)
+    }
+    func caption(at now:TimeInterval) -> String {
+        guard let seconds=secondsRemaining(at:now) else { return "Estimating time remaining…" }
+        if seconds < 60 { return "About \(seconds) seconds remaining" }
+        return "About \(Int(ceil(Double(seconds)/60))) minutes remaining"
     }
 }

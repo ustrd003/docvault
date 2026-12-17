@@ -1598,6 +1598,10 @@ public extension LocalLibraryStore {
         if let title {
             let value=title.trimmingCharacters(in:.whitespacesAndNewlines)
             guard record.importSource == "native-note",record.status == .awaitingReview,!value.isEmpty,value.count <= 200 else { throw LibraryError.invalidMetadata(["Enter a note title up to 200 characters."]) }
+            let placeholder=FilenamePolicy.sanitize("Untitled note",fileExtension:"txt")
+            if record.originalFilename == placeholder,record.reviewDraft?.filename == placeholder {
+                record.reviewDraft?.filename=FilenamePolicy.sanitize(value,fileExtension:"txt")
+            }
             record.reviewDraft?.title=value
         }
         record.note = try writeNoteBody(text,parent:record.note?.id,prefix:base(record),rich:rich)

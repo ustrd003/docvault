@@ -338,3 +338,46 @@ import DocVaultCore
     #expect(try await store.editableNote(approved.id).assets.first?.data == asset.data)
     await store.close()
 }
+
+@Test @MainActor func pastedImageKeepsCaretPositionAndReopens() async throws {
+    _ = NSApplication.shared
+    let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:root) }
+    let bitmap=try #require(NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:2,pixelsHigh:2,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0))
+    let png=try #require(bitmap.representation(using:.png,properties:[:]))
+    var assets:[RichNoteAsset]=[]
+    var store=try await LocalLibraryStore.open(at:root)
+    let record=try await store.createNote(title:"Synthetic paste",text:"Before After")
+    let original=try Data(contentsOf:await store.documentURL(record.id))
+    let preview=try SafeENMLRenderer.render("<en-note><p>Before</p><p>After</p></en-note>",editingSupport:true)
+    let view=OfflineRichNoteWebView(preview:preview,failed:{ _ in },edited:{ _,_ in },acceptImage:{ assets.append($0);return true })
+    for _ in 0..<100 { if view.previewReady || view.previewError != nil { break };try await Task.sleep(for:.milliseconds(50)) }
+    #expect(view.previewReady)
+    _ = try await view.evaluateJavaScript("(()=>{const root=document.querySelector('[data-docvault-root]');root.focus();const r=document.createRange();r.setStart(root.querySelector('p').firstChild,6);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);return true;})()",in:nil,contentWorld:.defaultClient)
+    let clipboard=NSPasteboard.withUniqueName();defer { clipboard.releaseGlobally() }
+    clipboard.declareTypes([.png],owner:nil);clipboard.setData(png,forType:.png)
+    let before=try await view.flushInlineEditor()
+    let caret=try await view.evaluateJavaScript("getSelection().anchorOffset",in:nil,contentWorld:.defaultClient) as? Int
+    clipboard.setData(Data("invalid image".utf8),forType:.png)
+    #expect(try await !view.pasteInlineImage(from:clipboard))
+    #expect(try await view.flushInlineEditor().0 == before.0)
+    #expect(try await view.evaluateJavaScript("getSelection().anchorOffset",in:nil,contentWorld:.defaultClient) as? Int == caret)
+    clipboard.setData(png,forType:.png)
+    #expect(try await view.pasteInlineImage(from:clipboard))
+    let snapshot=try await view.flushInlineEditor()
+    #expect(snapshot.0.range(of:"Before")!.lowerBound < snapshot.0.range(of:"<en-media")!.lowerBound)
+    #expect(snapshot.0.range(of:"<en-media")!.lowerBound < snapshot.0.range(of:"After")!.lowerBound)
+    let rich=RichNoteDocument(enml:snapshot.0,text:snapshot.1,assets:assets)
+    _ = try await store.saveNote(record.id,text:rich.text,expectedRevision:record.revision.id,rich:rich)
+    await #expect(throws:LibraryError.staleRevision) { _ = try await store.saveNote(record.id,text:"stale",expectedRevision:record.revision.id,title:"Wrong") }
+    await store.close();store=try await LocalLibraryStore.open(at:root)
+    let reopened=try await store.editableNote(record.id)
+    #expect(reopened.enml == rich.enml && reopened.assets == assets)
+    #expect(try await store.document(record.id).displayTitle == "Synthetic paste")
+    let imageData=try #require(reopened.assets.first?.data)
+    let image=try #require(NSBitmapImageRep(data:imageData))
+    #expect(image.pixelsWide == 2 && image.pixelsHigh == 2)
+    #expect(try Data(contentsOf:await store.documentURL(record.id)) == original)
+    #expect(try await store.search("Before").contains(record.id))
+    view.stopLoading();await store.close()
+}

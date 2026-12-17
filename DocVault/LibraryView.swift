@@ -63,7 +63,7 @@ struct LibraryView: View {
     }
     private var destinations: [(String, String, String)] {
         [("inbox", "Inbox", "tray"), ("all", "All Documents", "doc.on.doc"),
-         ("review", "Needs Review", "checkmark.bubble"), ("saved", "Saved", "checkmark.seal"),
+         ("unassigned", "Unassigned", "tray.full"), ("review", "Needs Review", "checkmark.bubble"), ("saved", "Saved", "checkmark.seal"),
          ("cancelled", "Cancelled", "archivebox"), ("trash", "Trash", "trash")]
     }
     private func matches(_ record: DocumentMetadata, destination: String) -> Bool {
@@ -73,6 +73,7 @@ struct LibraryView: View {
         case "inbox": record.status != .approved && record.status != .cancelled
         case "all": record.status != .cancelled
         case "review": [.awaitingReview, .failed].contains(record.status)
+        case "unassigned": DocumentListProjection.unassigned(record)
         case "saved": record.status == .approved
         case "cancelled": record.status == .cancelled
         default: record.status != .cancelled && (model.groupNotebookIDs(destination).map { ids in fields(record).notebookID.map { ids.contains($0) } ?? false } ?? (fields(record).notebookID?.uuidString == destination))
@@ -150,7 +151,8 @@ struct LibraryView: View {
                         Button("Background OCR…") { backgroundOCRSheet=true }.buttonStyle(.link)
                     }.padding(.horizontal,12).padding(.vertical,5)
                 }
-                if model.busy { processingBanner }
+                if !model.libraryWritable { startupNotice }
+                if model.busy && model.isOpen { processingBanner }
                 if let record = model.selected {
                     noteHeading(record)
                     if let noteControls { noteControls.padding(.horizontal,20).padding(.vertical,8).background(Color(nsColor:.windowBackgroundColor)) }
@@ -172,7 +174,7 @@ struct LibraryView: View {
         .focusedSceneValue(\.noteActions,noteActions(model.selected.map(moveSelection) ?? selectedDocuments))
         .focusedSceneValue(\.libraryActions,libraryActions)
         .focusedSceneValue(\.trashDocumentAction, moveToTrashCommand)
-        .focusedSceneValue(\.newNote, model.isOpen && !model.busy ? { beginWorkspaceNote() } : nil)
+        .focusedSceneValue(\.newNote, model.canCreateNote ? { beginWorkspaceNote() } : nil)
         .focusedSceneValue(\.phoneCapture, { phoneCapture = true })
         .focusedSceneValue(\.nativeScan, { nativeScanning = true })
         .focusedSceneValue(\.preparePDF, { preparingPDF = true })
@@ -197,8 +199,8 @@ struct LibraryView: View {
         .toolbar {
             ToolbarItem(placement:.primaryAction) {
                 Button { beginWorkspaceNote() } label: { Label("New Note",systemImage:"square.and.pencil") }
-                    .help("Create a note in this workspace (⌘N)").accessibilityIdentifier("newWorkspaceNote")
-                    .disabled(model.busy || !model.isOpen || newNote)
+                    .help(model.canCreateNote ? "Create a note in this workspace (⌘N)" : "New Note is available after the library’s access and synchronization checks complete.").accessibilityIdentifier("newWorkspaceNote")
+                    .disabled(!model.canCreateNote || newNote)
             }
             ToolbarItem(placement: .principal) {
                 TextField("Search entire library", text: $query).textFieldStyle(.roundedBorder)
@@ -367,7 +369,7 @@ struct LibraryView: View {
     private func noteActions(_ ids:Set<UUID>) -> NoteActions {
         var actions=NoteActions(notebooks:model.notebooks)
         let selection=ids.compactMap { model.document($0) }
-        if model.isOpen && !model.busy { actions.commands[.newNote]={ beginWorkspaceNote() } }
+        if model.canCreateNote { actions.commands[.newNote]={ beginWorkspaceNote() } }
         guard !selection.isEmpty else { return actions }
         actions.inTrash=selection.allSatisfy { $0.status == .trashed }
         if !model.busy && !selection.contains(where:{ $0.status == .processing }) {
@@ -424,6 +426,37 @@ struct LibraryView: View {
                         else if record.migration != nil || record.note != nil { NoteDocumentWorkspace(record:record,model:model,startEditing:model.newWorkspaceNoteID == record.id,attachmentsChanged:{ id,actions in if model.selectedID == id { attachmentActions=actions } },actionsChanged:{ id,commands in if model.selectedID == id { contentActions=commands } },controlsChanged:{ id,controls in if model.selectedID == id { noteControls=controls } }).equatable().id(record.id) }
                         else { PDFWorkspace(url: model.previewURL, suggestedRotations: Dictionary(uniqueKeysWithValues: (model.extraction?.pages ?? []).compactMap { page in page.suggestedPreviewRotation.map { (page.number,$0) } })) }
         }.focusedSceneValue(\.noteAttachments,attachmentActions)
+    }
+    private var startupNotice:some View {
+        VStack(alignment:.leading,spacing:6) {
+            if let failure=model.startupFailure {
+                Label("Library unavailable",systemImage:"exclamationmark.triangle").font(.headline)
+                Text(failure).textSelection(.enabled)
+                Text("Check folder access and downloads, then retry or select the library in Settings.")
+                Button("Retry Opening Library") { Task { if model.isOpen { await model.reloadProductionLibrary() } else { await model.open() } } }
+            } else {
+                Text(model.isOpen ? "Preparing library for editing" : "Opening library…").font(.headline)
+                if model.startupStatus.phase == "waiting" {
+                    Label("Waiting for library access or synchronization — time estimate unavailable",systemImage:"exclamationmark.triangle")
+                } else {
+                    TimelineView(.periodic(from:.now,by:1)) { _ in
+                        let now=ProcessInfo.processInfo.systemUptime
+                        VStack(alignment:.leading,spacing:4) {
+                            if let fraction=model.startupEstimate.fraction(at:now) {
+                                ProgressView(value:fraction,total:1).progressViewStyle(.linear)
+                            } else { ProgressView().progressViewStyle(.linear) }
+                            Text(model.startupEstimate.caption(at:now)).font(.caption)
+                        }
+                    }
+                    if model.startupStatus.total > 0,model.startupStatus.phase == "checking" {
+                        Text("Checked \(model.startupStatus.processed) of \(model.startupStatus.total) records").font(.caption)
+                    }
+                }
+                Text(model.startupStatus.message)
+                Text("New Note will be available when the library is safe to edit. Cached notes remain readable.").font(.caption)
+                if model.isOpen,model.startupStatus.phase == "waiting" { Button("Reload Synchronized Changes") { Task { await model.reloadProductionLibrary() } } }
+            }
+        }.font(.callout).padding(12).frame(maxWidth:.infinity,alignment:.leading)
     }
     private func noteHeading(_ record:DocumentMetadata) -> some View {
         VStack(alignment:.leading,spacing:8) {
